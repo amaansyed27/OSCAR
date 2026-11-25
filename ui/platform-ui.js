@@ -602,7 +602,22 @@ function modelPrice(model) {
   if (model.input_price > 0 || model.output_price > 0) return "paid";
   return "unknown";
 }
-let showUnpricedModels = false;
+let pickerPrice = "free";
+
+function positionModelPicker() {
+  const dialog = $("model-dialog");
+  if (!dialog.open || !dialog.classList.contains("composer-picker")) return;
+  const anchor = $("model-picker").getBoundingClientRect();
+  const composer = $("composer").getBoundingClientRect();
+  const bottom = innerHeight - composer.top + 10;
+  const width = dialog.offsetWidth;
+  const right = Math.min(Math.max(12, innerWidth - anchor.right), innerWidth - width - 12);
+  dialog.style.setProperty("--picker-right", `${right}px`);
+  dialog.style.setProperty("--picker-bottom", `${bottom}px`);
+  dialog.classList.toggle("picker-centered", composer.top < 235);
+}
+window.addEventListener("resize", positionModelPicker);
+new ResizeObserver(positionModelPicker).observe($("composer"));
 function openModelPicker(event) {
   const profiles = (settings.waterfall_profiles || []).filter(p => p.models.some(m => m.enabled !== false));
   optionsFor($("picker-provider"), [
@@ -616,34 +631,26 @@ function openModelPicker(event) {
   const id = settings.model.includes("::") || /^(auto|waterfall):/.test(settings.model)
     ? settings.model : "groq::" + settings.model;
   const current = platformModels.find(m => m.id === id);
-  showUnpricedModels = Boolean(current && modelPrice(current) === "unknown");
-  $("picker-paid").checked = current ? modelPrice(current) === "paid" : false;
+  pickerPrice = current ? modelPrice(current) : "free";
   $("picker-provider").value = settings.model.startsWith("auto:") ? "auto"
     : id.startsWith("waterfall:") ? "waterfalls" : id.split("::")[0];
   if (!$("picker-provider").value) $("picker-provider").value = "auto";
   populatePicker(id);
   const dialog = $("model-dialog");
-  const anchor = event.currentTarget;
-  dialog.classList.toggle("composer-picker", anchor.id === "model-picker");
-  if (anchor.id === "model-picker") {
-    const rect = anchor.getBoundingClientRect();
-    const width = Math.min(348, innerWidth - 24);
-    const right = Math.min(Math.max(12, innerWidth - rect.right), innerWidth - width - 12);
-    dialog.style.setProperty("--picker-right", `${right}px`);
-    dialog.style.setProperty("--picker-bottom", `${Math.max(12, innerHeight - rect.top + 8)}px`);
-  }
+  dialog.classList.toggle("composer-picker", event.currentTarget.id === "model-picker");
+  dialog.classList.remove("picker-centered");
   dialog.showModal();
+  dialog.querySelector(".model-dialog-body").scrollTop = 0;
+  positionModelPicker();
 }
 $("model-picker").onclick = openModelPicker;
 $("change-model").onclick = openModelPicker;
 function populatePicker(selected) {
   const provider = $("picker-provider").value;
   const direct = !["auto", "waterfalls"].includes(provider);
-  const paid = $("picker-paid").checked;
-  $("picker-price-label").hidden = !direct;
-  const unpriced = $("picker-unpriced");
-  unpriced.hidden = !direct || !platformModels.some(m => m.enabled && m.provider === provider && modelPrice(m) === "unknown");
-  unpriced.textContent = showUnpricedModels ? "Back to price filter" : "Show models with unknown pricing";
+  $("picker-price").hidden = !direct;
+  for (const button of $("picker-price").children)
+    button.setAttribute("aria-pressed", String(button.dataset.price === pickerPrice));
   const options = provider === "auto" ? [
     ["auto:efficient", "Lowest known cost"],
     ["auto:free", "Free only"],
@@ -652,8 +659,8 @@ function populatePicker(selected) {
     .filter(p => p.models.some(m => m.enabled !== false))
     .map(p => [`waterfall:${p.id}`, p.name])
     : platformModels.filter(m => m.enabled && m.provider === provider &&
-        modelPrice(m) === (showUnpricedModels ? "unknown" : paid ? "paid" : "free"))
-      .map(m => [m.id, m.name + (modelPrice(m) === "unknown" ? " · price unknown" : "")]);
+        modelPrice(m) === pickerPrice)
+      .map(m => [m.id, m.name]);
   const preferred = selected || settings.model;
   selectedPickerModel = options.some(([id]) => id === preferred) ? preferred : options[0]?.[0] || "";
   const list = $("picker-model-list");
@@ -665,6 +672,7 @@ function populatePicker(selected) {
     row.textContent = label;
     row.setAttribute("aria-pressed", String(id === selectedPickerModel));
     row.onclick = () => {
+      if (selectedPickerModel === id) return;
       selectedPickerModel = id;
       for (const entry of list.children)
         entry.setAttribute("aria-pressed", String(entry.dataset.model === id));
@@ -681,14 +689,14 @@ function updateEffortLabel() {
   const index = Number(slider.value);
   const value = pickerEfforts[index] || "auto";
   const label = pickerEfforts.length === 1
-    ? platformModels.some(m => m.id === selectedPickerModel) ? "Instant" : "Automatic"
+    ? platformModels.some(m => m.id === selectedPickerModel) ? "Model default" : "Automatic"
     : value.charAt(0).toUpperCase() + value.slice(1);
   $("picker-effort-value").textContent = label;
   slider.setAttribute("aria-valuetext", label);
   const percent = pickerEfforts.length > 1 ? index / (pickerEfforts.length - 1) * 100 : 0;
   $("picker-effort-control").style.setProperty("--effort-position", `${percent}%`);
   for (const [step, stop] of Array.from($("picker-effort-stops").children).entries())
-    stop.classList.toggle("passed", step <= index);
+    stop.classList.toggle("current", step === index);
 }
 function reasoningPicker() {
   const m = platformModels.find(m => m.id === selectedPickerModel);
@@ -697,23 +705,41 @@ function reasoningPicker() {
   slider.max = pickerEfforts.length - 1;
   slider.disabled = pickerEfforts.length === 1;
   slider.value = Math.max(0, pickerEfforts.indexOf(settings.reasoning));
-  $("picker-effort-control").hidden = slider.disabled;
+  const control = $("picker-effort-control");
+  control.hidden = slider.disabled;
+  control.style.setProperty("--effort-count", pickerEfforts.length);
   $("picker-effort-stops").replaceChildren(
-    ...pickerEfforts.map(() => document.createElement("span")),
+    ...pickerEfforts.map((effort) => {
+      const stop = document.createElement("span");
+      stop.textContent = effort.charAt(0).toUpperCase() + effort.slice(1);
+      return stop;
+    }),
   );
   updateEffortLabel();
   $("apply-model").disabled = !selectedPickerModel;
   $("picker-capabilities").textContent = m
     ? m.vision === true ? "Supports image input" : "Visual files use the vision helper when available."
-    : selectedPickerModel ? "Uses your configured model routes." : "No enabled models in this view.";
+    : selectedPickerModel
+      ? "Uses your configured model routes."
+      : pickerPrice === "unknown"
+        ? "No enabled models with unknown pricing."
+        : `No enabled ${pickerPrice} models for this provider.`;
 }
 $("picker-provider").onchange = () => {
   const list = platformModels.filter(m => m.enabled && m.provider === $("picker-provider").value);
-  showUnpricedModels = list.length > 0 && list.every(m => modelPrice(m) === "unknown");
+  if (list.length && list.every(m => modelPrice(m) === "unknown"))
+    pickerPrice = "unknown";
+  else if (pickerPrice === "unknown")
+    pickerPrice = "free";
   populatePicker();
 };
-$("picker-paid").onchange = () => { showUnpricedModels = false; populatePicker(); };
-$("picker-unpriced").onclick = () => { showUnpricedModels = !showUnpricedModels; populatePicker(); };
+for (const button of $("picker-price").children) {
+  button.onclick = () => {
+    if (pickerPrice === button.dataset.price) return;
+    pickerPrice = button.dataset.price;
+    populatePicker();
+  };
+}
 $("picker-reasoning").oninput = updateEffortLabel;
 $("close-model-picker").onclick = () => $("model-dialog").close();
 $("apply-model").onclick = async () => {

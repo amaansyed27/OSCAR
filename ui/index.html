@@ -31,21 +31,21 @@
         </button>
       </div>
       <nav aria-label="Main navigation">
-        <button data-page="conversation" aria-current="page">
+        <button data-page="conversation" aria-label="Conversation" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path stroke-linecap="round" d="M7 17H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3z" /></svg
+            <path stroke-linecap="round" d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.5-.7L4 21l1.2-4.1a8.5 8.5 0 1 1 15.3-5.4Z" /></svg
           ><span>Conversation</span></button
-        ><button data-page="memories">
+        ><button data-page="memories" aria-label="Memories">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path stroke-linecap="round" d="m12 4 8 4.5-8 4.5-8-4.5zM4 12.5l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5" /></svg
+            <path stroke-linecap="round" d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1ZM3 5h18v4H3Zm7 8h4" /></svg
           ><span>Memories</span>
         </button>
       </nav>
       <div class="sidebar-bottom">
         <nav aria-label="Application settings">
-          <button data-page="settings">
+          <button data-page="settings" aria-label="Settings">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path stroke-linecap="round" d="M4 7h3m4 0h9M4 12h9m4 0h3M4 17h3m4 0h9M9 5v4m6 1v4m-6 1v4" /></svg
+              <path stroke-linecap="round" d="m9 4 .7-2h4.6l.7 2 1.7 1 2.1-.4 2.3 4-1.4 1.6v2l1.4 1.6-2.3 4-2.1-.4-1.7 1-.7 2H9.7l-.7-2-1.7-1-2.1.4-2.3-4 1.4-1.6v-2L2.9 8.6l2.3-4 2.1.4Z" transform="translate(0 1)" /><circle cx="12" cy="12.2" r="3" /></svg
             ><span>Settings</span>
           </button>
         </nav>
@@ -67,14 +67,16 @@
     </aside>
     <div class="workspace">
       <header>
-        <h1 id="page-title">Conversation</h1>
-        <button
-          id="clear-chat"
-          class="subtle"
-          title="Clear the visible chat; keep history and memory"
-        >
-          Clear chat
-        </button>
+        <div class="workspace-heading">
+          <h1 id="page-title">Conversation</h1>
+          <button
+            id="clear-chat"
+            class="subtle"
+            title="Clear the visible chat; keep history and memory"
+          >
+            Clear chat
+          </button>
+        </div>
       </header>
       <div id="notice" role="status" hidden></div>
       <section id="page-conversation" class="page">
@@ -213,7 +215,7 @@
                 aria-label="Attach files"
                 title="Attach files"
               >
-                <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 13 6.1-6.1a2.3 2.3 0 0 1 3.3 3.3l-8 8a4 4 0 0 1-5.7-5.7l8.2-8.2"/></svg>
               </button>
               <input
                 id="file-input"
@@ -223,7 +225,7 @@
                 accept=".txt,.md,.csv,.tsv,.json,.jsonl,.log,.rs,.py,.js,.ts,.css,.html,.xml,.yaml,.yml,.toml,.sql,.pdf,.docx,.xlsx,.pptx,image/png,image/jpeg,image/webp,image/gif"
               />
               <label class="composer-search">
-                <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4a12 12 0 0 1 0 16 12 12 0 0 1 0-16Z"/></svg>
+                <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c-2 2-3 5-3 8s1 6 3 8c2-2 3-5 3-8s-1-6-3-8Z"/></svg>
                 <span class="sr-only">Search mode</span>
                 <select id="search-mode">
                   <option value="auto">Auto search</option>
@@ -1065,33 +1067,39 @@
     </dialog>
     <dialog id="model-dialog" aria-labelledby="picker-title">
       <div class="model-dialog-heading">
-        <h2 id="picker-title">Choose model</h2>
+        <h2 id="picker-title" tabindex="-1" autofocus>Choose model</h2>
         <button id="close-model-picker" aria-label="Close model picker">
           <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
-      <label
-        >Mode or provider<select id="picker-provider">
-          <option value="auto">Auto</option>
-        </select></label
-      >
-      <label id="picker-price-label" class="picker-price" hidden>
-        <span>Free</span><input id="picker-paid" type="checkbox" role="switch" aria-label="Show paid models" /><span>Paid</span>
-      </label>
-      <button id="picker-unpriced" class="subtle" type="button" hidden>Show models with unknown pricing</button>
-      <div id="picker-model-list" class="picker-model-list" role="group" aria-label="Models"></div>
-      <div id="picker-reasoning-label" class="picker-effort">
-        <label for="picker-reasoning">Reasoning effort</label>
-        <output id="picker-effort-value" for="picker-reasoning">Instant</output>
-        <div id="picker-effort-control" class="effort-control" hidden>
-          <div class="effort-rail" aria-hidden="true">
-            <div id="picker-effort-stops" class="effort-stops"></div>
-            <span class="effort-thumb"></span>
+      <div class="model-dialog-body">
+        <div class="picker-filters">
+          <label
+            >Mode or provider<select id="picker-provider">
+              <option value="auto">Auto</option>
+            </select></label
+          >
+          <div id="picker-price" class="picker-price" role="group" aria-label="Model pricing" hidden>
+            <button type="button" data-price="free">Free</button>
+            <button type="button" data-price="paid">Paid</button>
+            <button type="button" data-price="unknown">Unpriced</button>
           </div>
-          <input id="picker-reasoning" type="range" min="0" max="0" step="1" value="0" />
         </div>
+        <div id="picker-model-list" class="picker-model-list" role="group" aria-label="Models"></div>
+        <div id="picker-reasoning-label" class="picker-effort">
+          <label for="picker-reasoning">Reasoning effort</label>
+          <output id="picker-effort-value" for="picker-reasoning">Model default</output>
+          <div id="picker-effort-control" class="effort-control" hidden>
+            <div class="effort-rail" aria-hidden="true">
+              <span class="effort-fill"></span>
+              <span class="effort-thumb"></span>
+            </div>
+            <input id="picker-reasoning" type="range" min="0" max="0" step="1" value="0" />
+            <div id="picker-effort-stops" class="effort-stops" aria-hidden="true"></div>
+          </div>
+        </div>
+        <p id="picker-capabilities" class="secondary" aria-live="polite"></p>
       </div>
-      <p id="picker-capabilities" class="secondary" aria-live="polite"></p>
       <button id="apply-model" class="primary">Use model</button>
     </dialog>
     <div id="sidebar-tooltip" role="tooltip" hidden></div>
