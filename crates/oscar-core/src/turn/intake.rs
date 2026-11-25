@@ -24,6 +24,7 @@ impl Runtime {
         let (user, attachments) = self
             .db(move |s| {
                 s.transaction(|| {
+                    s.set("last_active", chrono::Utc::now().timestamp_millis())?;
                     if let Some(id) = request.retry_id {
                         let m = s.message(id)?;
                         let retryable = m.role == Role::User

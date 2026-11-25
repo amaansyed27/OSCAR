@@ -168,6 +168,8 @@ pub struct Target {
     pub provider: Provider,
     pub credential: Option<String>,
     pub reasoning: Option<String>,
+    /// Carries personal conversation in the background: refuse hosts that collect data.
+    pub private: bool,
 }
 
 pub struct Platform {
@@ -187,6 +189,9 @@ impl Platform {
     }
     pub(crate) fn store(&self) -> std::sync::MutexGuard<'_, Store> {
         self.store.lock().unwrap()
+    }
+    pub(crate) fn is_fixture(&self) -> bool {
+        self.env.contains_key("OSCAR_FIXTURE_ENDPOINT")
     }
     /// True once at least one conversation provider can be reached.
     pub fn configured(&self) -> Result<bool> {

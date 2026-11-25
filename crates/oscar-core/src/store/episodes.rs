@@ -1,18 +1,31 @@
-//! Working continuity: unfinished work and summaries of older conversation.
+//! Working continuity: unfinished work, and older conversation in smaller form.
+//!
+//! An episode begins as plain extracts of what the owner said, so nothing depends on a
+//! model being available. A model may later replace the extracts with a tighter summary.
 use super::Store;
 use crate::{
     domain::*,
-    text::{re, truncate},
+    text::{count, truncate},
 };
 use anyhow::Result;
 use rusqlite::{params, Row};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-/// One retained statement and the message it came from.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Messages kept out of compaction because they are still the live conversation.
+const LIVE: i64 = 8;
+/// Most conversation one episode covers, small enough for a free model to read.
+const EPISODE_TOKENS: usize = 2500;
+const IDLE_MS: i64 = 120 * 60_000;
+
+/// One retained point and the messages it came from.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Extract {
-    pub source: i64,
-    pub quote: String,
+    pub kind: String,
+    pub text: String,
+    pub sources: Vec<i64>,
+    /// Other words this might be searched by.
+    #[serde(skip)]
+    pub terms: String,
 }
 
 #[derive(Clone, Debug)]
@@ -20,112 +33,244 @@ pub struct Episode {
     pub id: i64,
     pub first: i64,
     pub last: i64,
-    pub extracts: Vec<Extract>,
-    body: String,
+    pub summarised: bool,
+    pub items: Vec<Extract>,
 }
 
-fn episode(r: &Row<'_>) -> rusqlite::Result<Episode> {
-    let body: String = r.get(3)?;
-    Ok(Episode {
-        id: r.get(0)?,
-        first: r.get(1)?,
-        last: r.get(2)?,
-        extracts: serde_json::from_str(&body).unwrap_or_default(),
-        body,
+pub(super) fn extract(r: &Row<'_>) -> rusqlite::Result<Extract> {
+    let sources: String = r.get(2)?;
+    Ok(Extract {
+        kind: r.get(0)?,
+        text: r.get(1)?,
+        sources: serde_json::from_str(&sources).unwrap_or_default(),
+        terms: String::new(),
     })
 }
 
 impl Store {
-    pub fn work(&self, limit: i64) -> Result<Vec<WorkItem>> {
-        self.work_where(
-            "state IN ('open','closed') ORDER BY source DESC LIMIT ?",
-            [limit],
-        )
-    }
-    fn work_where(&self, clause: &str, params: impl rusqlite::Params) -> Result<Vec<WorkItem>> {
+    // ---- Unfinished work ----
+
+    pub fn tasks(&self, open_only: bool, limit: i64) -> Result<Vec<Task>> {
         self.rows(
-            &format!("SELECT source,quote,state,resolved_source FROM working WHERE {clause}"),
-            params,
+            "SELECT id,text,source,state,resolved_source FROM tasks WHERE state='open' OR (?=0 AND state='closed') ORDER BY state DESC,id DESC LIMIT ?",
+            params![open_only, limit],
             |r| {
-                Ok(WorkItem {
-                    source: r.get(0)?,
-                    quote: r.get(1)?,
-                    state: r.get(2)?,
-                    resolved_source: r.get(3)?,
+                Ok(Task {
+                    id: r.get(0)?,
+                    text: r.get(1)?,
+                    source: r.get(2)?,
+                    state: r.get(3)?,
+                    resolved_source: r.get(4)?,
                 })
             },
         )
     }
-    pub fn track_work(&self, source: i64) -> Result<()> {
-        let m = self.message(source)?;
-        if m.role != Role::User {
-            return Ok(());
-        }
-        let quote = self.safe(&m.content, false, None)?;
-        if re(r#"(?i)(\?\s*$|^\s*(?:if\b|suppose\b|imagine\b|>|["“]))"#).is_match(&quote) {
-            return Ok(());
-        }
-        let completed =
-            re(r"(?i)^(?:I|We)\s+(?:have\s+)?(?:completed|finished|resolved)\s+([^.!?]+)");
-        let task =
-            re(r"(?i)(?:need to|must|plan to)\s+(?:finish |complete |implement |build )?([^.!?]+)");
-        if let Some(done) = completed.captures(&quote) {
-            for item in self.work_where("state='open' ORDER BY source DESC LIMIT 100", [])? {
-                let matches = task
-                    .captures(&item.quote)
-                    .is_some_and(|t| t[1].trim().eq_ignore_ascii_case(done[1].trim()));
-                if matches {
-                    self.db.execute(
-                        "UPDATE working SET state=?,resolved_source=? WHERE source=?",
-                        params![WorkState::Closed, source, item.source],
-                    )?;
-                }
-            }
-        } else if re(r"(?i)\b(need to|must|unfinished|working on|goal|decision|decided|deadline|plan to|finish|unresolved|constraint)\b").is_match(&quote) {
+    pub fn open_task(&self, text: &str, source: i64) -> Result<()> {
+        let known = self.exists(
+            "SELECT 1 FROM tasks WHERE state='open' AND lower(text)=lower(?)",
+            [text],
+        )?;
+        if !known && !text.is_empty() {
             self.db.execute(
-                "INSERT OR IGNORE INTO working(source,quote) VALUES(?,?)",
-                params![source, truncate(&quote, 1200)],
+                "INSERT INTO tasks(text,source) VALUES(?,?)",
+                params![truncate(text, 300), source],
             )?;
         }
         Ok(())
     }
-    pub fn open_work(&self) -> Result<Vec<WorkItem>> {
-        self.work_where("state='open' ORDER BY source", [])
+    /// Closing needs a message at least as recent as the task.
+    pub fn close_task(&self, id: i64, source: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE tasks SET state=?1,resolved_source=?2 WHERE id=?3 AND state='open' AND source<=?2",
+            params![WorkState::Closed, source, id],
+        )?;
+        Ok(())
     }
+
+    // ---- Episodes ----
+
     pub fn episodes(&self) -> Result<Vec<Episode>> {
-        self.rows(
-            "SELECT id,first_source,last_source,body FROM summaries ORDER BY id",
+        let heads: Vec<(i64, i64, i64, bool)> = self.rows(
+            "SELECT id,first,last,summarised FROM episodes ORDER BY id",
             [],
-            episode,
-        )
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+        heads
+            .into_iter()
+            .map(|(id, first, last, summarised)| {
+                Ok(Episode {
+                    id,
+                    first,
+                    last,
+                    summarised,
+                    items: self.rows(
+                        "SELECT kind,text,sources FROM episode_items WHERE episode=? ORDER BY id",
+                        [id],
+                        extract,
+                    )?,
+                })
+            })
+            .collect()
     }
-    pub fn matching_episodes(&self, query: &str, limit: i64) -> Result<Vec<Episode>> {
+    /// Points from older conversation that match the words, best first.
+    pub fn matching_extracts(&self, query: &str, limit: i64) -> Result<Vec<Extract>> {
         if query.is_empty() {
             return Ok(vec![]);
         }
         self.rows(
-            "SELECT e.id,e.first_source,e.last_source,e.body FROM summary_fts f JOIN summaries e ON e.id=f.rowid WHERE summary_fts MATCH ? AND e.valid=1 ORDER BY rank LIMIT ?",
+            "SELECT i.kind,i.text,i.sources FROM episode_search f JOIN episode_items i ON i.id=f.rowid WHERE episode_search MATCH ? ORDER BY rank LIMIT ?",
             params![query, limit],
-            episode,
+            extract,
         )
     }
-    /// Compacts when the conversation went quiet or grew past what a model can hold.
-    pub fn compact_if_due(&self, now: i64) -> Result<()> {
-        let last: i64 = self.value("last_active", 0);
-        if (last > 0 && now - last > 120 * 60000) || self.episode_full() {
-            self.compact(true)?;
-            self.set("episode_tokens", 0)?;
+    /// The newest compacted points, so the conversation continues across the boundary.
+    pub fn latest_extracts(&self, limit: i64) -> Result<Vec<Extract>> {
+        let start: i64 = self.value("context_start", 0);
+        self.rows(
+            "SELECT i.kind,i.text,i.sources FROM episode_items i JOIN episodes e ON e.id=i.episode WHERE e.last>=? ORDER BY e.id DESC, i.id DESC LIMIT ?",
+            [start, limit],
+            extract,
+        )
+    }
+    /// Counts conversation toward the next compaction. The limit follows the owner's
+    /// context size, not the model's window: short contexts cost less and work as well.
+    pub fn grow_episode(&self, tokens: usize) -> Result<()> {
+        self.set("episode_tokens", self.value("episode_tokens", 0) + tokens)
+    }
+    /// Compacts after inactivity, under token pressure, or once enough has accumulated.
+    pub fn compact_if_due(&self, now: i64) -> Result<bool> {
+        let last: i64 = self.value("last_active", now);
+        let waiting = self.newest_complete()? - self.compacted_through();
+        let full = self.value("episode_tokens", 0usize) >= self.settings().input_tokens * 3 / 4;
+        if waiting <= LIVE || !(full || now - last > IDLE_MS || waiting >= 30 + LIVE) {
+            return Ok(false);
         }
-        self.set("last_active", now)
+        self.compact()
     }
-    fn episode_full(&self) -> bool {
-        self.value("episode_tokens", 0usize) >= self.value("episode_threshold", 100_000)
+    /// Moves older conversation into an episode. Returns whether anything moved.
+    pub fn compact(&self) -> Result<bool> {
+        let end = self.newest_complete()? - LIVE;
+        let rows = self.messages_where(
+            "WHERE m.id>? AND m.id<=? AND m.status='complete' ORDER BY m.id LIMIT 200",
+            [self.compacted_through(), end],
+        )?;
+        let mut used = 0;
+        let taken = rows
+            .iter()
+            .take_while(|m| {
+                used += count(&m.content);
+                used <= EPISODE_TOKENS
+            })
+            .count()
+            .max(1)
+            .min(rows.len());
+        let (Some(first), Some(last)) = (rows.first(), rows[..taken].last()) else {
+            return Ok(false);
+        };
+        self.atomic(|| {
+            self.add_episode(first.id, last.id)?;
+            self.set("compacted_through", last.id)?;
+            if taken == rows.len() {
+                self.set("episode_tokens", 0)?;
+            }
+            Ok(true)
+        })
     }
-    /// Counts conversation toward the next compaction, sized to the answering model.
-    pub fn grow_episode(&self, tokens: usize, window: Option<usize>) -> Result<()> {
-        self.set("episode_tokens", self.value("episode_tokens", 0) + tokens)?;
-        let room = window.unwrap_or(131_072).saturating_sub(5024) * 4 / 5;
-        self.set("episode_threshold", room.clamp(2048, 250_000))
+    pub(super) fn add_episode(&self, first: i64, last: i64) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO episodes(first,last) VALUES(?,?)",
+            [first, last],
+        )?;
+        let id = self.db.last_insert_rowid();
+        self.write_items(id, &self.extracts(first, last)?)
+    }
+    /// What the owner said, in their words.
+    fn extracts(&self, first: i64, last: i64) -> Result<Vec<Extract>> {
+        let mut items = vec![];
+        for m in self.episode_messages(first, last)? {
+            let text = self.recallable(&m, false)?;
+            if m.role == Role::User && !text.is_empty() {
+                items.push(Extract {
+                    kind: "said".into(),
+                    text: truncate(&text, 600),
+                    sources: vec![m.id],
+                    terms: String::new(),
+                });
+            }
+        }
+        Ok(items)
+    }
+    pub fn episode_messages(&self, first: i64, last: i64) -> Result<Vec<Message>> {
+        self.messages_where(
+            "WHERE m.id>=? AND m.id<=? AND m.status='complete' ORDER BY m.id",
+            [first, last],
+        )
+    }
+    fn write_items(&self, episode: i64, items: &[Extract]) -> Result<()> {
+        self.db
+            .execute("DELETE FROM episode_items WHERE episode=?", [episode])?;
+        for item in items {
+            self.db.execute(
+                "INSERT INTO episode_items(episode,kind,text,sources,terms) VALUES(?,?,?,?,?)",
+                params![
+                    episode,
+                    item.kind,
+                    item.text,
+                    serde_json::to_string(&item.sources)?,
+                    item.terms
+                ],
+            )?;
+        }
+        Ok(())
+    }
+    /// Returns an episode to extracts, which honour what is hidden now.
+    pub(super) fn rebuild_episodes(&self, message: i64) -> Result<()> {
+        let affected: Vec<(i64, i64, i64)> = self.rows(
+            "SELECT id,first,last FROM episodes WHERE first<=?1 AND last>=?1",
+            [message],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        for (id, first, last) in affected {
+            self.write_items(id, &self.extracts(first, last)?)?;
+            self.db.execute(
+                "UPDATE episodes SET summarised=0,attempts=0 WHERE id=?",
+                [id],
+            )?;
+        }
+        Ok(())
+    }
+    /// The oldest episode still waiting for a summary.
+    pub fn unsummarised(&self) -> Result<Option<Episode>> {
+        let next: Option<i64> = self.row(
+            "SELECT id FROM episodes e WHERE summarised=0 AND attempts<3 AND EXISTS(SELECT 1 FROM episode_items i WHERE i.episode=e.id) ORDER BY id LIMIT 1",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(self.episodes()?.into_iter().find(|e| Some(e.id) == next))
+    }
+    pub fn summarise(&self, episode: i64, items: &[Extract]) -> Result<()> {
+        self.atomic(|| {
+            self.write_items(episode, items)?;
+            self.db
+                .execute("UPDATE episodes SET summarised=1 WHERE id=?", [episode])?;
+            Ok(())
+        })
+    }
+    pub fn summary_failed(&self, episode: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE episodes SET attempts=attempts+1 WHERE id=?",
+            [episode],
+        )?;
+        Ok(())
+    }
+    fn compacted_through(&self) -> i64 {
+        self.value("compacted_through", 0)
+    }
+    fn newest_complete(&self) -> Result<i64> {
+        self.number(
+            "SELECT coalesce(max(id),0) FROM messages WHERE status='complete'",
+            [],
+        )
     }
     /// Recent turn timings, newest first.
     pub fn diagnostics(&self) -> Result<Vec<serde_json::Value>> {
@@ -137,76 +282,5 @@ impl Store {
         .iter()
         .map(|t| Ok(serde_json::from_str(t)?))
         .collect()
-    }
-    pub fn compact(&self, force: bool) -> Result<()> {
-        let force = force || self.episode_full();
-        let stale = self.rows(
-            "SELECT id,first_source,last_source,body FROM summaries WHERE valid=0 ORDER BY id LIMIT 8",
-            [],
-            episode,
-        )?;
-        for mut e in stale {
-            for item in &mut e.extracts {
-                item.quote = self.safe(&self.message(item.source)?.content, false, None)?;
-            }
-            let body = serde_json::to_string(&e.extracts)?;
-            self.transaction(|| {
-                self.db.execute(
-                    "INSERT INTO summary_fts(summary_fts,rowid,body) VALUES('delete',?,?)",
-                    params![e.id, e.body],
-                )?;
-                self.db.execute(
-                    "UPDATE summaries SET body=?,revision=?,valid=1 WHERE id=?",
-                    params![body, self.revision(), e.id],
-                )?;
-                self.db.execute(
-                    "INSERT INTO summary_fts(rowid,body) VALUES(?,?)",
-                    params![e.id, body],
-                )?;
-                Ok(())
-            })?;
-        }
-        let start: i64 = self.value("compacted_through", 0);
-        let latest = self.number(
-            "SELECT coalesce(max(id),0) FROM messages WHERE status='complete'",
-            [],
-        )?;
-        if !force && latest - start < 30 {
-            return Ok(());
-        }
-        let rows = self.messages_where(
-            "WHERE m.id>? AND m.id<=? AND m.status='complete' ORDER BY m.id LIMIT 200",
-            [start, (latest - 8).max(start)],
-        )?;
-        let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
-            return Ok(());
-        };
-        let cue = re(
-            r"(?i)\b(need to|must|unfinished|working on|project|goal|decision|deadline|plan to|finish|remember)\b",
-        );
-        let mut extracts = vec![];
-        for m in &rows {
-            let quote = self.safe(&m.content, false, None)?;
-            if m.role == Role::User && cue.is_match(&quote) {
-                extracts.push(Extract {
-                    source: m.id,
-                    quote: truncate(&quote, 1200),
-                });
-                self.track_work(m.id)?;
-            }
-        }
-        if !extracts.is_empty() {
-            let skip = extracts.len().saturating_sub(12);
-            self.db.execute(
-                "INSERT INTO summaries(first_source,last_source,body,revision) VALUES(?,?,?,?)",
-                params![
-                    first.id,
-                    last.id,
-                    serde_json::to_string(&extracts[skip..])?,
-                    self.revision()
-                ],
-            )?;
-        }
-        self.set("compacted_through", last.id)
     }
 }

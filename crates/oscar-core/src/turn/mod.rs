@@ -47,7 +47,6 @@ pub(crate) struct Gathered {
     pub images: Vec<crate::documents::Image>,
     pub visual: Option<evidence::Visual>,
     pub research: crate::providers::research::Research,
-    pub memory_update: Option<evidence::MemoryUpdate>,
 }
 
 /// A prompt that fits its budget, and what it was built from.
@@ -102,11 +101,8 @@ impl Runtime {
         requests: &mut i64,
         reply: &mut Option<(i64, String)>,
     ) -> Result<Reply> {
-        let memory_update = self.explicit_change(&intake, cancel, requests).await?;
         let mut plan = self.decide(&intake, cancel, requests).await?;
-        let gathered = self
-            .gather(&intake, &mut plan, memory_update, cancel, requests)
-            .await?;
+        let gathered = self.gather(&intake, &mut plan, cancel, requests).await?;
         let prompt = self.assemble(&intake, &plan, &gathered).await?;
         let draft = self
             .generate(&intake, &plan, &prompt, cancel, requests, reply)

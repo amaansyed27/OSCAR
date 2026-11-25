@@ -16,10 +16,6 @@ fn main() -> anyhow::Result<()> {
         [
             "messages",
             "memories",
-            "working",
-            "summaries",
-            "exclusions",
-            "derived_claims",
             "jobs",
             "attachments",
             "cloud_providers",

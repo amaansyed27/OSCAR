@@ -926,3 +926,57 @@ async function previewAttachment(id, chunk = 0) {
 
 $("search-paid-budget").onchange = () =>
   saveSettings({ search_paid_credits: $("search-paid-budget").value });
+
+async function paintBackground() {
+  const providers = (await api.cloudProviders()).filter(
+    (p) => p.kind === "inference" && p.protocol !== "restricted" && p.credentials.length,
+  );
+  const keys = providers.flatMap((p) => p.credentials)
+    .filter((c) => c.source.startsWith("environment:"));
+  $("background-models").checked = settings.background_models;
+  $("free-environment").checked = keys.length > 0 && keys.every((c) => c.free_account);
+  $("free-environment").disabled = !keys.length;
+  $("background-providers").replaceChildren(...providers.map((p) => {
+    const row = document.createElement("div");
+    row.className = "setting-row";
+    const text = document.createElement("div");
+    const label = document.createElement("label");
+    label.textContent = p.name;
+    label.htmlFor = `background-${p.id}`;
+    const hint = document.createElement("p");
+    hint.className = "settings-hint";
+    hint.textContent = p.data_policy;
+    text.append(label, hint);
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.setAttribute("role", "switch");
+    toggle.id = `background-${p.id}`;
+    toggle.checked = settings.background_providers.includes(p.id);
+    toggle.disabled = !settings.background_models;
+    toggle.onchange = async () => {
+      const chosen = new Set(settings.background_providers);
+      if (toggle.checked) chosen.add(p.id);
+      else chosen.delete(p.id);
+      await saveSettings({ background_providers: [...chosen] });
+      paintBackground();
+    };
+    row.append(text, toggle);
+    return row;
+  }));
+}
+$("background-models").onchange = async () => {
+  await saveSettings({ background_models: $("background-models").checked });
+  paintBackground();
+};
+$("free-environment").onchange = async () => {
+  await api.credentialAction({ id: "environment", free_account: $("free-environment").checked });
+  paintBackground();
+};
+(async () => {
+  try {
+    settings = await api.settings();
+    await paintBackground();
+  } catch (e) {
+    notice(e.message);
+  }
+})();

@@ -1,14 +1,16 @@
 //! Local storage. One SQLite file holds the whole relationship.
+mod brief;
 mod episodes;
 mod memories;
 mod messages;
 mod migrate;
 mod settings;
+mod spans;
 
 pub use episodes::{Episode, Extract};
 pub use memories::NewMemory;
-pub use messages::ClaimBasis;
 pub use settings::Settings;
+pub use spans::REMOVED;
 
 use crate::domain::*;
 use anyhow::Result;
@@ -84,14 +86,17 @@ impl Store {
             }
         }
     }
+    /// A transaction, or part of the one already open.
+    pub fn atomic<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        if self.db.is_autocommit() {
+            self.transaction(f)
+        } else {
+            f()
+        }
+    }
     /// Advances whenever memory changes, so stale work can notice.
     pub fn revision(&self) -> i64 {
         self.value("memory_revision", 0)
-    }
-    fn bump(&self) -> Result<()> {
-        self.set("memory_revision", self.revision() + 1)?;
-        self.db.execute("UPDATE summaries SET valid=0", [])?;
-        Ok(())
     }
     pub fn next_message_id(&self) -> Result<i64> {
         self.number("SELECT coalesce(max(id),0)+1 FROM messages", [])
@@ -101,7 +106,8 @@ impl Store {
         self.transaction(|| {
             self.set("context_start", self.next_message_id()?)?;
             self.db
-                .execute("UPDATE working SET state=?", [WorkState::Cleared])?;
+                .execute("UPDATE tasks SET state=?", [WorkState::Cleared])?;
+            self.set_brief(&[])?;
             Ok(())
         })
     }

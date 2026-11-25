@@ -3,7 +3,7 @@ use crate::{
     action::ImportAttachment,
     domain::AttachmentRef,
     store::Store,
-    text::{clean, count, fts, re},
+    text::{count, fts, re},
 };
 use anyhow::{anyhow, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -490,7 +490,7 @@ pub fn evidence(s: &Store, ids: &[String], text: &str, budget: usize) -> Result<
                     attachment: id.clone(),
                     name: a.name.clone(),
                     chunk,
-                    text: clean(&s.safe(&text, false, None)?),
+                    text,
                 });
             }
         }

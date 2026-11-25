@@ -1,59 +1,115 @@
 //! Schema upgrades. An existing database is copied aside before it changes.
 use super::Store;
-use crate::domain::MemoryState;
 use anyhow::Result;
 use std::path::Path;
 
+const VERSION: i64 = 4;
+
 impl Store {
     pub(super) fn migrate(&self, file: &Path) -> Result<()> {
-        self.back_up(file, "messages", "before-tauri.sqlite")?;
-        self.back_up(file, "cloud_providers", "before-slice02.sqlite")?;
+        let version = self.number("PRAGMA user_version", [])?;
+        if version < VERSION && self.has_table("messages")? {
+            let backup = file.with_extension("before-v4.sqlite");
+            if !backup.exists() {
+                self.db
+                    .backup("main", backup, None::<fn(rusqlite::backup::Progress)>)?;
+            }
+        }
         self.db.execute_batch(include_str!("../schema.sql"))?;
-        for column in ["value", "aliases", "updated"] {
+        self.db
+            .execute_batch(include_str!("../providers/providers.sql"))?;
+        for column in ["value", "aliases", "updated", "statement", "occurred"] {
             self.add_column("memories", column, "TEXT")?;
         }
         self.add_column(
-            "working",
-            "resolved_source",
-            "INTEGER REFERENCES messages(id)",
+            "cloud_credentials",
+            "free_account",
+            "INTEGER NOT NULL DEFAULT 0",
         )?;
-        self.db.execute_batch(
-            "CREATE VIRTUAL TABLE IF NOT EXISTS memory_search USING fts5(text,aliases,tokenize='porter unicode61');
-             CREATE TRIGGER IF NOT EXISTS memory_search_insert AFTER INSERT ON memories BEGIN
-               INSERT INTO memory_search(rowid,text,aliases) VALUES(new.id,new.text,new.aliases); END;
-             CREATE TRIGGER IF NOT EXISTS memory_search_update AFTER UPDATE OF text,aliases ON memories BEGIN
-               DELETE FROM memory_search WHERE rowid=old.id;
-               INSERT INTO memory_search(rowid,text,aliases) VALUES(new.id,new.text,new.aliases); END;",
-        )?;
-        if !self.exists("SELECT 1 FROM memory_search LIMIT 1", [])? {
-            self.db.execute_batch(
-                "INSERT INTO memory_search(rowid,text,aliases) SELECT id,text,coalesce(aliases,key) FROM memories",
-            )?;
+        if version < VERSION {
+            self.transaction(|| {
+                self.db.execute_batch(include_str!("search.sql"))?;
+                self.carry_forward()?;
+                self.db
+                    .execute_batch(&format!("PRAGMA user_version={VERSION}"))?;
+                Ok(())
+            })?;
         }
-        if self.number("PRAGMA user_version", [])? < 2 {
-            for memory in self.memories_where("state!='active'", [])? {
-                self.exclude(&memory, memory.state == MemoryState::Forgotten)?;
-            }
-        }
-        if self.number("PRAGMA user_version", [])? < 3 {
-            self.db.execute_batch("PRAGMA user_version=3")?;
-        }
-        self.db
-            .execute_batch(include_str!("../providers/providers.sql"))?;
         Ok(())
     }
-    /// Copy the database once, before the first upgrade that needs it.
-    fn back_up(&self, file: &Path, present: &str, name: &str) -> Result<()> {
-        let table = "SELECT 1 FROM sqlite_master WHERE name=?";
-        let existing = self.exists(table, ["messages"])?;
-        // The first backup precedes any upgrade; later ones precede their own table.
-        let due = existing && (present == "messages" || !self.exists(table, [present])?);
-        let backup = file.with_extension(name);
-        if due && !backup.exists() {
+    /// Brings memory, work and summaries from v0.3 into exact records.
+    fn carry_forward(&self) -> Result<()> {
+        for m in self.memories_where("m.quote!=''", [])? {
+            self.mark_text(m.source, &m.quote, m.id)?;
+        }
+        if self.has_table("exclusions")? {
+            // Forgotten text was blanked; its phrase says which sentence stated it.
+            let phrases: Vec<(i64, i64, String)> = self.rows(
+                "SELECT m.id,m.source,e.phrase FROM memories m JOIN exclusions e ON e.memory_key=m.key AND e.source=m.source AND e.permanent=1 WHERE m.state='forgotten'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            for (memory, source, phrase) in phrases {
+                let content = self.message(source)?.content;
+                for (first, last) in crate::text::sentences(&content) {
+                    if content[first..last].contains(&phrase) {
+                        self.mark_span(source, first, last, memory)?;
+                    }
+                }
+            }
+        }
+        if self.has_table("derived_claims")? {
+            let claims: Vec<(i64, i64, i64, i64)> = self.rows(
+                "SELECT message,first_offset,last_offset,memory FROM derived_claims",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+            for (message, first, last, memory) in claims {
+                let content = self.message(message)?.content;
+                if let (Some(a), Some(b)) = (utf16(&content, first), utf16(&content, last)) {
+                    self.mark_span(message, a, b, memory)?;
+                }
+            }
+        }
+        self.db.execute(
+            "UPDATE memories SET text='',quote='',value='',aliases='' WHERE state='forgotten'",
+            [],
+        )?;
+        if self.has_table("working")? {
+            self.add_column("working", "resolved_source", "INTEGER")?;
+            self.db.execute(
+                "INSERT INTO tasks(text,source,state,resolved_source) SELECT quote,source,state,resolved_source FROM working",
+                [],
+            )?;
+        }
+        if self.has_table("summaries")? {
+            let covered: Vec<(i64, i64)> = self.rows(
+                "SELECT first_source,last_source FROM summaries ORDER BY id",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            for (first, last) in covered {
+                self.add_episode(first, last)?;
+            }
+        }
+        // Their contents now live in exact records. Keeping them would keep forgotten words.
+        for old in [
+            "exclusions",
+            "derived_claims",
+            "working",
+            "summaries",
+            "summary_fts",
+            "suppressed",
+            "history_links",
+            "recall_links",
+        ] {
             self.db
-                .backup("main", backup, None::<fn(rusqlite::backup::Progress)>)?;
+                .execute_batch(&format!("DROP TABLE IF EXISTS {old}"))?;
         }
         Ok(())
+    }
+    fn has_table(&self, name: &str) -> Result<bool> {
+        self.exists("SELECT 1 FROM sqlite_master WHERE name=?", [name])
     }
     fn add_column(&self, table: &str, column: &str, kind: &str) -> Result<()> {
         let present = self.exists(
@@ -66,4 +122,16 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// The byte offset of a UTF-16 offset, as v0.3 stored them.
+fn utf16(text: &str, offset: i64) -> Option<usize> {
+    let mut units = 0;
+    for (at, c) in text.char_indices() {
+        if units == offset {
+            return Some(at);
+        }
+        units += c.len_utf16() as i64;
+    }
+    (units == offset).then_some(text.len())
 }

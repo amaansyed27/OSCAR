@@ -64,16 +64,15 @@ impl Runtime {
             }
             let usage = &draft.usage;
             let prompt_tokens = usage["prompt_tokens"].as_i64();
-            let window = plan.targets.first().and_then(|t| t.spec.context);
             let retrieved = json!({
                 "history": context.history.iter().map(|h| h.id).collect::<Vec<_>>(),
-                "memory": context.memories.iter().map(|m| m.id).collect::<Vec<_>>(),
+                "memory": context.memory.iter().map(|m| m.id).collect::<Vec<_>>(),
             });
             s.transaction(|| {
                 s.write_reply(draft.id, &answer, MessageStatus::Complete)?;
                 s.set_status(intake.id, MessageStatus::Complete)?;
-                s.record_claims(draft.id, &answer, &context.claim_basis(s)?)?;
-                s.grow_episode(count(&intake.text) + count(&answer), window)?;
+                s.note_memories(draft.id, &context.memory_ids(s)?)?;
+                s.grow_episode(count(&intake.text) + count(&answer))?;
                 if let Some(ms) = draft.first_token_ms {
                     note_latency(s, usage, ms)?;
                 }
@@ -103,13 +102,8 @@ impl Runtime {
                         context.revision
                     ],
                 )?;
-                s.track_work(intake.id)?;
-                if !intake.text.trim().ends_with('?')
-                    && re(r"(?i)\b(I |my |remember |prefer|project|goal|need to)\b")
-                        .is_match(&intake.text)
-                {
-                    s.enqueue(intake.id)?;
-                }
+                s.enqueue(intake.id)?;
+                s.set("last_active", chrono::Utc::now().timestamp_millis())?;
                 Ok(())
             })?;
             let mut reply = Reply {

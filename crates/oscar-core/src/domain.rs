@@ -105,21 +105,18 @@ pub struct Memory {
     pub replaces: Option<i64>,
     pub created: String,
     pub updated: Option<String>,
+    pub statement: String,
+    pub occurred: Option<String>,
 }
 
-#[derive(Clone, Debug)]
-pub struct WorkItem {
+/// Something the owner has not finished, or recently did.
+#[derive(Clone, Debug, Serialize)]
+pub struct Task {
+    pub id: i64,
+    pub text: String,
     pub source: i64,
-    pub quote: String,
     pub state: WorkState,
     pub resolved_source: Option<i64>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Job {
-    pub id: i64,
-    pub source: i64,
-    pub revision: i64,
 }
 
 /// How the owner asked OSCAR to speak. Preferences never override grounding or safety.

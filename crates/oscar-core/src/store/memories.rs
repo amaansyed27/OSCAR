@@ -6,10 +6,9 @@ use crate::{
     text::{re, truncate},
 };
 use anyhow::{anyhow, Result};
-use rusqlite::{params, OptionalExtension, Params, Row};
-use std::collections::HashSet;
+use rusqlite::{params, Params, Row};
 
-const COLUMNS: &str = "m.id,m.key,m.text,m.source,m.quote,coalesce(m.value,''),coalesce(m.aliases,''),m.state,m.replaces,m.created,m.updated";
+const COLUMNS: &str = "m.id,m.key,m.text,m.source,m.quote,coalesce(m.value,''),coalesce(m.aliases,''),m.state,m.replaces,m.created,m.updated,coalesce(m.statement,''),m.occurred";
 
 fn memory(r: &Row<'_>) -> rusqlite::Result<Memory> {
     Ok(Memory {
@@ -24,6 +23,8 @@ fn memory(r: &Row<'_>) -> rusqlite::Result<Memory> {
         replaces: r.get(8)?,
         created: r.get(9)?,
         updated: r.get(10)?,
+        statement: r.get(11)?,
+        occurred: r.get(12)?,
     })
 }
 
@@ -34,26 +35,13 @@ pub struct NewMemory {
     pub quote: String,
     pub source: i64,
     pub replaces: Option<i64>,
+    /// The part of the quote that carries the fact.
     pub value: Option<String>,
     pub aliases: Option<String>,
-}
-
-pub fn infer(s: &str) -> String {
-    re(r"(?i)(?:prefer|like|drink|allergic to|live in|name is)\s+(.{3,80}?)(?:\s+(?:when|while|instead|for|at work)|[.!;,]|$)")
-        .captures(s)
-        .map(|c| c[1].trim().to_string())
-        .unwrap_or(s.to_string())
-}
-
-impl Memory {
-    /// The part of the statement that carries the fact.
-    pub fn fact(&self) -> String {
-        if self.value.is_empty() {
-            infer(&self.quote)
-        } else {
-            self.value.clone()
-        }
-    }
+    /// The fact as one self-contained sentence. The quote remains its evidence.
+    pub statement: Option<String>,
+    /// When it happens or happened, as opposed to when it was said.
+    pub occurred: Option<String>,
 }
 
 impl Store {
@@ -69,6 +57,12 @@ impl Store {
             .pop()
             .ok_or_else(|| anyhow!("Memory is no longer active."))
     }
+    pub fn has_active_key(&self, key: &str) -> Result<bool> {
+        self.exists(
+            "SELECT 1 FROM memories WHERE key=? AND state='active'",
+            [key],
+        )
+    }
     pub fn memories(&self, query: &MemoryQuery) -> Result<Vec<Memory>> {
         let state = query.state.unwrap_or(MemoryState::Active);
         let like = format!("%{}%", query.search);
@@ -77,31 +71,38 @@ impl Store {
             params![state, query.before.unwrap_or(i64::MAX), like],
         )
     }
-    pub fn recallable_memory(&self, id: i64) -> Result<Option<Memory>> {
-        Ok(self
-            .memories_where("m.id=? AND m.state!='forgotten'", [id])?
-            .pop())
-    }
-    /// Memories matching the words. Superseded versions join only for questions about the past.
-    pub fn matching_memories(
+    /// Memories for a question: matching ones first, then the most recent of the rest.
+    /// Personal memory is small, so most questions see all of it whatever words they use.
+    pub fn relevant_memories(
         &self,
         query: &str,
         historical: bool,
-        limit: i64,
+        limit: usize,
     ) -> Result<Vec<Memory>> {
-        if query.is_empty() {
-            return Ok(vec![]);
-        }
         let states = if historical {
             "'active','superseded'"
         } else {
             "'active'"
         };
-        self.rows(
-            &format!("SELECT {COLUMNS} FROM memory_search f JOIN memories m ON m.id=f.rowid WHERE memory_search MATCH ? AND m.state IN ({states}) ORDER BY rank LIMIT ?"),
-            params![query, limit],
-            memory,
-        )
+        let mut found = if query.is_empty() {
+            vec![]
+        } else {
+            self.rows(
+                &format!("SELECT {COLUMNS} FROM memory_search f JOIN memories m ON m.id=f.rowid WHERE memory_search MATCH ? AND m.state IN ({states}) ORDER BY rank LIMIT ?"),
+                params![query, limit as i64],
+                memory,
+            )?
+        };
+        let rest = self.memories_where(
+            &format!("m.state IN ({states}) ORDER BY m.id DESC LIMIT ?"),
+            [limit as i64],
+        )?;
+        for m in rest {
+            if found.len() < limit && found.iter().all(|f| f.id != m.id) {
+                found.push(m);
+            }
+        }
+        Ok(found)
     }
     pub fn save_memory(&self, new: &NewMemory) -> Result<i64> {
         if !re(r"^[a-z0-9_.-]{2,80}$").is_match(&new.key)
@@ -123,19 +124,21 @@ impl Store {
             .value
             .clone()
             .filter(|v| !v.is_empty() && new.quote.contains(v.as_str()))
-            .unwrap_or_else(|| infer(&new.quote));
+            .unwrap_or_else(|| new.quote.clone());
         if let Some(old) = &old {
-            if old.text == new.quote || old.value == value {
+            if old.text == new.quote || old.value.eq_ignore_ascii_case(&value) {
+                // The same fact again: one memory, stated in two places.
+                self.mark_text(new.source, &new.quote, old.id)?;
                 return Ok(old.id);
             }
             if old.source > new.source {
                 return Err(anyhow!("A newer memory already exists."));
             }
         }
-        self.transaction(|| {
+        self.atomic(|| {
             let key = old.as_ref().map_or(&new.key, |o| &o.key);
             if let Some(old) = &old {
-                self.exclude(old, false)?;
+                self.settle_spans(old)?;
                 self.db.execute(
                     "UPDATE memories SET state=? WHERE id=?",
                     params![MemoryState::Superseded, old.id],
@@ -144,13 +147,14 @@ impl Store {
             let aliases = new
                 .aliases
                 .clone()
-                .unwrap_or_else(|| key.replace(['_', '.'], " "));
+                .unwrap_or_else(|| key.replace(['_', '.', '-'], " "));
             self.db.execute(
-                "INSERT INTO memories(key,text,source,quote,replaces,value,aliases,updated) VALUES(?1,?2,?3,?2,?4,?5,?6,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-                params![key, new.quote, new.source, old.as_ref().map(|o| o.id), value, aliases],
+                "INSERT INTO memories(key,text,source,quote,replaces,value,aliases,statement,occurred,updated) VALUES(?1,?2,?3,?2,?4,?5,?6,?7,?8,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                params![key, new.quote, new.source, old.as_ref().map(|o| o.id), value, aliases, new.statement, new.occurred],
             )?;
             let id = self.db.last_insert_rowid();
-            self.bump()?;
+            self.mark_text(new.source, &new.quote, id)?;
+            self.memory_changed(old.iter().map(|o| o.id))?;
             Ok(id)
         })
     }
@@ -161,17 +165,19 @@ impl Store {
             return Err(anyhow!("Use 1–600 characters."));
         }
         let old = self.active_memory(id)?;
-        let source = self.add(
-            Role::User,
-            &format!("Memory correction: {text}"),
-            MessageStatus::Complete,
-        )?;
-        self.save_memory(&NewMemory {
-            key: old.key,
-            quote: text.into(),
-            source,
-            replaces: Some(id),
-            ..Default::default()
+        self.atomic(|| {
+            let source = self.add(
+                Role::User,
+                &format!("Memory correction: {text}"),
+                MessageStatus::Complete,
+            )?;
+            self.save_memory(&NewMemory {
+                key: old.key,
+                quote: text.into(),
+                source,
+                replaces: Some(id),
+                ..Default::default()
+            })
         })
     }
     /// Keep a statement from history as memory.
@@ -184,87 +190,39 @@ impl Store {
             ..Default::default()
         })
     }
+    /// Forgets every version of one fact, and only the words that stated it.
     pub fn forget(&self, id: i64) -> Result<()> {
         let target = self.active_memory(id)?;
-        self.transaction(|| {
-            for version in self.memories_where("m.key=?", [&target.key])? {
-                self.exclude(&version, true)?;
+        self.atomic(|| {
+            let versions =
+                self.memories_where("m.key=? AND m.state!='forgotten'", [&target.key])?;
+            for version in &versions {
+                self.settle_spans(version)?;
+                self.drop_tasks_naming(version)?;
                 self.db.execute(
-                    "UPDATE memories SET state=?,text='',quote='' WHERE id=?",
+                    "UPDATE memories SET state=?,text='',quote='',value='',aliases='',statement='',occurred=NULL WHERE id=?",
                     params![MemoryState::Forgotten, version.id],
                 )?;
             }
-            self.bump()
+            self.memory_changed(versions.iter().map(|v| v.id))
         })
     }
-    pub(super) fn exclude(&self, m: &Memory, permanent: bool) -> Result<()> {
-        let value = m.fact();
-        let mut phrases = vec![value.clone()];
-        if re(r"(?i)(tea|coffee)$").is_match(&value) {
-            phrases.push(value.split_whitespace().next().unwrap_or("").to_owned());
-        }
-        let mut seen = HashSet::new();
-        for p in phrases {
-            if p.len() >= 3 && seen.insert(p.clone()) {
-                self.db.execute(
-                    "INSERT INTO exclusions(memory_key,phrase,source,permanent) VALUES(?,?,?,?)",
-                    params![m.key, p, m.source, permanent],
-                )?;
+    /// Work built on the old memory notices, and affected summaries are rebuilt.
+    fn memory_changed(&self, replaced: impl Iterator<Item = i64>) -> Result<()> {
+        self.set("memory_revision", self.revision() + 1)?;
+        for memory in replaced {
+            for message in self.messages_stating(memory)? {
+                self.drop_derived(message)?;
             }
         }
         Ok(())
     }
-    pub fn excluded_source(&self, source: i64, permanent_only: bool) -> Result<bool> {
-        self.exists(
-            "SELECT 1 FROM exclusions WHERE source=? AND permanent>=?",
-            params![source, permanent_only],
-        )
-    }
-    pub fn safe(&self, text: &str, historical: bool, key: Option<&str>) -> Result<String> {
-        let phrases: Vec<String> = self.rows(
-            "SELECT phrase FROM exclusions WHERE (?1 IS NULL OR memory_key=?1) AND (permanent=1 OR ?2=0)",
-            params![key, historical],
-            |r| r.get(0),
-        )?;
-        let mut text = text.to_owned();
-        for p in phrases {
-            let escaped = regex::escape(&p);
-            let pattern = if p.is_ascii() {
-                format!(r"(?i)\b{escaped}\b")
-            } else {
-                format!("(?i){escaped}")
-            };
-            text = re(&pattern)
-                .replace_all(&text, "[memory omitted]")
-                .into_owned();
-        }
-        Ok(text)
-    }
-    pub fn safe_message(&self, m: &Message, historical: bool) -> Result<String> {
-        let mut text = m.content.clone();
-        let spans: Vec<(i64, i64)> = self.rows(
-            "SELECT d.first_offset,d.last_offset FROM derived_claims d JOIN memories m ON m.id=d.memory WHERE d.message=? AND (m.state='forgotten' OR (?=0 AND m.state='superseded')) ORDER BY d.first_offset DESC",
-            params![m.id, historical],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let mut previous = usize::MAX;
-        for (first, last) in spans {
-            let (first, last) = (first as usize, last as usize);
-            let units: Vec<u16> = text.encode_utf16().collect();
-            if last <= previous && first <= last && last <= units.len() {
-                let a = String::from_utf16_lossy(&units[..first]);
-                let b = String::from_utf16_lossy(&units[last..]);
-                text = format!("{a}[memory omitted]. {b}");
-                previous = first;
-            }
-        }
-        self.safe(&text, historical, None)
-    }
 
-    // ---- Background learning queue ----
+    // ---- Turns waiting to be learned from ----
 
     pub fn enqueue(&self, source: i64) -> Result<()> {
-        if self.settings().learn {
+        let settings = self.settings();
+        if settings.learn && settings.background_models {
             self.db.execute(
                 "INSERT OR IGNORE INTO jobs(source,revision) VALUES(?,?)",
                 params![source, self.revision()],
@@ -272,61 +230,34 @@ impl Store {
         }
         Ok(())
     }
-    /// Claims the next learning job, moving it to the current memory revision.
-    pub fn claim_job(&self) -> Result<Option<Job>> {
-        let job = self
-            .db
-            .query_row(
-                "SELECT id,source,revision FROM jobs WHERE state='pending' AND attempts<3 ORDER BY id LIMIT 1",
-                [],
-                |r| Ok(Job { id: r.get(0)?, source: r.get(1)?, revision: r.get(2)? }),
-            )
-            .optional()?;
-        let Some(mut job) = job else { return Ok(None) };
-        let revision = self.revision();
-        if job.revision != revision {
-            let text = &self.message(job.source)?.content;
-            if self.excluded_source(job.source, false)?
-                || crate::text::clean(&self.safe(text, false, None)?).len() < 3
-            {
-                self.db
-                    .execute("UPDATE jobs SET state='stale' WHERE id=?", [job.id])?;
-                return Ok(None);
-            }
-            job.revision = revision;
-        }
-        self.db.execute(
-            "UPDATE jobs SET state='running',revision=? WHERE id=?",
-            [revision, job.id],
-        )?;
-        Ok(Some(job))
+    /// The oldest waiting turns, as (user message, reply).
+    pub fn pending_turns(&self, limit: i64) -> Result<Vec<(i64, Option<i64>)>> {
+        self.rows(
+            "SELECT j.source,(SELECT max(t.assistant) FROM turns t WHERE t.user=j.source) FROM jobs j WHERE j.state='pending' ORDER BY j.id LIMIT ?",
+            [limit],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
-    pub fn finish_job(&self, job: &Job, applied: bool) -> Result<()> {
-        self.db.execute(
-            "UPDATE jobs SET state=? WHERE id=? AND state!='disabled'",
-            params![if applied { "complete" } else { "stale" }, job.id],
-        )?;
-        if applied {
+    pub fn finish_jobs(&self, sources: &[i64]) -> Result<()> {
+        for source in sources {
             self.db.execute(
-                "UPDATE jobs SET revision=? WHERE state='pending' AND revision=?",
-                [self.revision(), job.revision],
+                "UPDATE jobs SET state='complete' WHERE source=? AND state='pending'",
+                [source],
             )?;
         }
         Ok(())
     }
-    /// Being interrupted costs nothing; failing uses one of three attempts.
-    pub fn release_job(&self, job: &Job, failed: bool) -> Result<()> {
-        self.db.execute(
-            "UPDATE jobs SET state='pending',attempts=attempts+?,error=? WHERE id=? AND state!='disabled'",
-            params![failed, failed.then_some("Provider memory update failed"), job.id],
-        )?;
+    pub fn fail_jobs(&self, sources: &[i64], reason: &str) -> Result<()> {
+        for source in sources {
+            self.db.execute(
+                "UPDATE jobs SET attempts=attempts+1,error=?1,state=CASE WHEN attempts>=2 THEN 'failed' ELSE state END WHERE source=?2 AND state='pending'",
+                params![reason, source],
+            )?;
+        }
         Ok(())
     }
     pub fn pending_jobs(&self) -> Result<i64> {
-        self.number(
-            "SELECT count(*) FROM jobs WHERE state IN ('pending','running')",
-            [],
-        )
+        self.number("SELECT count(*) FROM jobs WHERE state='pending'", [])
     }
     pub fn learning_delayed(&self) -> Result<bool> {
         self.exists(

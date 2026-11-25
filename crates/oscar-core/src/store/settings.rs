@@ -6,6 +6,10 @@ use rusqlite::params;
 use serde::{de::DeserializeOwned, Serialize};
 
 pub const DEFAULT_MODEL: &str = "groq::openai/gpt-oss-20b";
+/// Providers whose own published terms, read on 2026-11-26, rule out training on requests
+/// and keep no content by default: console.groq.com/docs/legal/services-agreement and
+/// ollama.com/privacy. The owner can change the list.
+const BACKGROUND_PROVIDERS: [&str; 2] = ["groq", "ollama"];
 const CONTEXT_SIZES: [usize; 3] = [8000, 16000, 32000];
 
 /// Field names and text-typed numbers are the surface contract.
@@ -22,6 +26,9 @@ pub struct Settings {
     pub rich_ui: bool,
     pub theme: Theme,
     pub learn: bool,
+    /// Lets approved free models learn and summarise between turns.
+    pub background_models: bool,
+    pub background_providers: Vec<String>,
     #[serde(rename = "inputTokens")]
     pub input_tokens: usize,
 }
@@ -52,7 +59,7 @@ impl Store {
     pub fn value<T: std::str::FromStr>(&self, key: &str, fallback: T) -> T {
         self.get(key, "").parse().unwrap_or(fallback)
     }
-    fn json<T: DeserializeOwned + Default>(&self, key: &str) -> T {
+    pub fn json<T: DeserializeOwned + Default>(&self, key: &str) -> T {
         serde_json::from_str(&self.get(key, "")).unwrap_or_default()
     }
     pub fn set_json(&self, key: &str, value: &impl Serialize) -> Result<()> {
@@ -80,6 +87,11 @@ impl Store {
             rich_ui: self.value("rich_ui", true),
             theme: self.value("theme", Theme::System),
             learn: self.value("learn", true),
+            background_models: self.value("background_models", true),
+            background_providers: match self.get("background_providers", "") {
+                saved if saved.is_empty() => BACKGROUND_PROVIDERS.map(String::from).into(),
+                saved => serde_json::from_str(&saved).unwrap_or_default(),
+            },
             input_tokens: self.value("input_tokens", 16000),
         }
     }
@@ -123,12 +135,17 @@ impl Store {
             }
             if let Some(v) = patch.learn {
                 self.set("learn", v)?;
-                if !v {
-                    self.db.execute(
-                        "UPDATE jobs SET state='disabled' WHERE state IN ('pending','running')",
-                        [],
-                    )?;
-                }
+            }
+            if let Some(v) = patch.background_models {
+                self.set("background_models", v)?;
+            }
+            if let Some(v) = &patch.background_providers {
+                self.set_json("background_providers", v)?;
+            }
+            if patch.learn == Some(false) || patch.background_models == Some(false) {
+                // Turns waiting now are never sent later.
+                self.db
+                    .execute("UPDATE jobs SET state='disabled' WHERE state='pending'", [])?;
             }
             Ok(())
         })

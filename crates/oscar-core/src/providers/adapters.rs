@@ -209,6 +209,9 @@ pub fn request_body(
     if spec.provider == "openrouter" && spec.free {
         body["provider"] = json!({"max_price":{"prompt":0,"completion":0},"allow_fallbacks":true});
     }
+    if spec.provider == "openrouter" && target.private {
+        body["provider"]["data_collection"] = json!("deny");
+    }
     if spec.provider == "azure" && !base.ends_with("/v1") {
         return Err(anyhow!(
             "Azure requires its current OpenAI v1 endpoint, ending in /openai/v1."

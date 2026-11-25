@@ -1,8 +1,7 @@
-//! Evidence: documents, pictures, the web and explicit memory changes.
-use super::{stopped, Gathered, Intake, Plan};
+//! Evidence: documents, pictures and the web.
+use super::{Gathered, Intake, Plan};
 use crate::{
     documents,
-    event::Event,
     providers::{adapters, research},
     runtime::Runtime,
     text::re,
@@ -27,40 +26,11 @@ pub struct VisionActivity {
     pub views: usize,
 }
 
-#[derive(Clone, Serialize)]
-pub struct MemoryUpdate {
-    pub changed: bool,
-}
-
 impl Runtime {
-    /// Corrections and forgetting apply before the answer, so the answer reflects them.
-    pub(super) async fn explicit_change(
-        &self,
-        intake: &Intake,
-        cancel: &CancellationToken,
-        requests: &mut i64,
-    ) -> Result<Option<MemoryUpdate>> {
-        let asked = re(
-            r"(?i)(^\s*(?:correction|forget|please forget)\b|\b(?:instead of|no longer|stop remembering|now prefer)\b)",
-        );
-        if !asked.is_match(&intake.text) {
-            return Ok(None);
-        }
-        let revision = self.db(|s| Ok(s.revision())).await?;
-        *requests += 1;
-        let (changes, existing) = self.extract(&intake.text, cancel).await?;
-        stopped(cancel)?;
-        self.apply(changes, existing, intake.text.clone(), intake.id, revision)
-            .await?;
-        let changed = self.db(move |s| Ok(s.revision() != revision)).await?;
-        self.emit(Event::Memory);
-        Ok(Some(MemoryUpdate { changed }))
-    }
     pub(super) async fn gather(
         &self,
         intake: &Intake,
         plan: &mut Plan,
-        memory_update: Option<MemoryUpdate>,
         cancel: &CancellationToken,
         requests: &mut i64,
     ) -> Result<Gathered> {
@@ -113,7 +83,6 @@ impl Runtime {
             images,
             visual,
             research,
-            memory_update,
         })
     }
 }

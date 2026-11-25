@@ -21,6 +21,7 @@ pub struct CredentialSummary {
     pub last_success: Option<String>,
     pub last_error: Option<String>,
     pub duplicate: i64,
+    pub free_account: bool,
 }
 
 fn fingerprint(secret: &str) -> String {
@@ -50,7 +51,7 @@ impl Platform {
         vars.sort_by_key(|(k, _)| *k);
         for (name, secret) in vars {
             self.store().db.execute(
-                "INSERT INTO cloud_credentials(id,provider,nickname,source,fingerprint) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint",
+                "INSERT INTO cloud_credentials(id,provider,nickname,source,fingerprint) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET free_account=free_account AND fingerprint=excluded.fingerprint,fingerprint=excluded.fingerprint",
                 params![
                     format!("{}:{name}", provider.id),
                     provider.id,
@@ -64,7 +65,7 @@ impl Platform {
     }
     pub fn credentials(&self, provider: &str) -> Result<Vec<CredentialSummary>> {
         self.store().rows(
-            "SELECT c.id,c.nickname,c.source,c.enabled,c.cooldown_until,c.last_success,c.last_error,(SELECT count(*) FROM cloud_credentials d WHERE d.provider=c.provider AND d.fingerprint=c.fingerprint)>1 FROM cloud_credentials c WHERE c.provider=? ORDER BY c.id",
+            "SELECT c.id,c.nickname,c.source,c.enabled,c.cooldown_until,c.last_success,c.last_error,(SELECT count(*) FROM cloud_credentials d WHERE d.provider=c.provider AND d.fingerprint=c.fingerprint)>1,c.free_account FROM cloud_credentials c WHERE c.provider=? ORDER BY c.id",
             [provider],
             |r| {
                 Ok(CredentialSummary {
@@ -76,6 +77,7 @@ impl Platform {
                     last_success: r.get(5)?,
                     last_error: r.get(6)?,
                     duplicate: r.get(7)?,
+                    free_account: r.get(8)?,
                 })
             },
         )
@@ -153,7 +155,7 @@ impl Platform {
                 id = uuid::Uuid::new_v4().to_string();
             }
             s.db.execute(
-                "INSERT INTO cloud_credentials(id,provider,nickname,source,secret,enabled,fingerprint) VALUES(?,?,?,'settings',?,1,?) ON CONFLICT(id) DO UPDATE SET secret=excluded.secret,nickname=excluded.nickname,fingerprint=excluded.fingerprint,enabled=1",
+                "INSERT INTO cloud_credentials(id,provider,nickname,source,secret,enabled,fingerprint) VALUES(?,?,?,'settings',?,1,?) ON CONFLICT(id) DO UPDATE SET secret=excluded.secret,nickname=excluded.nickname,fingerprint=excluded.fingerprint,enabled=1,free_account=0",
                 params![id, form.provider, nickname, sealed, print],
             )?;
             Ok(id)
@@ -161,6 +163,12 @@ impl Platform {
     }
     pub fn change_credential(&self, change: &CredentialChange) -> Result<()> {
         let s = self.store();
+        if let Some(free) = change.free_account {
+            s.db.execute(
+                "UPDATE cloud_credentials SET free_account=?1 WHERE id=?2 OR (?2='environment' AND source LIKE 'environment:%')",
+                params![free, change.id],
+            )?;
+        }
         let source: Option<String> = s.row(
             "SELECT source FROM cloud_credentials WHERE id=?",
             [&change.id],
@@ -168,13 +176,21 @@ impl Platform {
         )?;
         if change.remove && source.is_some_and(|s| !is_environment(&s)) {
             s.db.execute("DELETE FROM cloud_credentials WHERE id=?", [&change.id])?;
-        } else {
+        } else if change.remove || change.enabled.is_some() {
             s.db.execute(
                 "UPDATE cloud_credentials SET enabled=? WHERE id=?",
-                params![change.enabled && !change.remove, change.id],
+                params![!change.remove && change.enabled == Some(true), change.id],
             )?;
         }
         Ok(())
+    }
+    /// Keys on accounts the owner says cannot be charged.
+    pub(super) fn free_credentials(&self, provider: &str) -> Result<Vec<String>> {
+        self.store().rows(
+            "SELECT id FROM cloud_credentials WHERE provider=? AND free_account=1 AND enabled=1",
+            [provider],
+            |r| r.get(0),
+        )
     }
     pub fn record_status(&self, id: &str, status: u16, retry: u64) -> Result<()> {
         let s = self.store();

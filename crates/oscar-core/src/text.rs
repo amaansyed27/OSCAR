@@ -58,21 +58,65 @@ pub fn fts(s: &str) -> String {
         .join(" OR ")
 }
 
-/// Drop clauses that lost their meaning to an omission.
-pub fn clean(text: &str) -> String {
-    if !text.contains("[memory omitted]") {
-        return text.to_owned();
+/// Byte ranges of the sentences and lines in `text`, with any citations that follow.
+pub fn sentences(text: &str) -> Vec<(usize, usize)> {
+    let mut found = vec![];
+    let mut start = 0;
+    for end in re(r"[.!?]+(?:\s*\[#\d+\])*(?:\s+|$)|
+")
+    .find_iter(text)
+    .map(|m| m.end())
+    .chain([text.len()])
+    {
+        let trimmed = text[start..end].trim();
+        if !trimmed.is_empty() {
+            let first = start + text[start..end].find(trimmed).unwrap_or(0);
+            found.push((first, first + trimmed.len()));
+        }
+        start = end;
     }
-    let text =
-        re(r"(?i)\s*(?:instead of|rather than|not)\s*\[memory omitted\]").replace_all(text, "");
-    re(r"[^.!?;\n]+[.!?;]?")
+    found
+}
+
+/// The original words matching `quote`, forgiving only typographic variants of hyphens,
+/// quotation marks and spaces, which models like to substitute.
+pub fn locate(text: &str, quote: &str) -> Option<(usize, usize)> {
+    if quote.is_empty() {
+        return None;
+    }
+    if let Some(at) = text.find(quote) {
+        return Some((at, at + quote.len()));
+    }
+    let plain: Vec<(usize, char)> = text.char_indices().map(|(i, c)| (i, fold(c))).collect();
+    let wanted: Vec<char> = quote.chars().map(fold).collect();
+    let at = plain
+        .windows(wanted.len())
+        .position(|w| w.iter().map(|p| p.1).eq(wanted.iter().copied()))?;
+    let last = plain.get(at + wanted.len()).map_or(text.len(), |(i, _)| *i);
+    Some((plain[at].0, last))
+}
+pub fn fold(c: char) -> char {
+    match c {
+        '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+        '\u{2018}' | '\u{2019}' => '\'',
+        '\u{201c}' | '\u{201d}' => '"',
+        '\u{a0}' | '\u{2000}'..='\u{200a}' | '\u{202f}' => ' ',
+        c => c,
+    }
+}
+
+/// Codes, dates, amounts and other tokens whose exact characters matter.
+pub fn identifiers(text: &str) -> Vec<String> {
+    let text: String = text.chars().map(fold).collect();
+    re(r"[\p{L}\p{N}][\p{L}\p{N}._/:@-]*")
         .find_iter(&text)
-        .map(|m| m.as_str())
-        .filter(|c| !c.contains("[memory omitted]"))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .trim()
-        .to_owned()
+        .map(|m| {
+            m.as_str()
+                .trim_end_matches(['.', ':', '-', '/'])
+                .to_lowercase()
+        })
+        .filter(|w| w.len() >= 2 && w.chars().any(|c| c.is_ascii_digit()))
+        .collect()
 }
 
 pub struct Passage {
@@ -103,6 +147,24 @@ pub fn passage(text: &str, query: &str) -> Passage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sentences_keep_numbers_and_citations_whole() {
+        let text = "Version 1.2 shipped. [#4] Rent is 22.5k!
+Done";
+        let parts: Vec<&str> = sentences(text).iter().map(|(a, b)| &text[*a..*b]).collect();
+        assert_eq!(
+            parts,
+            ["Version 1.2 shipped. [#4]", "Rent is 22.5k!", "Done"]
+        );
+    }
+    #[test]
+    fn typographic_variants_locate_the_original_words() {
+        let text = "Join pinecone-5G at Mum's cabin.";
+        let (a, b) = locate(text, "pinecone\u{2011}5G at Mum\u{2019}s").unwrap();
+        assert_eq!(&text[a..b], "pinecone-5G at Mum's");
+        assert!(locate(text, "pinecone-6G").is_none());
+        assert!(locate(text, "").is_none());
+    }
     #[test]
     fn counts_unicode_and_literal_special_tokens() {
         assert!(count("こんにちは世界") > 0);

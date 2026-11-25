@@ -154,12 +154,14 @@ impl Runtime {
             Action::Status => {
                 let answering = self.answering();
                 let configured = self.platform.configured()?;
+                let background = self.platform.background_targets().is_ok();
                 self.read(move |s| {
                     Ok(json!({
                         "configured": configured,
                         "model": s.settings().model,
                         "busy": answering,
                         "learningDelayed": s.learning_delayed()?,
+                        "backgroundReady": background,
                     }))
                 })
                 .await
@@ -231,7 +233,7 @@ impl Runtime {
                 Ok(Value::Null)
             }
             Action::Maintenance => {
-                self.maintain().await?;
+                self.maintain_now().await?;
                 let pending = self.read(|s| s.pending_jobs()).await?;
                 Ok(json!({ "pending": pending }))
             }
@@ -281,7 +283,7 @@ impl Runtime {
             self.check_selection(model, &patch).await?;
             self.interrupt();
         }
-        if patch.learn == Some(false) {
+        if patch.learn == Some(false) || patch.background_models == Some(false) {
             self.maintenance.lock().unwrap().cancel();
         }
         let settings = self
@@ -326,6 +328,7 @@ impl Runtime {
             spec,
             credential: test.credential,
             reasoning: None,
+            private: false,
         };
         let mut chunks = 0;
         let (answer, usage) = adapters::stream(

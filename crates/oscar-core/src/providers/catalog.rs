@@ -18,6 +18,22 @@ pub struct ProviderSummary {
     pub provider: Provider,
     pub credentials: Vec<CredentialSummary>,
     pub model_count: i64,
+    /// What the provider publishes about content sent to it.
+    pub data_policy: &'static str,
+}
+
+/// Read from the providers' own pages on 2026-11-26, unless marked otherwise.
+fn data_policy(provider: &str) -> &'static str {
+    match provider {
+        "groq" => "Agreement bars training on requests. Content is not kept by default.",
+        "ollama" => "Does not train on requests or store content after answering.",
+        "gemini" => {
+            "Unpaid use: Google may use content to improve products, and people may review it."
+        }
+        "openrouter" => "Depends on the host. OSCAR asks for hosts that do not collect data.",
+        "nvidia" => "Trial terms are reported to allow using content to improve products.",
+        _ => "No policy checked.",
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -99,6 +115,7 @@ impl Platform {
             .into_iter()
             .map(|provider| {
                 Ok(ProviderSummary {
+                    data_policy: data_policy(&provider.id),
                     credentials: self.credentials(&provider.id)?,
                     model_count: self.store().number(
                         "SELECT count(*) FROM cloud_models WHERE provider=?",

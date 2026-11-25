@@ -1,5 +1,23 @@
 # OSCAR LRA
 
+> The sections below still describe v0.3 and are rewritten at the end of the v0.4 rebuild. The measurements here are current. Ideas and credits: [RESEARCH.md](RESEARCH.md).
+
+## Measured recall, 2026-11-26
+
+Fictional data, questions worded differently from the original statements, 24 facts used while building and 16 held out. The measure is whether the needed words reached the context, not whether a model answered correctly. Learning ran live on Groq `gpt-oss-120b`; run it with `cargo run -p oscar-core --example recall_eval`.
+
+| Situation | Tuned (24) | Held out (16) |
+| --- | --- | --- |
+| Compacted, nothing learned | 5 | 0 |
+| All turns learned, 8,000 tokens, before the research changes | 23 | 16 (newest in the data) |
+| All turns learned, 3,000 tokens, before the research changes | 14 | 16 (newest in the data) |
+| 66 of 80 turns learned, sets mixed, 8,000 tokens | 17 | 14 |
+| Same, 3,000 tokens | 16 | 13 |
+| Same, with 300 newer unrelated memories, either budget | 11 | 7 |
+
+In the full run 39 of 40 facts were learned; an insurance renewal was missed. In the partial run the last 14 turns were never read, so their facts could not be found. Word matching with learned synonyms is not enough once memory holds hundreds of facts. That is the main open problem in LRA.
+
+
 LRA is the continuity layer for OSCAR's single desktop conversation. It retains original chat and builds a bounded, source-linked context for each answer. The original expansion of “LRA” is unconfirmed.
 
 ## Storage and ownership

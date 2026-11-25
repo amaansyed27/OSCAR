@@ -1,12 +1,7 @@
 //! One continuing conversation: storage, context, controls and recovery.
 mod common;
 use common::*;
-use oscar_core::{
-    action::*,
-    domain::*,
-    learn::{Change, Existing, Operation},
-    store::Store,
-};
+use oscar_core::{action::*, domain::*, store::Store};
 use serde_json::json;
 
 fn act(name: &str, arg: serde_json::Value) -> Action {
@@ -198,7 +193,7 @@ fn forgetting_one_person_keeps_another_with_the_same_name() {
         .unwrap();
     s.forget(a).unwrap();
     let c = s.context("Who is my colleague?", 3000).unwrap();
-    assert!(c.memories.iter().any(|m| m.text == "My colleague is Alex."));
+    assert!(c.memory.iter().any(|m| m.text == "My colleague is Alex."));
 }
 #[test]
 fn old_values_appear_only_for_questions_about_the_past() {
@@ -206,101 +201,25 @@ fn old_values_appear_only_for_questions_about_the_past() {
     let old = learn(&s, "work.editor", "My work editor is Emacs.", "Emacs");
     correct(&s, "work.editor", old, "My work editor is Helix.", "Helix");
     let now = s.context("Which work editor do I have?", 4000).unwrap();
-    assert!(now.memories.iter().all(|m| m.state == MemoryState::Active));
+    assert!(now.memory.iter().all(|m| !m.replaced));
     let past = s
         .context("Which work editor did I use previously?", 4000)
         .unwrap();
-    let superseded = past
-        .memories
-        .iter()
-        .find(|m| m.state == MemoryState::Superseded);
+    let superseded = past.memory.iter().find(|m| m.replaced);
     assert!(superseded.is_some_and(|m| m.text.contains("Emacs")));
 }
 #[test]
-fn derived_offsets_survive_emoji() {
+fn spans_survive_emoji() {
     let (_d, s) = fresh();
-    let quote = "My sister lives in Nagpur.";
-    let memory = learn(&s, "family.sister", quote, "Nagpur");
-    let context = s.context("Where is my sister?", 3000).unwrap();
+    let memory = learn(&s, "family.sister", "My sister lives in Nagpur.", "Nagpur");
     let text = "🙂 Your sister's city is in Vidarbha. [#1] Other work is ongoing.";
     let id = reply(&s, text);
-    s.record_claims(id, text, &context.claim_basis(&s).unwrap())
-        .unwrap();
+    s.note_memories(id, &[memory]).unwrap();
     s.forget(memory).unwrap();
-    let safe = s.safe_message(&s.message(id).unwrap(), false).unwrap();
+    let safe = s.recallable(&s.message(id).unwrap(), false).unwrap();
     assert!(!safe.contains("Vidarbha"), "{safe}");
+    assert!(safe.contains("🙂") || safe.contains("Other work"), "{safe}");
     assert!(safe.contains("Other work"), "{safe}");
-}
-fn remember(key: &str, quote: &str, value: &str, replaces: Option<i64>) -> Change {
-    Change {
-        operation: Operation::Remember,
-        key: key.into(),
-        quote: quote.into(),
-        value: Some(value.into()),
-        aliases: None,
-        replaces,
-    }
-}
-fn existing(s: &Store) -> Vec<Existing> {
-    s.memories(&Default::default())
-        .unwrap()
-        .into_iter()
-        .map(|m| Existing {
-            id: m.id,
-            key: m.key,
-            text: m.text,
-            value: m.value,
-            source: m.source,
-        })
-        .collect()
-}
-#[tokio::test]
-async fn late_learning_cannot_bring_back_a_forgotten_fact() {
-    let (d, s) = fresh();
-    let quote = "My locker code is 4471.";
-    let id = learn(&s, "gym.locker", quote, "4471");
-    let (before, revision) = (existing(&s), s.revision());
-    let source = s.active_memory(id).unwrap().source;
-    s.forget(id).unwrap();
-    drop(s);
-    let rt = runtime(&d);
-    let changes = vec![remember("gym.locker", quote, "4471", Some(id))];
-    let stale = rt
-        .apply(
-            changes.clone(),
-            before.clone(),
-            quote.into(),
-            source,
-            revision,
-        )
-        .await;
-    assert!(!stale.unwrap());
-    let now = rt.db(|s| Ok(s.revision())).await.unwrap();
-    rt.apply(changes, before, quote.into(), source, now)
-        .await
-        .unwrap();
-    assert_eq!(
-        rt.act(act("memories", json!(null))).await.unwrap(),
-        json!([])
-    );
-}
-#[tokio::test]
-async fn an_older_statement_cannot_replace_a_newer_one() {
-    let (d, s) = fresh();
-    let first = "My manager is Priya.";
-    let old = learn(&s, "work.manager", first, "Priya");
-    let source = s.active_memory(old).unwrap().source;
-    let new = correct(&s, "work.manager", old, "My manager is Dev.", "Dev");
-    let (current, revision) = (existing(&s), s.revision());
-    drop(s);
-    let rt = runtime(&d);
-    let changes = vec![remember("work.manager", first, "Priya", Some(new))];
-    rt.apply(changes, current, first.into(), source, revision)
-        .await
-        .unwrap();
-    let memories = rt.act(act("memories", json!(null))).await.unwrap();
-    assert_eq!(memories[0]["value"], "Dev");
-    assert_eq!(memories.as_array().unwrap().len(), 1);
 }
 #[tokio::test]
 async fn disabled_learning_contacts_nobody() {
@@ -312,7 +231,7 @@ async fn disabled_learning_contacts_nobody() {
     rt.act(act("setSettings", json!({"learn":false})))
         .await
         .unwrap();
-    rt.maintain().await.unwrap();
+    rt.maintain_now().await.unwrap();
     assert!(fixture.requests.lock().unwrap().is_empty());
     assert_eq!(rt.db(|s| s.pending_jobs()).await.unwrap(), 0);
 }
@@ -448,102 +367,167 @@ fn first_version_databases_are_backed_up_and_upgraded() {
     let s = Store::open(&file).unwrap();
     assert_eq!(s.memories(&Default::default()).unwrap().len(), 1);
     assert_eq!(s.message(1).unwrap().content, "I live in Nashik.");
-    let backup = rusqlite::Connection::open(d.path().join("oscar.before-tauri.sqlite")).unwrap();
+    let backup = rusqlite::Connection::open(d.path().join("oscar.before-v4.sqlite")).unwrap();
     let version: i64 = backup
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 1);
-    assert_eq!(s.number("PRAGMA user_version", []).unwrap(), 3);
+    assert_eq!(s.number("PRAGMA user_version", []).unwrap(), 4);
 }
 
-// ---- Compaction, until Phase 2 replaces the keyword rules ----
+// ---- Compaction ----
 
-#[test]
-fn compaction_keeps_tracked_work_and_its_source() {
-    let (_d, s) = fresh();
-    let id = user(
-        &s,
-        "I need to finish OSCAR keyboard navigation. This is unfinished work.",
-    );
-    for i in 0..100 {
-        user(&s, &format!("Ordinary note {i}"));
-    }
-    s.compact(true).unwrap();
-    s.set("context_start", 102).unwrap();
-    let c = s.context("What work is unfinished?", 4000).unwrap();
-    assert!(c.working.iter().any(|w| w.source == id));
-    assert_eq!(s.message(id).unwrap().id, id);
-}
-#[test]
-fn token_pressure_compacts_and_codes_stay_findable() {
-    let (_d, s) = fresh();
+#[tokio::test]
+async fn token_pressure_compacts_in_the_background_and_codes_stay_findable() {
+    let (d, s) = fresh();
     for round in 0..4 {
-        user(&s, &format!("Project Meridian{round} archive code is LANTERN-{round}7. I need to finish its access review."));
+        user(
+            &s,
+            &format!("Meridian{round} uses archive code LANTERN-{round}7 until the review."),
+        );
         for _ in 0..18 {
             reply(&s, "Context fixture only.");
         }
-        s.set("episode_tokens", 3000).unwrap();
-        s.set("episode_threshold", 2048).unwrap();
-        s.context("Continue the unfinished review", 4000).unwrap();
+    }
+    s.set("input_tokens", 8000).unwrap();
+    s.set("episode_tokens", 7000).unwrap();
+    s.set("context_start", 10_000).unwrap();
+    drop(s);
+    let rt = runtime(&d);
+    rt.maintain_now().await.unwrap();
+    rt.db(|s| {
+        assert!(!s.episodes()?.is_empty());
         assert_eq!(s.get("episode_tokens", "-1"), "0");
-    }
-    for round in 0..4 {
-        for limit in [4000, 8000, 16000] {
+        for round in 0..4 {
             let question = format!("What is the archive code for Meridian{round}?");
-            let c = s.context(&question, limit).unwrap();
-            let seen = serde_json::to_string(&c).unwrap();
+            let c = s.context(&question, 4000)?;
+            let seen = serde_json::to_string(&c)?;
             assert!(seen.contains(&format!("LANTERN-{round}7")));
-            assert!(c.tokens <= limit);
+            assert!(c.tokens <= 4000);
         }
-    }
+        Ok(())
+    })
+    .await
+    .unwrap();
 }
 #[test]
-fn finished_work_stays_closed_after_compaction() {
+fn inactivity_compacts_and_a_short_pause_does_not() {
     let (_d, s) = fresh();
-    let a = user(&s, "I need to finish lighthouse report.");
-    s.track_work(a).unwrap();
-    let b = user(&s, "I completed lighthouse report.");
-    s.track_work(b).unwrap();
-    for _ in 0..40 {
-        reply(&s, "A chronological record");
+    for i in 0..20 {
+        user(&s, &format!("The {i}th parcel goes to Kolhapur."));
     }
-    s.compact(true).unwrap();
-    assert!(s.open_work().unwrap().is_empty());
-    let c = s.context("What work on lighthouse report?", 4000).unwrap();
-    assert_eq!(c.working[0].source, b);
+    let now = chrono::Utc::now().timestamp_millis();
+    s.set("last_active", now - 5 * 60_000).unwrap();
+    assert!(!s.compact_if_due(now).unwrap());
+    s.set("last_active", now - 121 * 60_000).unwrap();
+    assert!(s.compact_if_due(now).unwrap());
+    // The live conversation stays whole.
+    assert_eq!(s.episodes().unwrap()[0].last, 12);
 }
 #[test]
-fn inactivity_preserves_open_work() {
+fn compaction_never_touches_what_the_owner_sees() {
     let (_d, s) = fresh();
-    let id = user(&s, "I must finish lighthouse report.");
-    s.track_work(id).unwrap();
-    for _ in 0..40 {
-        reply(&s, "Routine record");
+    for i in 0..40 {
+        user(&s, &format!("Note {i}"));
     }
-    let two_hours_ago = chrono::Utc::now().timestamp_millis() - 121 * 60000;
-    s.set("last_active", two_hours_ago).unwrap();
-    s.set("context_start", 42).unwrap();
-    let c = s.context("What is unfinished?", 3000).unwrap();
-    assert_eq!(c.working[0].source, id);
+    let visible = || {
+        s.history(&HistoryQuery {
+            visible: true,
+            ..Default::default()
+        })
+        .unwrap()
+        .len()
+    };
+    let before = visible();
+    s.compact().unwrap();
+    assert_eq!(visible(), before);
 }
 #[test]
 fn a_rebuilt_summary_drops_the_forgotten_fact_and_keeps_the_rest() {
     let (_d, s) = fresh();
     let id = user(
         &s,
-        "Remember my locker code is 4471. I need to finish lighthouse report.",
+        "Keep this: my locker code is 4471. The lighthouse report is due Friday.",
     );
-    let quote = "my locker code is 4471.";
     let memory = s
-        .save_memory(&new("gym.locker", quote, id, "4471"))
+        .save_memory(&new("gym.locker", "my locker code is 4471", id, "4471"))
         .unwrap();
     for _ in 0..40 {
         reply(&s, "Other chronological content");
     }
-    s.compact(true).unwrap();
+    s.compact().unwrap();
+    let episode = s.episodes().unwrap().remove(0);
+    let item = |text: &str| oscar_core::store::Extract {
+        kind: "fact".into(),
+        text: text.into(),
+        sources: vec![id],
+        terms: String::new(),
+    };
+    s.summarise(
+        episode.id,
+        &[
+            item("The locker code is 4471."),
+            item("The lighthouse report is due Friday."),
+        ],
+    )
+    .unwrap();
     s.forget(memory).unwrap();
-    s.compact(false).unwrap();
     let seen = recall(&s, "lighthouse report locker code 4471");
-    assert!(!seen.contains("4471"));
-    assert!(seen.contains("lighthouse report"));
+    assert!(!seen.contains("4471"), "{seen}");
+    assert!(seen.contains("lighthouse report"), "{seen}");
+    assert!(!s.episodes().unwrap()[0].summarised);
+}
+#[test]
+fn reset_context_hides_open_work_but_keeps_its_source() {
+    let (_d, s) = fresh();
+    let id = user(&s, "The scholarship essay is still unwritten.");
+    s.open_task("Write the scholarship essay", id).unwrap();
+    s.reset_context().unwrap();
+    assert!(s.tasks(false, 10).unwrap().is_empty());
+    assert!(s.message(id).unwrap().content.contains("scholarship"));
+}
+
+// ---- Upgrading from v0.3 ----
+
+#[test]
+fn v3_memory_work_and_redaction_carry_forward_exactly() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("oscar.sqlite");
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.execute_batch(include_str!("v3.sql")).unwrap();
+    drop(db);
+    let s = Store::open(&file).unwrap();
+    assert!(d.path().join("oscar.before-v4.sqlite").exists());
+    let seen = recall(&s, "Where do I live and what is in Pune, and my manager?");
+    assert!(!seen.contains("I live in Pune"), "{seen}");
+    assert!(seen.contains("The Pune meetup has forty people"), "{seen}");
+    assert!(seen.contains("My manager is Dev"), "{seen}");
+    assert!(!seen.contains("Priya"), "{seen}");
+    assert!(seen.contains("boiler"), "{seen}");
+    assert_eq!(s.tasks(true, 10).unwrap().len(), 1);
+    assert_eq!(
+        s.message(1).unwrap().content,
+        "I live in Pune. The flat has a balcony."
+    );
+    // Opening again changes nothing.
+    drop(s);
+    let s = Store::open(&file).unwrap();
+    assert_eq!(s.tasks(true, 10).unwrap().len(), 1);
+    assert_eq!(s.episodes().unwrap().len(), 1);
+}
+
+#[test]
+fn v3_tables_holding_forgotten_words_are_gone_after_upgrade() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("oscar.sqlite");
+    rusqlite::Connection::open(&file)
+        .unwrap()
+        .execute_batch(include_str!("v3.sql"))
+        .unwrap();
+    let s = Store::open(&file).unwrap();
+    for old in ["exclusions", "derived_claims", "working", "summaries"] {
+        assert!(!s
+            .exists("SELECT 1 FROM sqlite_master WHERE name=?", [old])
+            .unwrap());
+    }
 }

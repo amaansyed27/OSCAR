@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Deserialize)]
+// Decoded once per request, so size does not matter here.
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "action", content = "arg", rename_all = "camelCase")]
 pub enum Action {
     // Conversation
@@ -171,6 +173,8 @@ pub struct SettingsPatch {
     pub theme: Option<Theme>,
     pub model: Option<String>,
     pub learn: Option<bool>,
+    pub background_models: Option<bool>,
+    pub background_providers: Option<Vec<String>>,
     #[serde(rename = "inputTokens")]
     pub input_tokens: Option<usize>,
 }
@@ -221,11 +225,15 @@ impl std::fmt::Debug for CredentialForm {
 
 #[derive(Debug, Deserialize)]
 pub struct CredentialChange {
+    /// A credential, or `environment` for every key from the environment.
     pub id: String,
     #[serde(default)]
     pub remove: bool,
     #[serde(default)]
-    pub enabled: bool,
+    pub enabled: Option<bool>,
+    /// The owner says this key's account cannot be charged.
+    #[serde(default)]
+    pub free_account: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]

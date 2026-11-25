@@ -6,6 +6,7 @@ class Store {
   constructor(file) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
+    // OSCAR adds search and later columns when it opens the file.
     this.db.exec(
       fs.readFileSync(
         path.join(__dirname, "../crates/oscar-core/src/schema.sql"),

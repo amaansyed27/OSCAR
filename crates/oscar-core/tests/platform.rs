@@ -250,6 +250,7 @@ fn target(protocol: Protocol) -> Target {
         provider,
         credential: None,
         reasoning: None,
+        private: false,
     }
 }
 #[test]
@@ -467,4 +468,90 @@ fn image_translation_all_native_families() {
             assert!(!body.to_string().contains("image_url"), "{protocol:?}");
         }
     }
+}
+
+#[test]
+fn a_free_account_covers_unpriced_models_but_never_a_known_price() {
+    let (_d, p) = platform();
+    let spec = |price: Option<f64>| {
+        let mut m = Spec::manual("groq", "some-model");
+        m.context = Some(32768);
+        m.input_price = price;
+        m.output_price = price;
+        p.persist(&m, true).unwrap();
+        p.toggle_model("groq::openai/gpt-oss-20b", false).unwrap();
+        p.toggle_model("groq::openai/gpt-oss-120b", false).unwrap();
+    };
+    let free = || p.targets("auto:free", "hello", false, false, None);
+    spec(None);
+    assert!(free().is_err(), "nothing is free until the owner says so");
+    assert!(p.background_targets().is_err());
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
+    )
+    .unwrap();
+    let (targets, _) = free().unwrap();
+    assert!(targets[0].spec.free);
+    assert!(targets[0].credential.is_some(), "uses the free key itself");
+    assert!(p.background_targets().unwrap()[0].private);
+    // The flag leaves keys enabled and does not reach the catalogue.
+    assert!(p.spec("groq::some-model").unwrap().input_price.is_none());
+    spec(Some(0.2));
+    assert!(free().is_err());
+    assert!(p.background_targets().is_err());
+}
+#[test]
+fn background_work_needs_an_approved_provider_and_the_switch() {
+    let (_d, p) = platform();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
+    )
+    .unwrap();
+    let set = |patch| {
+        let patch = form!("setSettings", SetSettings, patch);
+        p.store.lock().unwrap().apply_settings(&patch).unwrap();
+    };
+    assert!(p.background_targets().is_ok());
+    set(json!({"background_providers":["ollama"]}));
+    assert!(p.background_targets().is_err());
+    set(json!({"background_providers":["groq"]}));
+    assert!(p.background_targets().is_ok());
+    set(json!({"background_models":false}));
+    assert!(p.background_targets().is_err());
+}
+#[test]
+fn a_replaced_environment_key_is_not_assumed_free() {
+    let (d, p) = platform();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
+    )
+    .unwrap();
+    let store = p.store.clone();
+    drop(p);
+    std::fs::write(
+        d.path().join(".env.local"),
+        "GROQ_API_KEY_1=a-different-account-key\nGROQ_API_KEY_3=test-environment-key-three\n",
+    )
+    .unwrap();
+    let p = Platform::new(d.path(), store).unwrap();
+    let flag = |id: &str| {
+        p.credentials("groq")
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap()
+            .free_account
+    };
+    assert!(!flag("groq:GROQ_API_KEY_1"));
+    assert!(flag("groq:GROQ_API_KEY_3"));
+}
+#[test]
+fn private_work_refuses_hosts_that_collect_data() {
+    let mut t = target(Protocol::OpenAi);
+    t.spec.provider = "openrouter".into();
+    t.spec.free = true;
+    t.private = true;
+    let (_, body) = request_body(&t, json!([]), true, false).unwrap();
+    assert_eq!(body["provider"]["data_collection"], "deny");
+    assert_eq!(body["provider"]["max_price"]["prompt"], 0);
 }

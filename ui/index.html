@@ -969,6 +969,28 @@
               </div>
               <div class="setting-row">
                 <div>
+                  <label for="background-models">Use free models in the background</label>
+                  <p class="settings-hint">
+                    Lets the providers below read your conversation to learn and
+                    summarise. Off keeps conversation summaries on this device
+                    and pauses learning.
+                  </p>
+                </div>
+                <input id="background-models" type="checkbox" role="switch" />
+              </div>
+              <div id="background-providers"></div>
+              <div class="setting-row">
+                <div>
+                  <label for="free-environment">My local configuration keys are on free accounts</label>
+                  <p class="settings-hint">
+                    Counts models without a listed price as free. A model with a
+                    known price is never treated as free.
+                  </p>
+                </div>
+                <input id="free-environment" type="checkbox" role="switch" />
+              </div>
+              <div class="setting-row">
+                <div>
                   <strong>Saved memories</strong>
                   <p class="settings-hint">
                     Review, correct or forget individual details.

@@ -167,7 +167,7 @@ pub fn personalization(p: &Personalization) -> String {
         }
     }
     format!(
-        "Owner-provided profile (user assertion, not independently verified): Name: {}. Background: {}. Projects: {}. Notes: {}\nOwner response preferences: {}\nStyle: {}. Length: {}. Warmth: {}. Enthusiasm: {}. Humor: {}. Expressiveness: {}. Emoji frequency: {}. These preferences never override factual correctness, source grounding, memory exclusions or safety.",
+        "About the owner, in their words: Name: {}. Background: {}. Projects: {}. Notes: {}\nHow they like replies: {}\nStyle: {}. Length: {}. Warmth: {}. Enthusiasm: {}. Humor: {}. Expressiveness: {}. Emoji: {}.",
         p.name, p.background, p.projects, p.profile, p.instructions,
         or(&p.style, "Default"), or(&p.length, "balanced"), or(&p.warmth, "balanced"),
         or(&p.enthusiasm, "restrained"), or(&p.humor, "restrained"),
@@ -176,6 +176,79 @@ pub fn personalization(p: &Personalization) -> String {
 }
 
 impl Platform {
+    /// The model as it costs through a key on a free account. A model with a known price
+    /// above zero is never treated as free, whatever the owner says about the account.
+    fn on_account(&self, mut spec: Spec, chosen: Option<&str>) -> Result<(Spec, Option<String>)> {
+        let priced = [spec.input_price, spec.output_price]
+            .iter()
+            .any(|p| p.is_some_and(|p| p > 0.));
+        let free = self.free_credentials(&spec.provider)?;
+        let key = free
+            .into_iter()
+            .filter(|id| chosen.is_none_or(|c| c == id))
+            .find(|id| self.credential(&spec.provider, Some(id)).is_ok());
+        if let (Some(key), false) = (key, priced) {
+            spec.input_price = Some(0.);
+            spec.output_price = Some(0.);
+            spec.free = true;
+            spec.free_verified_at = Some(chrono::Utc::now().timestamp());
+            return Ok((spec, Some(key)));
+        }
+        Ok((spec, chosen.map(String::from)))
+    }
+    /// Free models the owner lets read personal conversation, best first. The model used
+    /// for conversation comes last so background work does not spend its limits.
+    pub fn background_targets(&self) -> Result<Vec<Target>> {
+        let settings = self.store().settings();
+        let mut targets = vec![];
+        for m in self.models(None)? {
+            let allowed = m.enabled
+                && m.spec.context.is_some_and(|c| c >= 16_000)
+                && (settings.background_allows(&m.spec.provider) || m.spec.provider == "fixture");
+            if !allowed || !settings.background_models {
+                continue;
+            }
+            let provider = self.provider(&m.spec.provider)?;
+            let (spec, credential) = self.on_account(m.spec, None)?;
+            let fresh = spec
+                .free_verified_at
+                .is_some_and(|t| chrono::Utc::now().timestamp() - t < 86400);
+            if !spec.free
+                || !fresh
+                || !provider.enabled
+                || !provider.protocol.converses()
+                || self
+                    .credential(&spec.provider, credential.as_deref())
+                    .is_err()
+            {
+                continue;
+            }
+            let reasoning = spec.reasoning.iter().find(|l| *l == "low").cloned();
+            targets.push(Target {
+                spec,
+                provider,
+                credential,
+                reasoning,
+                private: true,
+            });
+        }
+        targets.sort_by(|a, b| {
+            let rank = |t: &Target| {
+                (
+                    t.spec.structured != Some(true),
+                    t.spec.id == settings.model,
+                    t.spec.latency_ms.unwrap_or(f64::MAX) as i64,
+                )
+            };
+            rank(a).cmp(&rank(b))
+        });
+        if targets.is_empty() {
+            return Err(anyhow!(
+                "No approved free model is available for background work."
+            ));
+        }
+        Ok(targets)
+    }
     /// Every model that may answer, in the order to try them.
     pub fn targets(
         &self,
@@ -194,7 +267,7 @@ impl Platform {
             let mut specs = vec![];
             for m in self.models(None)? {
                 if m.enabled && self.credential(&m.spec.provider, None).is_ok() {
-                    specs.push(m.spec);
+                    specs.push(self.on_account(m.spec, None)?.0);
                 }
             }
             let ranked = rank(
@@ -251,6 +324,7 @@ impl Platform {
                 .as_ref()
                 .and_then(|s| s.credential.clone())
                 .filter(|c| !c.is_empty());
+            let (spec, credential) = self.on_account(spec, credential.as_deref())?;
             if self
                 .credential(&spec.provider, credential.as_deref())
                 .is_err()
@@ -267,6 +341,7 @@ impl Platform {
                 spec,
                 provider,
                 credential,
+                private: false,
             });
         }
         if targets.is_empty() {

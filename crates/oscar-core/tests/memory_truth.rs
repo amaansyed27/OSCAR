@@ -1,9 +1,9 @@
 //! What OSCAR's memory owes its owner, stated as behaviour rather than implementation.
-//! Everything marked `ignore` fails on v0.3.0 and proves a known defect.
-//! Run them with: cargo test --test memory_truth -- --include-ignored
+//! Every test here failed on v0.3.0 except the two guards.
 mod common;
 use common::*;
-use oscar_core::action::SendMessage;
+use oscar_core::action::{Action, SendMessage};
+use serde_json::json;
 
 // ---- Guards: true today, must stay true ----
 
@@ -31,7 +31,6 @@ fn correction_supersedes_the_old_value() {
 // ---- Problem 3: forget and correct must not touch unrelated text ----
 
 #[test]
-#[ignore = "fails on v0.3.0: global phrase redaction"]
 fn forgetting_home_city_keeps_unrelated_mentions_of_it() {
     let (_d, s) = fresh();
     let m = learn(&s, "home.city", "I live in Pune.", "Pune");
@@ -42,7 +41,6 @@ fn forgetting_home_city_keeps_unrelated_mentions_of_it() {
     assert!(!c.contains("I live in Pune"), "{c}");
 }
 #[test]
-#[ignore = "fails on v0.3.0: global phrase redaction"]
 fn correcting_laptop_gpu_keeps_unrelated_mentions_of_it() {
     let (_d, s) = fresh();
     let old = learn(
@@ -63,7 +61,6 @@ fn correcting_laptop_gpu_keeps_unrelated_mentions_of_it() {
     assert!(c.contains("24000"), "{c}");
 }
 #[test]
-#[ignore = "fails on v0.3.0: global phrase redaction"]
 fn correcting_a_drink_keeps_unrelated_sentences() {
     let (_d, s) = fresh();
     let old = learn(&s, "drink.preference", "I prefer tea.", "tea");
@@ -79,7 +76,6 @@ fn correcting_a_drink_keeps_unrelated_sentences() {
     assert!(c.contains("closes at nine"), "{c}");
 }
 #[test]
-#[ignore = "fails on v0.3.0: redaction removes the surrounding clause"]
 fn forgetting_one_fact_keeps_its_neighbour_in_the_same_sentence() {
     let (_d, s) = fresh();
     let id = user(&s, "My manager is Priya and the audit is due on 14 March.");
@@ -91,61 +87,87 @@ fn forgetting_one_fact_keeps_its_neighbour_in_the_same_sentence() {
     assert!(c.contains("14 March"), "{c}");
     assert!(!c.contains("Priya"), "{c}");
 }
-#[test]
-#[ignore = "fails on v0.3.0: any sentence repeating the value counts as derived"]
-fn general_knowledge_in_a_reply_is_not_derived_from_a_memory() {
-    let (_d, s) = fresh();
-    let m = learn(&s, "home.city", "I live in Pune.", "Pune");
-    let ctx = s.context("Tell me about where I live", 4000).unwrap();
-    let text = "Monsoon rainfall around Pune averages 722 mm a year.";
-    let id = reply(&s, text);
-    s.record_claims(id, text, &ctx.claim_basis(&s).unwrap())
+/// A reply written with a memory in view, and what the model said about it.
+async fn attributed_reply(
+    fact: (&str, &str, &str),
+    text: &'static str,
+    restated: &[&str],
+) -> String {
+    let restated: Vec<String> = restated.iter().map(|r| r.to_string()).collect();
+    let fixture = Fixture::new(move |request| {
+        if request["stream"] == true {
+            return text.into();
+        }
+        let data = learning_data(request);
+        let turn = &data["turns"][0];
+        let restates: Vec<_> = restated
+            .iter()
+            .map(|quote| json!({"memory": turn["saw"][0], "quote": quote}))
+            .collect();
+        json!({"turns":[{"source":turn["source"],"restates":restates}]}).to_string()
+    });
+    let rt = fixture.runtime();
+    let (key, quote, value) = (fact.0.to_owned(), fact.1.to_owned(), fact.2.to_owned());
+    let memory = rt
+        .db(move |s| Ok(learn(s, &key, &quote, &value)))
+        .await
         .unwrap();
-    s.forget(m).unwrap();
-    let safe = s.safe_message(&s.message(id).unwrap(), false).unwrap();
-    assert!(safe.contains("722 mm"), "{safe}");
-    assert!(safe.contains("Pune"), "{safe}");
+    let sent = rt.send(say("Tell me what matters here")).await.unwrap();
+    rt.maintain_now().await.unwrap();
+    rt.db(move |s| {
+        s.forget(memory)?;
+        s.recallable(&s.message(sent.assistant.id)?, false)
+    })
+    .await
+    .unwrap()
 }
-#[test]
-#[ignore = "fails on v0.3.0: paraphrases of a forgotten fact are not tracked"]
-fn forgetting_also_removes_an_uncited_paraphrase_in_a_reply() {
-    let (_d, s) = fresh();
-    let m = learn(
-        &s,
-        "health.allergy",
-        "I am allergic to penicillin.",
-        "penicillin",
-    );
-    let ctx = s.context("What am I allergic to?", 4000).unwrap();
-    let text = "Your allergy to that antibiotic matters here. The clinic opens at 8.";
-    let id = reply(&s, text);
-    s.record_claims(id, text, &ctx.claim_basis(&s).unwrap())
-        .unwrap();
-    s.forget(m).unwrap();
-    let safe = s.safe_message(&s.message(id).unwrap(), false).unwrap();
+#[tokio::test]
+async fn general_knowledge_in_a_reply_is_not_derived_from_a_memory() {
+    let text = "Monsoon rainfall around Pune averages 722 mm a year.";
+    let safe = attributed_reply(("home.city", "I live in Pune.", "Pune"), text, &[]).await;
+    assert_eq!(safe, text);
+}
+#[tokio::test]
+async fn forgetting_also_removes_an_uncited_paraphrase_in_a_reply() {
+    let safe = attributed_reply(
+        (
+            "health.allergy",
+            "I am allergic to penicillin.",
+            "penicillin",
+        ),
+        "Your allergy to that antibiotic matters here. The clinic opens at 8.",
+        &["Your allergy to that antibiotic matters here."],
+    )
+    .await;
     assert!(!safe.contains("antibiotic"), "{safe}");
     assert!(safe.contains("opens at 8"), "{safe}");
+}
+#[test]
+fn before_a_model_has_looked_replies_lose_only_sentences_with_the_fact() {
+    let (_d, s) = fresh();
+    let m = learn(&s, "home.city", "I live in Pune.", "Pune");
+    let seen = reply(&s, "Since you are in Pune, go early. The gate opens at 8.");
+    s.note_memories(seen, &[m]).unwrap();
+    let unseen = reply(&s, "Pune hosts a film festival each January.");
+    s.forget(m).unwrap();
+    let text = |id| s.recallable(&s.message(id).unwrap(), false).unwrap();
+    assert!(!text(seen).contains("Pune") && text(seen).contains("opens at 8"));
+    assert!(text(unseen).contains("film festival"));
 }
 
 // ---- Problem 2: test vocabulary baked into production ----
 
 #[test]
-#[ignore = "fails on v0.3.0: cup/drink expands to tea coffee beverage"]
-fn asking_about_a_cup_does_not_summon_the_coffee_table() {
+fn a_question_searches_for_its_own_words_only() {
     let (_d, s) = fresh();
-    learn(
-        &s,
-        "home.furniture",
-        "The coffee table arrives on Friday.",
-        "Friday",
-    );
-    let c = s
-        .context("Which cup did Arjun win at the regatta?", 4000)
-        .unwrap();
-    assert!(c.memories.is_empty(), "{:?}", c.memories);
+    user(&s, "The coffee table arrives on Friday.");
+    user(&s, "Arjun won the regatta cup in Goa.");
+    bury(&s);
+    let c = recall(&s, "Which cup did Arjun win?");
+    assert!(c.contains("regatta"), "{c}");
+    assert!(!c.contains("Filler exchange 40"), "{c}");
 }
 #[test]
-#[ignore = "fails on v0.3.0: the (tea|coffee)$ rule also excludes the first word"]
 fn correcting_a_coffee_brand_does_not_hide_its_first_word_everywhere() {
     let (_d, s) = fresh();
     let old = learn(
@@ -166,7 +188,6 @@ fn correcting_a_coffee_brand_does_not_hide_its_first_word_everywhere() {
     assert!(c.contains("blue environment"), "{c}");
 }
 #[test]
-#[ignore = "fails on v0.3.0: infer() only knows prefer/like/drink/live/name"]
 fn correcting_a_hardware_fact_without_a_value_hides_the_old_one() {
     let (_d, s) = fresh();
     let a = user(
@@ -181,11 +202,9 @@ fn correcting_a_hardware_fact_without_a_value_hides_the_old_one() {
             "",
         ))
         .unwrap();
-    let ctx = s.context("Which laptop do I have?", 4000).unwrap();
     let text = "You use an HP OMEN. The warranty ends in 2027.";
     let id = reply(&s, text);
-    s.record_claims(id, text, &ctx.claim_basis(&s).unwrap())
-        .unwrap();
+    s.note_memories(id, &[old]).unwrap();
     correct(
         &s,
         "devices.laptop",
@@ -199,7 +218,6 @@ fn correcting_a_hardware_fact_without_a_value_hides_the_old_one() {
     assert!(c.contains("2027"), "{c}");
 }
 #[test]
-#[ignore = "fails on v0.3.0: recall needs shared keywords"]
 fn facts_are_recalled_when_asked_in_different_words() {
     for (key, fact, value, question) in [
         (
@@ -238,7 +256,6 @@ fn facts_are_recalled_when_asked_in_different_words() {
 // ---- Problem 1: compaction, working state and learning are keyword regexes ----
 
 #[test]
-#[ignore = "fails on v0.3.0: compaction keeps only keyword-matching messages"]
 fn compaction_keeps_decisions_and_identifiers_without_trigger_words() {
     let (_d, s) = fresh();
     let facts = [
@@ -251,43 +268,367 @@ fn compaction_keeps_decisions_and_identifiers_without_trigger_words() {
         reply(&s, "Understood.");
     }
     bury(&s);
-    s.compact(true).unwrap();
+    s.compact().unwrap();
     let kept = format!("{:?}", s.episodes().unwrap());
     for needle in ["Postgres", "BLR-4471", "bank letter"] {
         assert!(kept.contains(needle), "lost {needle:?}; kept {kept:?}");
     }
 }
-#[test]
-#[ignore = "fails on v0.3.0: 'finish', 'must' and 'goal' always mean open work"]
-fn ordinary_remarks_are_not_unfinished_work() {
-    let (_d, s) = fresh();
-    for remark in [
-        "That film must have cost a fortune.",
-        "Arjun scored the winning goal.",
-        "The wood has a matte finish.",
-    ] {
-        s.track_work(user(&s, remark)).unwrap();
+fn say(text: &str) -> SendMessage {
+    SendMessage {
+        text: text.into(),
+        ..Default::default()
     }
-    let open = s.open_work().unwrap();
-    assert!(open.is_empty(), "{open:?}");
 }
-#[test]
-#[ignore = "fails on v0.3.0: completion must repeat the task verbatim"]
-fn a_finished_task_closes_when_described_differently() {
-    let (_d, s) = fresh();
-    s.track_work(user(&s, "I need to finish the scholarship essay."))
-        .unwrap();
-    s.track_work(user(
-        &s,
-        "Submitted the essay for the scholarship last night.",
-    ))
-    .unwrap();
-    let open = s.open_work().unwrap();
-    assert!(open.is_empty(), "{open:?}");
+fn learning_data(request: &serde_json::Value) -> serde_json::Value {
+    let content = request["messages"][1]["content"].as_str().unwrap();
+    serde_json::from_str(content).unwrap_or_default()
+}
+/// Sends each message, learning after each, and returns the runtime.
+async fn converse(
+    messages: &[&str],
+    teach: impl Fn(&serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
+) -> (Fixture, std::sync::Arc<oscar_core::runtime::Runtime>) {
+    let fixture = Fixture::new(move |request| {
+        if request["stream"] == true {
+            "Noted.".into()
+        } else if learning_data(request)["turns"].is_null() {
+            // The turn classifier asks too.
+            "{}".into()
+        } else {
+            let data = learning_data(request);
+            let mut lesson = teach(&data);
+            lesson["source"] = data["turns"][0]["source"].clone();
+            let state = lesson["state"].take();
+            json!({"turns": [lesson], "state": state}).to_string()
+        }
+    });
+    let rt = fixture.runtime();
+    for text in messages {
+        rt.send(say(text)).await.unwrap();
+        rt.maintain_now().await.unwrap();
+    }
+    (fixture, rt)
 }
 
 #[tokio::test]
-#[ignore = "fails on v0.3.0: learning is gated on I/my/remember/prefer and no trailing '?'"]
+async fn the_model_decides_what_is_unfinished_work() {
+    let remarks = [
+        "That film must have cost a fortune.",
+        "Arjun scored the winning goal.",
+        "The wood has a matte finish.",
+    ];
+    let (_f, rt) = converse(&remarks, |_| json!({})).await;
+    assert!(rt.read(|s| s.tasks(true, 10)).await.unwrap().is_empty());
+}
+#[tokio::test]
+async fn a_finished_task_closes_when_described_differently() {
+    let messages = [
+        "I need to finish the scholarship essay.",
+        "Submitted the essay for the scholarship last night.",
+    ];
+    let (_f, rt) = converse(&messages, |data| {
+        match data["open_tasks"][0]["id"].as_i64() {
+            Some(id) => json!({"tasks":[{"op":"close","id":id}]}),
+            None => json!({"tasks":[{"op":"open","text":"Finish the scholarship essay"}]}),
+        }
+    })
+    .await;
+    let tasks = rt.read(|s| s.tasks(false, 10)).await.unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].state, oscar_core::domain::WorkState::Closed);
+    assert!(tasks[0].resolved_source > Some(tasks[0].source));
+}
+#[tokio::test]
+async fn learning_corrects_and_forgets_by_record() {
+    let messages = [
+        "My laptop is an HP OMEN with an RTX 5060.",
+        "I swapped the laptop for a ThinkPad X1.",
+        "Please drop what you know about my laptop. Rohan is selling his RTX 5060.",
+    ];
+    let (_f, rt) = converse(&messages, |data| {
+        let turn = &data["turns"][0];
+        let id = &data["existing"][0]["id"];
+        let change = match turn["owner"].as_str().unwrap() {
+            t if t.contains("OMEN") => json!({"op":"remember","key":"devices.laptop","quote":"My laptop is an HP OMEN with an RTX 5060.","value":"HP OMEN with an RTX 5060"}),
+            t if t.contains("ThinkPad") => json!({"op":"remember","key":"devices.laptop","quote":"I swapped the laptop for a ThinkPad X1.","value":"ThinkPad X1","replaces":id}),
+            _ => json!({"op":"forget","quote":"Please drop what you know about my laptop.","replaces":id}),
+        };
+        json!({"memories":[change]})
+    })
+    .await;
+    let seen = rt
+        .read(|s| {
+            Ok(recall(
+                s,
+                "Who is selling an RTX 5060, and what laptop do I have?",
+            ))
+        })
+        .await
+        .unwrap();
+    assert!(
+        !seen.contains("OMEN") && !seen.contains("ThinkPad"),
+        "{seen}"
+    );
+    assert!(seen.contains("Rohan is selling his RTX 5060"), "{seen}");
+    let original = rt.read(|s| s.message(1)).await.unwrap().content;
+    assert!(original.contains("OMEN"));
+}
+#[tokio::test]
+async fn bad_proposals_change_nothing() {
+    let (_f, rt) = converse(&["My sister Zara studies in Nagpur."], |_| {
+        json!({"memories":[
+            {"op":"remember","key":"family.sister","quote":"My sister Zara studies in Mumbai."},
+            {"op":"invent","key":"family.sister","quote":"My sister Zara"},
+            {"op":"remember","key":"Bad Key!","quote":"My sister Zara"},
+            {"op":"forget","quote":"My sister Zara","replaces":42}
+        ],"tasks":[{"op":"close","id":7}],"restates":[{"memory":9,"quote":"x"}]})
+    })
+    .await;
+    assert!(rt
+        .read(|s| s.memories(&Default::default()))
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(rt.read(|s| s.pending_jobs()).await.unwrap(), 0);
+}
+#[tokio::test]
+async fn a_forgotten_fact_is_not_learned_again_from_old_words() {
+    let quote = "My locker code is 4471.";
+    let (d, s) = fresh();
+    let m = learn(&s, "gym.locker", quote, "4471");
+    let source = s.active_memory(m).unwrap().source;
+    s.enqueue(source).unwrap();
+    s.forget(m).unwrap();
+    drop(s);
+    let fixture = Fixture::new(move |_| {
+        json!({"turns":[{"source":source,"memories":[{"op":"remember","key":"gym.locker","quote":quote,"value":"4471"}]}]}).to_string()
+    });
+    std::fs::copy(
+        fixture.dir.path().join(".env.local"),
+        d.path().join(".env.local"),
+    )
+    .unwrap();
+    let rt = runtime(&d);
+    rt.maintain_now().await.unwrap();
+    assert!(rt
+        .read(|s| s.memories(&Default::default()))
+        .await
+        .unwrap()
+        .is_empty());
+    for request in fixture.requests.lock().unwrap().iter() {
+        assert!(
+            !request.to_string().contains("4471"),
+            "hidden words left the machine"
+        );
+    }
+}
+
+#[tokio::test]
+async fn two_facts_with_one_name_are_both_kept() {
+    let messages = [
+        "Kabir owes me 3,200 for the Goa trip.",
+        "Kabir's birthday is 4 August.",
+    ];
+    let (_f, rt) = converse(&messages, |data| {
+        let quote = &data["turns"][0]["owner"];
+        json!({"memories":[{"op":"remember","key":"people.kabir","quote":quote}]})
+    })
+    .await;
+    // The model was shown people.kabir and reused it: that is a correction.
+    let kept = rt.read(|s| s.memories(&Default::default())).await.unwrap();
+    assert_eq!(kept.len(), 1);
+
+    let (_f, rt) = converse(
+        &["Kabir owes me 3,200. Kabir's birthday is 4 August."],
+        |_| {
+            json!({"memories":[
+                {"op":"remember","key":"people.kabir","quote":"Kabir owes me 3,200."},
+                {"op":"remember","key":"people.kabir","quote":"Kabir's birthday is 4 August."}
+            ]})
+        },
+    )
+    .await;
+    let kept = rt.read(|s| s.memories(&Default::default())).await.unwrap();
+    assert_eq!(kept.len(), 2);
+}
+#[tokio::test]
+async fn turns_the_model_skips_are_read_again() {
+    let fixture = Fixture::new(|request| {
+        if request["stream"] == true {
+            "Noted.".into()
+        } else {
+            json!({"turns":[]}).to_string()
+        }
+    });
+    let rt = fixture.runtime();
+    rt.send(say("My dentist is Dr Rao.")).await.unwrap();
+    rt.maintain_now().await.unwrap();
+    assert_eq!(rt.read(|s| s.pending_jobs()).await.unwrap(), 1);
+    for _ in 0..4 {
+        rt.maintain_now().await.unwrap();
+    }
+    assert_eq!(
+        rt.read(|s| s.pending_jobs()).await.unwrap(),
+        0,
+        "gives up eventually"
+    );
+}
+
+/// Every derived copy, as text. The archive itself is deliberately not here.
+fn derived_tiers(s: &oscar_core::store::Store) -> String {
+    let tables: Vec<String> = s
+        .rows(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('messages','sqlite_sequence') AND name NOT LIKE 'history_fts%' AND name NOT LIKE '%\\_data' ESCAPE '\\' AND name NOT LIKE '%\\_idx' ESCAPE '\\' AND name NOT LIKE '%\\_docsize' ESCAPE '\\' AND name NOT LIKE '%\\_config' ESCAPE '\\'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let mut all = String::new();
+    for table in tables {
+        let rows: Vec<String> = s
+            .rows(&format!("SELECT * FROM \"{table}\""), [], |r| {
+                Ok((0..r.as_ref().column_count())
+                    .map(|i| format!("{:?} ", r.get_ref(i).unwrap()))
+                    .collect())
+            })
+            .unwrap();
+        for row in rows {
+            // SQLite text prints as bytes; compare on the decoded form.
+            all.push_str(&row);
+        }
+        let texts: Vec<String> = s
+            .rows(&format!("SELECT * FROM \"{table}\""), [], |r| {
+                Ok((0..r.as_ref().column_count())
+                    .filter_map(|i| r.get_ref(i).unwrap().as_str().ok().map(String::from))
+                    .collect::<Vec<_>>()
+                    .join(" "))
+            })
+            .unwrap();
+        all.push_str(&texts.join("\n"));
+    }
+    all
+}
+#[tokio::test]
+async fn forgetting_leaves_no_residue_in_any_derived_tier() {
+    let messages = [
+        "My locker code is QX7781 and I must renew it.",
+        "The gym opens at six.",
+    ];
+    let (_f, rt) = converse(&messages, |data| {
+        let turn = &data["turns"][0];
+        if !turn["owner"].as_str().unwrap().contains("locker") {
+            return json!({"terms":"fitness hours"});
+        }
+        json!({
+            "terms":"QX7781 gym cupboard combination",
+            "memories":[{"op":"remember","key":"gym.locker","quote":"My locker code is QX7781","value":"QX7781","statement":"The owner's locker code is QX7781.","when":"2027-01-01","aliases":"cupboard combination QX7781"}],
+            "tasks":[{"op":"open","text":"Renew locker QX7781"}],
+            "state":[{"kind":"reference","text":"Locker code QX7781","sources":[turn["source"]]}]
+        })
+    })
+    .await;
+    rt.db(|s| {
+        bury(s);
+        s.compact()?;
+        let episode = s.episodes()?.remove(0);
+        s.summarise(
+            episode.id,
+            &[oscar_core::store::Extract {
+                kind: "fact".into(),
+                text: "Locker code is QX7781".into(),
+                sources: vec![1],
+                terms: "QX7781".into(),
+            }],
+        )?;
+        assert!(derived_tiers(s).contains("QX7781"));
+        assert_eq!(
+            s.brief()?.len(),
+            1,
+            "a turn without a state keeps the brief"
+        );
+        let memory = s.memories(&Default::default())?.remove(0);
+        assert_eq!(memory.occurred.as_deref(), Some("2027-01-01"));
+        s.forget(memory.id)?;
+        let left = derived_tiers(s);
+        let at = left
+            .find("QX7781")
+            .map(|i| left[i.saturating_sub(200)..i + 20].to_owned());
+        assert!(at.is_none(), "residue: {at:?}");
+        assert!(
+            s.message(1)?.content.contains("QX7781"),
+            "the archive is the owner's"
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+#[tokio::test]
+async fn the_brief_carries_current_work_with_sources_and_rejects_inventions() {
+    let (_f, rt) = converse(
+        &["I'm drafting the Leiden scholarship essay; limit 800 words."],
+        |data| {
+            let source = &data["turns"][0]["source"];
+            json!({"state":[
+                {"kind":"focus","text":"Drafting the Leiden scholarship essay","sources":[source]},
+                {"kind":"requirement","text":"At most 800 words","sources":[source]},
+                {"kind":"reference","text":"Due 14 March","sources":[source]},
+                {"kind":"focus","text":"No source","sources":[404]},
+                {"kind":"gossip","text":"Not a kind","sources":[source]}
+            ]})
+        },
+    )
+    .await;
+    let brief = rt.read(|s| s.brief()).await.unwrap();
+    let lines: Vec<&str> = brief.iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(
+        lines,
+        ["Drafting the Leiden scholarship essay", "At most 800 words"]
+    );
+    let seen = rt.read(|s| Ok(recall(s, "continue"))).await.unwrap();
+    assert!(seen.contains("800 words"));
+    rt.db(|s| s.reset_context()).await.unwrap();
+    assert!(rt.read(|s| s.brief()).await.unwrap().is_empty());
+}
+#[tokio::test]
+async fn a_turn_is_found_by_words_it_never_used() {
+    let (_f, rt) = converse(
+        &["Tell me about the Harappan drains."],
+        |_| json!({"terms":"ancient sewage plumbing sanitation Indus"}),
+    )
+    .await;
+    rt.db(|s| {
+        bury(s);
+        let seen = recall(s, "What did I ask about old sanitation?");
+        assert!(seen.contains("Harappan"), "{seen}");
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// ---- The owner decides what free models may read ----
+
+#[tokio::test]
+async fn turning_background_models_off_sends_nothing_then_or_later() {
+    let fixture = Fixture::new(|_| "Noted.".into());
+    let rt = fixture.runtime();
+    let set = |arg| Action::decode("setSettings", arg).unwrap();
+    rt.send(say("My blood group is B positive.")).await.unwrap();
+    rt.act(set(json!({"background_models":false})))
+        .await
+        .unwrap();
+    rt.send(say("My dentist is Dr Rao.")).await.unwrap();
+    rt.maintain_now().await.unwrap();
+    rt.act(set(json!({"background_models":true})))
+        .await
+        .unwrap();
+    rt.maintain_now().await.unwrap();
+    let requests = fixture.requests.lock().unwrap();
+    assert!(requests.iter().all(|r| r["stream"] == true));
+}
+#[tokio::test]
 async fn every_personal_statement_reaches_the_learning_model() {
     let fixture = Fixture::new(|_| "Noted.".into());
     let rt = fixture.runtime();
@@ -298,13 +639,7 @@ async fn every_personal_statement_reaches_the_learning_model() {
         "Our daughter starts at Vidya Valley in June.",
         "My blood group is B positive, can you keep that in mind?",
     ] {
-        let sent = rt
-            .send(SendMessage {
-                text: text.into(),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
+        let sent = rt.send(say(text)).await.unwrap();
         let queued = rt
             .db(move |s| s.exists("SELECT 1 FROM jobs WHERE source=?", [sent.user.id]))
             .await

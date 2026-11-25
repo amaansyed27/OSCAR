@@ -1,12 +1,7 @@
 //! The archive: every original turn, searchable and never rewritten.
 use super::Store;
-use crate::{
-    action::HistoryQuery,
-    domain::*,
-    text::{fts, re},
-};
+use crate::{action::HistoryQuery, domain::*, text::fts};
 use anyhow::{anyhow, Result};
-use regex::Regex;
 use rusqlite::{params, OptionalExtension, Row, ToSql};
 use serde::Serialize;
 
@@ -23,13 +18,6 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         elapsed_ms: None,
         attachments: vec![],
     })
-}
-
-/// A memory offered as evidence, with the messages an answer may cite for it.
-pub struct ClaimBasis {
-    pub memory: i64,
-    pub value: String,
-    pub references: Vec<i64>,
 }
 
 impl Store {
@@ -92,11 +80,24 @@ impl Store {
         if query.is_empty() {
             return Ok(vec![]);
         }
-        self.rows(
-            &format!("SELECT {COLUMNS} FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND m.status='complete' ORDER BY rank LIMIT ?"),
-            params![query, limit],
-            message,
-        )
+        let ranked = |table: &str| {
+            self.rows(
+                &format!("SELECT {COLUMNS} FROM {table} f JOIN messages m ON m.id=f.rowid WHERE {table} MATCH ? AND m.status='complete' ORDER BY f.rank LIMIT ?"),
+                params![query, limit],
+                message,
+            )
+        };
+        // A turn's own words and the words it was indexed by, best of each in turn.
+        let (said, indexed) = (ranked("history_fts")?, ranked("round_search")?);
+        let mut found: Vec<Message> = vec![];
+        for place in 0..limit as usize {
+            for m in [said.get(place), indexed.get(place)].into_iter().flatten() {
+                if found.len() < limit as usize && found.iter().all(|f| f.id != m.id) {
+                    found.push(m.clone());
+                }
+            }
+        }
+        Ok(found)
     }
     pub fn recent(&self, limit: i64) -> Result<Vec<Message>> {
         let start: i64 = self.value("context_start", 0);
@@ -176,46 +177,6 @@ impl Store {
             [id],
             |r| r.get(0),
         )
-    }
-    /// The memories earlier replies were built from.
-    pub fn dependencies(&self, message: i64) -> Result<Vec<i64>> {
-        self.rows(
-            "SELECT DISTINCT memory FROM derived_claims WHERE message=? LIMIT 24",
-            [message],
-            |r| r.get(0),
-        )
-    }
-    /// Records which spans of a reply came from which memories, so a later
-    /// correction or forget can act on exactly those spans.
-    pub fn record_claims(&self, id: i64, text: &str, basis: &[ClaimBasis]) -> Result<()> {
-        for sentence in re(r"[^.!?\n]+[.!?]?(?:\s*\[#\d+\])*").find_iter(text) {
-            let part = sentence.as_str();
-            for claim in basis {
-                let stated = Regex::new(&format!("(?i){}", regex::escape(&claim.value)))?
-                    .find(part)
-                    .filter(|_| !claim.value.is_empty());
-                let cited = claim
-                    .references
-                    .iter()
-                    .any(|r| part.contains(&format!("[#{r}]")));
-                let (a, b) = match stated {
-                    Some(v) => (sentence.start() + v.start(), sentence.start() + v.end()),
-                    None if cited => (sentence.start(), sentence.end()),
-                    None => continue,
-                };
-                // Offsets are UTF-16 so existing databases stay readable.
-                self.db.execute(
-                    "INSERT INTO derived_claims(message,first_offset,last_offset,memory) VALUES(?,?,?,?)",
-                    params![
-                        id,
-                        text[..a].encode_utf16().count() as i64,
-                        text[..b].encode_utf16().count() as i64,
-                        claim.memory
-                    ],
-                )?;
-            }
-        }
-        Ok(())
     }
     pub fn save_details(&self, message: i64, details: &impl Serialize) -> Result<()> {
         self.db.execute(
