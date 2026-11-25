@@ -94,7 +94,7 @@ async function launch() {
     env: {
       ...process.env,
       OSCAR_DATA_DIR: data,
-      OSCAR_GROQ_ENDPOINT: `http://127.0.0.1:${server.address().port}/v1/chat/completions`,
+      OSCAR_FIXTURE_ENDPOINT: `http://127.0.0.1:${server.address().port}/v1`,
     },
   });
   p = await app.firstWindow();

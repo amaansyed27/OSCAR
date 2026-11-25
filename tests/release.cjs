@@ -22,7 +22,7 @@ let app;
         env: { ...process.env, OSCAR_DATA_DIR: data },
         executablePath: path.join(
           root,
-          "src-tauri/target/release/oscar-desktop.exe",
+          "target/release/oscar-desktop.exe",
         ),
       });
       const p = await app.firstWindow();
@@ -150,12 +150,12 @@ let app;
           ],
           data,
           exeBytes: fs.statSync(
-            path.join(root, "src-tauri/target/release/oscar-desktop.exe"),
+            path.join(root, "target/release/oscar-desktop.exe"),
           ).size,
           installerBytes: fs.statSync(
             path.join(
               root,
-              "src-tauri/target/release/bundle/nsis/OSCAR_0.3.0_x64-setup.exe",
+              "target/release/bundle/nsis/OSCAR_0.4.0_x64-setup.exe",
             ),
           ).size,
           usage: {

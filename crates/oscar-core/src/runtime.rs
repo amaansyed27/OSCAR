@@ -1,0 +1,371 @@
+//! OSCAR, running. Any surface holds one of these, asks it to act and listens.
+use crate::{
+    action::*,
+    event::{Emitter, Event},
+    providers::{adapters, Platform},
+    store::{Settings, Store},
+};
+use anyhow::{anyhow, Result};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+use tokio_util::sync::CancellationToken;
+
+pub struct Runtime {
+    pub store: Arc<Mutex<Store>>,
+    reader: Arc<Mutex<Store>>,
+    pub platform: Arc<Platform>,
+    data: PathBuf,
+    emitter: Emitter,
+    /// The turn being answered, if any.
+    turn: Mutex<Option<CancellationToken>>,
+    maintenance: Mutex<CancellationToken>,
+    pub(crate) maintaining: AtomicBool,
+    pub shutdown: CancellationToken,
+}
+
+/// Holds the conversation while one turn is answered.
+pub(crate) struct ActiveTurn<'a> {
+    runtime: &'a Runtime,
+    pub cancel: CancellationToken,
+}
+impl Drop for ActiveTurn<'_> {
+    fn drop(&mut self) {
+        *self.runtime.turn.lock().unwrap() = None;
+    }
+}
+
+fn output(value: impl Serialize) -> Result<Value> {
+    Ok(serde_json::to_value(value)?)
+}
+
+impl Runtime {
+    /// Opens OSCAR over `file`. `root` is where the owner keeps local configuration.
+    pub fn open(
+        root: &Path,
+        file: &Path,
+        emit: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Result<Arc<Self>> {
+        let store = Store::open(file)?;
+        let root = configuration(&store, root)?;
+        let store = Arc::new(Mutex::new(store));
+        let platform = Platform::new(&root, store.clone())?;
+        Ok(Arc::new(Self {
+            reader: Arc::new(Mutex::new(Store::reader(file)?)),
+            store,
+            platform,
+            data: file.parent().unwrap_or(Path::new(".")).to_owned(),
+            emitter: Arc::new(emit),
+            turn: Mutex::new(None),
+            maintenance: Mutex::new(CancellationToken::new()),
+            maintaining: AtomicBool::new(false),
+            shutdown: CancellationToken::new(),
+        }))
+    }
+    /// Keeps learning and compacting until shutdown. Spawn this once.
+    pub async fn run(self: Arc<Self>) {
+        loop {
+            tokio::select! {
+                _ = self.shutdown.cancelled() => break,
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                    let _ = self.maintain().await;
+                }
+            }
+        }
+    }
+    /// Writes. Everything that changes the store goes through here.
+    pub async fn db<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Store) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        with(self.store.clone(), f).await
+    }
+    /// Reads, never waiting behind a turn.
+    pub async fn read<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Store) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        with(self.reader.clone(), f).await
+    }
+    pub async fn settings(&self) -> Result<Settings> {
+        self.read(|s| Ok(s.settings())).await
+    }
+    pub(crate) fn emit(&self, event: Event) {
+        (self.emitter)(event);
+    }
+
+    // ---- Lifecycle ----
+
+    pub(crate) fn begin_turn(&self) -> Result<ActiveTurn<'_>> {
+        let mut turn = self.turn.lock().unwrap();
+        if turn.is_some() {
+            return Err(anyhow!("OSCAR is already answering."));
+        }
+        let cancel = self.shutdown.child_token();
+        *turn = Some(cancel.clone());
+        self.maintenance.lock().unwrap().cancel();
+        Ok(ActiveTurn {
+            runtime: self,
+            cancel,
+        })
+    }
+    pub(crate) fn begin_maintenance(&self) -> CancellationToken {
+        let cancel = self.shutdown.child_token();
+        *self.maintenance.lock().unwrap() = cancel.clone();
+        cancel
+    }
+    pub(crate) fn answering(&self) -> bool {
+        self.turn.lock().unwrap().is_some()
+    }
+    pub fn stop(&self) {
+        if let Some(cancel) = self.turn.lock().unwrap().as_ref() {
+            cancel.cancel();
+        }
+    }
+    /// Memory is about to change: work based on the old memory stops.
+    fn interrupt(&self) {
+        self.stop();
+        self.maintenance.lock().unwrap().cancel();
+    }
+    pub async fn close(&self) {
+        self.shutdown.cancel();
+        for _ in 0..180 {
+            if !self.answering() && !self.maintaining.load(Ordering::SeqCst) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let _ = self
+            .db(|s| Ok(s.db.execute_batch("PRAGMA wal_checkpoint(PASSIVE)")?))
+            .await;
+    }
+
+    // ---- Actions ----
+
+    pub async fn act(&self, action: Action) -> Result<Value> {
+        match action {
+            Action::Status => {
+                let answering = self.answering();
+                let configured = self.platform.configured()?;
+                self.read(move |s| {
+                    Ok(json!({
+                        "configured": configured,
+                        "model": s.settings().model,
+                        "busy": answering,
+                        "learningDelayed": s.learning_delayed()?,
+                    }))
+                })
+                .await
+            }
+            Action::Send(request) => output(self.send(request).await?),
+            Action::Cancel => {
+                self.stop();
+                Ok(Value::Null)
+            }
+            Action::ClearChat => {
+                let boundary = self.db(|s| s.clear_display()).await?;
+                Ok(json!({ "boundary": boundary }))
+            }
+            Action::History(query) => output(self.read(move |s| s.history(&query)).await?),
+            Action::Around(id) => output(self.read(move |s| s.around(id, 12)).await?),
+            Action::Source(id) => output(self.read(move |s| s.find_message(id)).await?),
+            Action::ResponseDetails(id) => output(self.read(move |s| s.details(id)).await?),
+            Action::Draft => output(self.read(|s| Ok(s.get("draft", ""))).await?),
+            Action::SaveDraft(text) => {
+                self.db(move |s| {
+                    if text.chars().count() <= 24000 {
+                        s.set("draft", text)?;
+                    }
+                    Ok(Value::Null)
+                })
+                .await
+            }
+            Action::DraftAttachments => output(self.read(|s| Ok(s.draft_attachments())).await?),
+            Action::SaveDraftAttachments(ids) => {
+                if ids.len() > 8 {
+                    return Err(anyhow!("Attach at most eight files."));
+                }
+                output(
+                    self.db(move |s| s.set_json("draft_attachments", &ids))
+                        .await?,
+                )
+            }
+            Action::ComponentState(k) => output(
+                self.read(move |s| s.component_state(k.message, &k.component))
+                    .await?,
+            ),
+            Action::SaveComponentState(c) => output(
+                self.db(move |s| s.save_component_state(c.message, &c.component, &c.state))
+                    .await?,
+            ),
+
+            Action::Memories(query) => output(self.read(move |s| s.memories(&query)).await?),
+            Action::Edit(edit) => {
+                self.interrupt();
+                self.db(move |s| match (edit.id, edit.source) {
+                    (Some(id), _) if id > 0 => s.correct_memory(id, &edit.text),
+                    (_, Some(source)) => s.remember_message(source),
+                    _ => Err(anyhow!("Choose a memory or a message.")),
+                })
+                .await?;
+                self.emit(Event::Memory);
+                Ok(Value::Null)
+            }
+            Action::Forget(id) => {
+                self.interrupt();
+                self.db(move |s| s.forget(id)).await?;
+                self.emit(Event::Memory);
+                Ok(Value::Null)
+            }
+            Action::Clear => {
+                self.interrupt();
+                self.db(|s| s.reset_context()).await?;
+                self.emit(Event::Memory);
+                Ok(Value::Null)
+            }
+            Action::Maintenance => {
+                self.maintain().await?;
+                let pending = self.read(|s| s.pending_jobs()).await?;
+                Ok(json!({ "pending": pending }))
+            }
+            Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
+
+            Action::ImportAttachment(file) => {
+                let dir = self.data.join("attachments");
+                let staged =
+                    tokio::task::spawn_blocking(move || crate::documents::stage(&dir, &file))
+                        .await??;
+                output(
+                    self.db(move |s| crate::documents::commit(s, staged))
+                        .await?,
+                )
+            }
+            Action::AttachmentInfo(id) => output(self.read(move |s| s.attachment_info(&id)).await?),
+            Action::AttachmentPreview(preview) => {
+                let (id, chunk) = match preview {
+                    Preview::Id(id) => (id, 0),
+                    Preview::Chunk { id, chunk } => (id, chunk),
+                };
+                self.read(move |s| s.attachment_preview(&id, chunk)).await
+            }
+
+            Action::Settings => output(self.settings().await?),
+            Action::SetSettings(patch) => self.set_settings(patch).await,
+            Action::CloudProviders => output(self.platform.providers()?),
+            Action::CloudModels(q) => output(self.platform.models(q.provider.as_deref())?),
+            Action::DiscoverModels(d) => {
+                self.platform
+                    .discover(&d.provider, d.credential.as_deref())
+                    .await
+            }
+            Action::SaveProvider(form) => output(self.platform.save_provider(&form)?),
+            Action::SaveCredential(form) => {
+                let id = self.platform.save_credential(&form)?;
+                Ok(json!({"id": id, "saved": true}))
+            }
+            Action::CredentialAction(change) => output(self.platform.change_credential(&change)?),
+            Action::RegisterModel(form) => output(self.platform.register(&form)?),
+            Action::ToggleModel(t) => output(self.platform.toggle_model(&t.id, t.enabled)?),
+            Action::TestConnection(test) => self.test_connection(test).await,
+        }
+    }
+    async fn set_settings(&self, patch: SettingsPatch) -> Result<Value> {
+        if let Some(model) = &patch.model {
+            self.check_selection(model, &patch).await?;
+            self.interrupt();
+        }
+        if patch.learn == Some(false) {
+            self.maintenance.lock().unwrap().cancel();
+        }
+        let settings = self
+            .db(move |s| {
+                s.apply_settings(&patch)?;
+                Ok(s.settings())
+            })
+            .await?;
+        output(settings)
+    }
+    async fn check_selection(&self, model: &str, patch: &SettingsPatch) -> Result<()> {
+        if let Some(id) = model.strip_prefix("waterfall:") {
+            let profiles = match &patch.waterfall_profiles {
+                Some(profiles) => profiles.clone(),
+                None => self.settings().await?.waterfall_profiles,
+            };
+            let ready = profiles
+                .iter()
+                .any(|p| p.id == id && p.models.iter().any(|m| m.enabled));
+            if !ready {
+                return Err(anyhow!(
+                    "Add an enabled model to this waterfall before selecting it."
+                ));
+            }
+        } else if let Some(mode) = model.strip_prefix("auto:") {
+            if !["efficient", "free", "super"].contains(&mode) {
+                return Err(anyhow!("Unknown automatic mode."));
+            }
+        } else {
+            self.platform.spec(model)?;
+        }
+        Ok(())
+    }
+    async fn test_connection(&self, test: TestConnection) -> Result<Value> {
+        let mut spec = self.platform.spec(&test.model)?;
+        if !test.allow_billable && !spec.free {
+            return Err(anyhow!("This model is not verified free. Explicitly allow this connection-test inference, or validate model discovery without generating."));
+        }
+        spec.output = Some(256);
+        let target = crate::providers::Target {
+            provider: self.platform.provider(&spec.provider)?,
+            spec,
+            credential: test.credential,
+            reasoning: None,
+        };
+        let mut chunks = 0;
+        let (answer, usage) = adapters::stream(
+            &self.platform,
+            &[target],
+            json!([{"role": "user", "content": "Reply with exactly: connection works."}]),
+            &self.shutdown.child_token(),
+            |_, _| {
+                chunks += 1;
+                Ok(())
+            },
+        )
+        .await?;
+        Ok(json!({"success": !answer.is_empty(), "stream_chunks": chunks, "usage": usage}))
+    }
+}
+
+async fn with<T: Send + 'static>(
+    store: Arc<Mutex<Store>>,
+    f: impl FnOnce(&Store) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(move || {
+        let store = store
+            .lock()
+            .map_err(|_| anyhow!("Local storage needs a restart."))?;
+        f(&store)
+    })
+    .await?
+}
+
+/// Where local configuration was last found, so a moved executable still finds it.
+fn configuration(store: &Store, root: &Path) -> Result<PathBuf> {
+    if root.join(".env.local").exists() || root.join(".env").exists() {
+        store.set("configuration_directory", root.to_string_lossy())?;
+        return Ok(root.to_owned());
+    }
+    if std::env::var_os("OSCAR_CONFIG_DIR").is_some() {
+        return Ok(root.to_owned());
+    }
+    Ok(store
+        .get("configuration_directory", &root.to_string_lossy())
+        .into())
+}

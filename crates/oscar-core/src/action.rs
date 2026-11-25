@@ -1,0 +1,295 @@
+//! Everything a surface can ask of OSCAR. Unknown actions and malformed arguments
+//! are rejected while decoding, before any of them reach storage.
+use crate::domain::*;
+use serde::{Deserialize, Deserializer};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", content = "arg", rename_all = "camelCase")]
+pub enum Action {
+    // Conversation
+    Status,
+    Send(SendMessage),
+    Cancel,
+    ClearChat,
+    #[serde(deserialize_with = "or_default")]
+    History(HistoryQuery),
+    Around(i64),
+    Source(i64),
+    ResponseDetails(i64),
+    Draft,
+    SaveDraft(String),
+    DraftAttachments,
+    SaveDraftAttachments(Vec<String>),
+    ComponentState(ComponentKey),
+    SaveComponentState(ComponentSave),
+
+    // Memory
+    #[serde(deserialize_with = "or_default")]
+    Memories(MemoryQuery),
+    Edit(EditMemory),
+    Forget(i64),
+    /// Reset Working Context. History and personal memory stay.
+    Clear,
+    Maintenance,
+    Diagnostics,
+
+    // Attachments
+    ImportAttachment(ImportAttachment),
+    AttachmentInfo(String),
+    AttachmentPreview(Preview),
+
+    // Settings and providers
+    Settings,
+    SetSettings(SettingsPatch),
+    CloudProviders,
+    #[serde(deserialize_with = "or_default")]
+    CloudModels(ModelQuery),
+    DiscoverModels(Discover),
+    SaveProvider(ProviderForm),
+    SaveCredential(CredentialForm),
+    CredentialAction(CredentialChange),
+    RegisterModel(ModelForm),
+    ToggleModel(ToggleModel),
+    TestConnection(TestConnection),
+}
+
+impl Action {
+    pub fn decode(name: &str, arg: Value) -> anyhow::Result<Self> {
+        serde_json::from_value(json!({"action": name, "arg": arg})).map_err(|e| {
+            // Serde quotes rejected values, and an argument may hold a secret.
+            let reason = e.to_string();
+            if reason.starts_with("unknown variant") {
+                anyhow::anyhow!("Unknown action.")
+            } else {
+                anyhow::anyhow!("OSCAR could not read that request.")
+            }
+        })
+    }
+}
+
+/// Surfaces send `null` when they have no filter.
+fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+    d: D,
+) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SendMessage {
+    pub text: String,
+    pub retry_id: Option<i64>,
+    pub attachments: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct HistoryQuery {
+    pub visible: bool,
+    pub search: String,
+    pub before: Option<i64>,
+    pub after: Option<i64>,
+    pub from: String,
+    pub to: String,
+    pub sort: String,
+    pub cursor: Option<HistoryCursor>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HistoryCursor {
+    pub id: i64,
+    #[serde(default)]
+    pub score: f64,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MemoryQuery {
+    pub state: Option<MemoryState>,
+    pub search: String,
+    pub before: Option<i64>,
+}
+
+/// Correct an existing memory (`id`) or keep a statement from history (`source`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct EditMemory {
+    pub id: Option<i64>,
+    pub source: Option<i64>,
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ComponentKey {
+    pub message: i64,
+    pub component: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ComponentSave {
+    pub message: i64,
+    pub component: String,
+    pub state: Value,
+}
+
+#[derive(Deserialize)]
+pub struct ImportAttachment {
+    pub name: String,
+    /// Base64 file contents.
+    pub data: String,
+}
+impl std::fmt::Debug for ImportAttachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ImportAttachment({})", self.name)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Preview {
+    Id(String),
+    Chunk {
+        id: String,
+        #[serde(default)]
+        chunk: i64,
+    },
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SettingsPatch {
+    pub search_mode: Option<SearchMode>,
+    pub search_paid_credits: Option<String>,
+    pub reasoning: Option<String>,
+    pub waterfall: Option<Vec<Fallback>>,
+    pub waterfall_profiles: Option<Vec<Waterfall>>,
+    pub spending_ceiling: Option<String>,
+    pub personalization: Option<Personalization>,
+    pub rich_ui: Option<bool>,
+    pub theme: Option<Theme>,
+    pub model: Option<String>,
+    pub learn: Option<bool>,
+    #[serde(rename = "inputTokens")]
+    pub input_tokens: Option<usize>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ModelQuery {
+    pub provider: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Discover {
+    pub provider: String,
+    #[serde(default)]
+    pub credential: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ProviderForm {
+    pub id: String,
+    pub name: String,
+    pub base: String,
+    pub protocol: String,
+    pub auth: Option<String>,
+    pub headers: Option<BTreeMap<String, String>>,
+    pub account: Option<String>,
+    pub region: Option<String>,
+    pub project: Option<String>,
+    pub location: Option<String>,
+    pub discovery: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct CredentialForm {
+    pub id: Option<String>,
+    pub provider: String,
+    pub nickname: String,
+    pub secret: String,
+}
+/// A credential must never reach a log through `{:?}`.
+impl std::fmt::Debug for CredentialForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CredentialForm({})", self.provider)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CredentialChange {
+    pub id: String,
+    #[serde(default)]
+    pub remove: bool,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ModelForm {
+    pub provider: String,
+    pub model: String,
+    pub context: Option<u64>,
+    pub output: Option<u64>,
+    pub vision: Option<bool>,
+    pub streaming: Option<bool>,
+    pub structured: Option<bool>,
+    pub tools: Option<bool>,
+    pub quality: Option<f64>,
+    pub task_quality: Option<HashMap<String, f64>>,
+    pub evaluation_evidence: String,
+    pub input_price: Option<f64>,
+    pub output_price: Option<f64>,
+    pub reasoning: Option<Vec<String>>,
+    pub reasoning_parameter: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ToggleModel {
+    pub id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestConnection {
+    pub model: String,
+    #[serde(default)]
+    pub credential: Option<String>,
+    #[serde(default)]
+    pub allow_billable: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn surfaces_may_omit_filters() {
+        for name in ["status", "history", "memories", "cloudModels", "settings"] {
+            assert!(Action::decode(name, Value::Null).is_ok(), "{name}");
+        }
+    }
+    #[test]
+    fn unknown_or_malformed_actions_are_rejected() {
+        for (name, arg) in [
+            ("deleteEverything", Value::Null),
+            ("forget", json!("not-an-id")),
+            ("setSettings", json!({"search_mode":"sometimes"})),
+            ("setSettings", json!({"theme":"neon"})),
+        ] {
+            assert!(Action::decode(name, arg).is_err(), "{name}");
+        }
+    }
+    #[test]
+    fn credentials_do_not_print() {
+        let arg = json!({"provider":"groq","secret":"never-print-me"});
+        let action = Action::decode("saveCredential", arg).unwrap();
+        assert!(!format!("{action:?}").contains("never-print-me"));
+        let error = Action::decode("saveCredential", json!("never-print-me")).unwrap_err();
+        assert!(!error.to_string().contains("never-print-me"));
+    }
+}

@@ -14,8 +14,8 @@ const root = path.join(__dirname, "..");
     args: [root],
     env: {
       ...base,
-      OSCAR_GROQ_ENDPOINT:
-        "http://127.0.0.1:" + server.address().port + "/v1/chat/completions",
+      OSCAR_FIXTURE_ENDPOINT:
+        "http://127.0.0.1:" + server.address().port + "/v1",
     },
   });
   try {
@@ -27,7 +27,7 @@ const root = path.join(__dirname, "..");
     await page.locator("#send").click();
     await page
       .locator("#notice")
-      .filter({ hasText: "could not reach Groq" })
+      .filter({ hasText: "could not be reached" })
       .waitFor({ timeout: 30000 });
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     await page.screenshot({

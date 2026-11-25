@@ -1,19 +1,19 @@
 {
   "name": "oscar",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "OSCAR Desktop conversation and local memory",
   "scripts": {
     "start": "tauri dev",
-    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "test:desktop": "node scripts/build-ui.cjs && cargo build --manifest-path src-tauri/Cargo.toml && node tests/desktop.cjs && node tests/desktop-review.cjs && node tests/desktop-recovery.cjs",
-    "test:performance": "cargo run --release --manifest-path src-tauri/Cargo.toml --example performance",
-    "test:ui": "node scripts/build-ui.cjs && cargo build --manifest-path src-tauri/Cargo.toml && node tests/ui-motion.cjs",
+    "test": "cargo test -p oscar-core",
+    "test:desktop": "node scripts/build-ui.cjs && cargo build -p oscar-desktop && node tests/desktop.cjs && node tests/desktop-review.cjs && node tests/desktop-recovery.cjs",
+    "test:performance": "cargo run --release -p oscar-core --example performance",
+    "test:ui": "node scripts/build-ui.cjs && cargo build -p oscar-desktop && node tests/ui-motion.cjs",
     "build": "tauri build",
     "ui:build": "node scripts/build-ui.cjs",
     "pretest": "node scripts/build-ui.cjs",
     "pretest:performance": "node scripts/build-ui.cjs",
     "test:release": "node tests/release.cjs",
-    "test:slice02": "node scripts/build-ui.cjs && cargo build --manifest-path src-tauri/Cargo.toml && node tests/slice02.cjs"
+    "test:slice02": "node scripts/build-ui.cjs && cargo build -p oscar-desktop && node tests/slice02.cjs"
   },
   "repository": {
     "type": "git",

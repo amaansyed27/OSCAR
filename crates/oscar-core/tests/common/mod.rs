@@ -1,0 +1,143 @@
+//! Shared helpers. Everything runs in a temporary directory.
+#![allow(dead_code)]
+use oscar_core::{
+    domain::*,
+    runtime::Runtime,
+    store::{NewMemory, Store},
+};
+use serde_json::{json, Value};
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{Arc, Mutex},
+};
+use tempfile::TempDir;
+
+pub fn fresh() -> (TempDir, Store) {
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(&d.path().join("oscar.sqlite")).unwrap();
+    (d, s)
+}
+pub fn user(s: &Store, text: &str) -> i64 {
+    s.add(Role::User, text, MessageStatus::Complete).unwrap()
+}
+pub fn reply(s: &Store, text: &str) -> i64 {
+    s.add(Role::Assistant, text, MessageStatus::Complete)
+        .unwrap()
+}
+pub fn new(key: &str, quote: &str, source: i64, value: &str) -> NewMemory {
+    NewMemory {
+        key: key.into(),
+        quote: quote.into(),
+        source,
+        value: (!value.is_empty()).then(|| value.into()),
+        ..Default::default()
+    }
+}
+/// The owner states a fact and OSCAR keeps it.
+pub fn learn(s: &Store, key: &str, quote: &str, value: &str) -> i64 {
+    let id = user(s, quote);
+    s.save_memory(&new(key, quote, id, value)).unwrap()
+}
+pub fn correct(s: &Store, key: &str, old: i64, quote: &str, value: &str) -> i64 {
+    let id = user(s, quote);
+    let mut m = new(key, quote, id, value);
+    m.replaces = Some(old);
+    s.save_memory(&m).unwrap()
+}
+/// Pushes everything so far out of the recent window.
+pub fn bury(s: &Store) {
+    for i in 0..60 {
+        let text = format!("Filler exchange {i}.");
+        if i % 2 == 0 {
+            user(s, &text);
+        } else {
+            reply(s, &text);
+        }
+    }
+    s.set("context_start", 10_000).unwrap();
+}
+/// Everything OSCAR would bring to this question, as the model would see it.
+pub fn recall(s: &Store, question: &str) -> String {
+    serde_json::to_string(&s.context(question, 6000).unwrap()).unwrap()
+}
+pub fn runtime(d: &TempDir) -> Arc<Runtime> {
+    Runtime::open(d.path(), &d.path().join("oscar.sqlite"), |_| {}).unwrap()
+}
+
+/// A provider on loopback. `answer` sees each request body and returns the reply text.
+pub struct Fixture {
+    pub requests: Arc<Mutex<Vec<Value>>>,
+    pub dir: TempDir,
+}
+impl Fixture {
+    pub fn new(answer: impl Fn(&Value) -> String + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(vec![]));
+        let seen = requests.clone();
+        std::thread::spawn(move || {
+            for socket in listener.incoming() {
+                let mut socket = socket.unwrap();
+                let Some(request) = read_request(&mut socket) else {
+                    continue;
+                };
+                seen.lock().unwrap().push(request.clone());
+                let text = answer(&request);
+                let body = if request["stream"] == true {
+                    format!(
+                        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                        json!({"choices":[{"delta":{"content":text},"finish_reason":null}]}),
+                        json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":42,"completion_tokens":3}})
+                    )
+                } else {
+                    json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]})
+                        .to_string()
+                };
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".env.local"),
+            format!("OSCAR_FIXTURE_ENDPOINT=http://127.0.0.1:{port}/v1\n"),
+        )
+        .unwrap();
+        Self { requests, dir }
+    }
+    pub fn runtime(&self) -> Arc<Runtime> {
+        runtime(&self.dir)
+    }
+}
+
+fn read_request(socket: &mut TcpStream) -> Option<Value> {
+    let mut bytes = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = socket.read(&mut buf).ok()?;
+        if n == 0 {
+            return None;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        let Some(at) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+            continue;
+        };
+        let length: usize = String::from_utf8_lossy(&bytes[..at])
+            .lines()
+            .find_map(|l| {
+                l.to_lowercase()
+                    .strip_prefix("content-length:")?
+                    .trim()
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or(0);
+        if bytes.len() >= at + 4 + length {
+            return serde_json::from_slice(&bytes[at + 4..]).ok();
+        }
+    }
+}

@@ -8,7 +8,7 @@ class Store {
     this.db = new DatabaseSync(file);
     this.db.exec(
       fs.readFileSync(
-        path.join(__dirname, "../src-tauri/src/schema.sql"),
+        path.join(__dirname, "../crates/oscar-core/src/schema.sql"),
         "utf8",
       ),
     );

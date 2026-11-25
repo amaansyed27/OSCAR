@@ -1,0 +1,470 @@
+use oscar_core::{
+    action::Action,
+    documents::{self, Passage},
+    domain::SearchMode,
+    providers::{
+        adapters::{event_text, request_body},
+        research, routing, Auth, Platform, Protocol, Provider, Spec, Target,
+    },
+    store::Store,
+};
+use serde_json::json;
+use std::sync::{Arc, Mutex};
+
+/// Forms decode exactly as a surface would send them.
+macro_rules! form {
+    ($action:literal, $variant:ident, $arg:tt) => {
+        match Action::decode($action, json!($arg)).unwrap() {
+            Action::$variant(form) => form,
+            other => panic!("{other:?}"),
+        }
+    };
+}
+fn platform() -> (tempfile::TempDir, Arc<Platform>) {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join(".env.local"),"GROQ_API_KEY_1=test-environment-key-one\nGROQ_API_KEY_2=test-environment-key-one\nGROQ_API_KEY_3=test-environment-key-three\nZAI_CODING_API_KEY_1=test-restricted-coding-key\n").unwrap();
+    let s = Store::open(&d.path().join("oscar.sqlite")).unwrap();
+    let p = Platform::new(d.path(), Arc::new(Mutex::new(s))).unwrap();
+    (d, p)
+}
+#[test]
+fn numbered_credentials_and_duplicates() {
+    let (d, p) = platform();
+    let before = std::fs::read(d.path().join(".env.local")).unwrap();
+    let all = p.providers().unwrap();
+    let groq = all.iter().find(|p| p.provider.id == "groq").unwrap();
+    assert_eq!(groq.credentials.len(), 3);
+    assert_eq!(
+        groq.credentials.iter().filter(|c| c.duplicate == 1).count(),
+        2
+    );
+    assert!(!json!(all).to_string().contains("test-environment-key"));
+    assert_eq!(std::fs::read(d.path().join(".env.local")).unwrap(), before);
+}
+
+#[test]
+fn office_visual_review_reads_only_supported_embedded_images() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sample.docx");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for name in ["word/media/figure.png", "word/unrelated.png"] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(include_bytes!("../../../tests/attachments/square.png"))
+            .unwrap();
+    }
+    zip.finish().unwrap();
+    let previews = documents::embedded_visuals(&documents::Attachment {
+        id: "sample".into(),
+        name: "sample.docx".into(),
+        mime: String::new(),
+        bytes: 0,
+        path: file.to_string_lossy().into(),
+    })
+    .unwrap();
+    assert_eq!(previews.len(), 1);
+    assert!(previews[0].name.contains("figure.png"));
+    assert!(previews[0].url.starts_with("data:image/png;base64,"));
+}
+
+#[test]
+fn named_waterfall_preserves_order_and_skips_disabled_steps() {
+    let (_dir, platform) = platform();
+    platform
+        .store
+        .lock()
+        .unwrap()
+        .set(
+            "waterfall_profiles",
+            json!([{
+                "id":"writing","name":"Writing","models":[
+                    {"model":"groq::openai/gpt-oss-20b","enabled":false},
+                    {"model":"groq::openai/gpt-oss-120b","reasoning":"low"},
+                    {"model":"groq::openai/gpt-oss-120b","reasoning":"high"}
+                ]
+            }]),
+        )
+        .unwrap();
+    let (targets, _) = platform
+        .targets("waterfall:writing", "Write a note", false, false, None)
+        .unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].spec.model, "openai/gpt-oss-120b");
+    assert_eq!(targets[0].reasoning.as_deref(), Some("low"));
+    assert!(platform
+        .targets("waterfall:missing", "Write a note", false, false, None)
+        .is_err());
+}
+
+#[test]
+fn task_ratings_override_overall_without_weakening_constraints() {
+    let mut a = Spec::manual("one", "general");
+    a.context = Some(32000);
+    a.quality = Some(95.);
+    let mut b = a.clone();
+    b.id = "specialist".into();
+    b.quality = Some(60.);
+    b.task_quality.insert("programming".into(), 99.);
+    let d = routing::decide("debug this Rust function", SearchMode::Off, false, false);
+    assert_eq!(
+        routing::rank(vec![a.clone(), b.clone()], "super", &d, 100, None).unwrap()[0].id,
+        "specialist"
+    );
+    assert!(routing::rank(vec![a, b], "super", &d, 100, Some(0.)).is_err());
+    let (_dir, p) = platform();
+    assert!(p
+        .register(&form!("registerModel", RegisterModel, {"provider":"groq","model":"test","task_quality":{"programming":95}}))
+        .is_err());
+    let saved=p.register(&form!("registerModel", RegisterModel, {"provider":"groq","model":"test","task_quality":{"programming":95},"evaluation_evidence":"Three coding fixtures, 2026-11-10"})).unwrap();
+    assert_eq!(saved.task_quality["programming"], 95.);
+}
+
+#[test]
+fn decision_model_cannot_override_search_off_or_vision() {
+    let original = routing::decide(
+        "Can you explain which of these options would be appropriate for my situation",
+        SearchMode::Off,
+        false,
+        false,
+    );
+    assert!(routing::ambiguous(
+        "Can you explain which of these options would be appropriate for my situation",
+        &original
+    ));
+    let refined = routing::classified(
+        &json!({"task":"research","complex":true,"search":true,"vision":true}),
+        &original,
+        SearchMode::Off,
+    )
+    .unwrap();
+    assert!(!refined.search);
+    assert!(!refined.vision);
+    assert!(routing::classified(
+        &json!({"task":"execute shell","complex":true,"search":true}),
+        &original,
+        SearchMode::Auto
+    )
+    .is_err());
+    assert!(!routing::ambiguous("Hello", &original));
+}
+
+#[test]
+fn prediction_lifecycle_never_uses_foreign_urls_or_nontext_outputs() {
+    use oscar_core::providers::adapters::{prediction_url, replicate_output};
+    assert_eq!(
+        prediction_url("https://api.replicate.com/v1", "abc123").unwrap(),
+        "https://api.replicate.com/v1/predictions/abc123"
+    );
+    for id in ["../keys", "https://evil.example", "a?b", "a/b", ""] {
+        assert!(prediction_url("https://api.replicate.com/v1", id).is_err());
+    }
+    assert_eq!(
+        replicate_output(&json!({"output":["one ","two"]})).unwrap(),
+        "one two"
+    );
+    assert!(replicate_output(&json!({"output":{"image":"file"}})).is_err());
+}
+#[test]
+fn arbitrary_protected_credentials_and_replacement() {
+    let (d, p) = platform();
+    for i in 0..6 {
+        p.save_credential(&form!("saveCredential", SaveCredential, {"provider":"openrouter","nickname":format!("Key {i}"),"secret":format!("test-only-settings-secret-{i}")})).unwrap();
+    }
+    let s = p.store.lock().unwrap();
+    // The developer's own environment may also hold an OpenRouter key.
+    let sealed: Vec<String> = s
+        .rows(
+            "SELECT secret FROM cloud_credentials WHERE provider='openrouter' AND source='settings'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(sealed.len(), 6);
+    assert!(!sealed.concat().contains("test-only"));
+    drop(s);
+    let env_before = std::fs::read(d.path().join(".env.local")).unwrap();
+    p.save_credential(&form!("saveCredential", SaveCredential, {"id":"groq:GROQ_API_KEY_3","provider":"groq","nickname":"Replacement","secret":"test-new-protected-replacement"})).unwrap();
+    assert_eq!(
+        std::fs::read(d.path().join(".env.local")).unwrap(),
+        env_before
+    );
+    let replaced = p
+        .store
+        .lock()
+        .unwrap()
+        .number(
+            "SELECT enabled FROM cloud_credentials WHERE id='groq:GROQ_API_KEY_3'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(replaced, 0);
+}
+#[test]
+fn restricted_product_cannot_escape_catalog() {
+    let (_d, p) = platform();
+    assert!(p
+        .register(&form!("registerModel", RegisterModel, {"provider":"zai-coding","model":"glm"}))
+        .is_err());
+    assert!(p.save_credential(&form!("saveCredential", SaveCredential, {"provider":"groq","nickname":"restricted","secret":"test-restricted-coding-key"})).is_err());
+}
+#[test]
+fn custom_cloud_blocks_unsafe_destinations() {
+    let (_d, p) = platform();
+    for base in [
+        "http://example.com/v1",
+        "https://127.0.0.1/v1",
+        "https://169.254.169.254/latest",
+        "https://user:secret@example.com",
+    ] {
+        assert!(p
+            .save_provider(&form!("saveProvider", SaveProvider, {"name":"custom","base":base,"protocol":"openai"}))
+            .is_err());
+    }
+    let provider = p
+        .save_provider(&form!("saveProvider", SaveProvider, {"name":"custom","base":"https://api.example.com/v1","protocol":"anthropic"}))
+        .unwrap();
+    assert_eq!(provider.auth, Auth::AnthropicKey);
+}
+#[test]
+fn every_catalog_entry_has_documented_protocol() {
+    let (_d, p) = platform();
+    let all = p.providers().unwrap();
+    assert!(all.len() >= 34);
+    for entry in all {
+        let docs = entry.provider.about["docs"].as_str().unwrap_or_default();
+        assert!(docs.starts_with("https://"), "{}", entry.provider.id);
+    }
+}
+fn target(protocol: Protocol) -> Target {
+    let mut spec = Spec::manual("test", "test-model");
+    spec.context = Some(32768);
+    spec.output = Some(1024);
+    let provider: Provider = serde_json::from_value(json!({
+        "id":"test", "protocol":protocol, "base":"https://api.example.com/v1",
+        "auth":"bearer", "account":"test-account", "kind":"inference", "enabled":true
+    }))
+    .unwrap();
+    Target {
+        spec,
+        provider,
+        credential: None,
+        reasoning: None,
+    }
+}
+#[test]
+fn adapter_families_use_actual_protocol_shapes() {
+    let messages =
+        json!([{"role":"system","content":"System"},{"role":"user","content":"Question"}]);
+    for protocol in [
+        Protocol::OpenAi,
+        Protocol::Responses,
+        Protocol::Anthropic,
+        Protocol::Gemini,
+        Protocol::Cohere,
+        Protocol::Ollama,
+        Protocol::Bedrock,
+        Protocol::Replicate,
+        Protocol::Cloudflare,
+    ] {
+        let t = target(protocol);
+        let (url, body) = request_body(&t, messages.clone(), false, true).unwrap();
+        assert!(url.starts_with("https://api.example.com/"));
+        assert!(body.to_string().contains("Question"));
+        match protocol {
+            Protocol::Anthropic => {
+                assert_eq!(body["system"], "System");
+                assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+            }
+            Protocol::Gemini => assert!(body["contents"].is_array()),
+            Protocol::Responses => assert_eq!(body["store"], false),
+            Protocol::Bedrock => assert!(body["inferenceConfig"].is_object()),
+            Protocol::Replicate => assert!(body["input"]["prompt"].is_string()),
+            _ => {}
+        }
+        assert!(body["reasoning_effort"].is_null());
+    }
+}
+#[test]
+fn groq_gpt_oss_structured_completion_hides_reasoning() {
+    let mut t = target(Protocol::OpenAi);
+    t.spec.provider = "groq".into();
+    t.spec.model = "openai/gpt-oss-20b".into();
+    t.spec.structured = Some(true);
+    let messages = json!([{"role":"user","content":"Return a JSON object."}]);
+    let (_, body) = request_body(&t, messages.clone(), true, false).unwrap();
+    assert_eq!(body["response_format"]["type"], "json_object");
+    assert_eq!(body["reasoning_format"], "hidden");
+    let (_, chat) = request_body(&t, messages, false, true).unwrap();
+    assert!(chat.get("reasoning_format").is_none());
+}
+
+#[test]
+fn reasoning_is_model_specific() {
+    let mut t = target(Protocol::OpenAi);
+    t.spec.reasoning = vec!["low".into(), "high".into()];
+    t.spec.reasoning_parameter = Some("reasoning_effort".into());
+    let d = routing::decide("Prove this theorem", SearchMode::Auto, false, false);
+    assert_eq!(
+        routing::select_reasoning(&t.spec, "auto", &d).unwrap(),
+        Some("high".into())
+    );
+    assert!(routing::select_reasoning(&t.spec, "xhigh", &d).is_err());
+    t.reasoning = Some("high".into());
+    assert_eq!(
+        request_body(&t, json!([]), false, true).unwrap().1["reasoning_effort"],
+        "high"
+    );
+}
+#[test]
+fn provider_wide_cooldowns_do_not_rotate_keys() {
+    let (_d, p) = platform();
+    p.record_status("groq:GROQ_API_KEY_1", 429, 30).unwrap();
+    assert!(p.credential("groq", None).is_err());
+    let all = p.providers().unwrap();
+    assert!(!json!(all).to_string().contains("test-environment-key"));
+}
+#[test]
+fn automatic_modes_respect_unknown_and_ceiling() {
+    let mut a = target(Protocol::OpenAi).spec;
+    a.id = "a".into();
+    a.input_price = Some(1.);
+    a.output_price = Some(2.);
+    a.quality = Some(50.);
+    let mut b = a.clone();
+    b.id = "b".into();
+    b.input_price = Some(0.);
+    b.output_price = Some(0.);
+    b.free = true;
+    b.free_verified_at = Some(chrono::Utc::now().timestamp());
+    b.quality = Some(40.);
+    let d = routing::decide("hello", SearchMode::Auto, false, false);
+    assert_eq!(
+        routing::rank(vec![a.clone(), b.clone()], "efficient", &d, 100, None).unwrap()[0].id,
+        "b"
+    );
+    assert_eq!(
+        routing::rank(vec![a.clone(), b.clone()], "super", &d, 100, None).unwrap()[0].id,
+        "a"
+    );
+    assert_eq!(
+        routing::rank(vec![a, b], "free", &d, 100, Some(0.)).unwrap()[0].id,
+        "b"
+    );
+}
+#[test]
+fn stream_delta_never_exposes_thinking() {
+    let event = json!({"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private reasoning"}});
+    assert_eq!(event_text(Protocol::Anthropic, &event), None);
+}
+#[test]
+fn source_links_cannot_be_fabricated() {
+    let sources = vec![json!({"title":"Official docs","url":"https://docs.example.com/page"})];
+    let answer = research::ground_links(
+        "Verified [W1]. Invalid [W9]. [invented](https://evil.example)",
+        &sources,
+    );
+    assert!(answer.contains("[Official docs](https://docs.example.com/page)"));
+    assert!(!answer.contains("https://evil.example"));
+    assert!(answer.contains("source unavailable"));
+}
+#[test]
+fn text_and_office_parser_bounds() {
+    assert_eq!(
+        documents::extract(b"original text", "notes.txt").unwrap(),
+        "original text"
+    );
+    assert!(documents::extract(b"not a pdf", "fake.pdf").is_err());
+    assert!(documents::extract(b"macro", "file.docm").is_err());
+}
+
+#[test]
+fn citation_and_conflict_guards() {
+    let e = [Passage::Text {
+        attachment: "abc-123".into(),
+        name: "plan.txt".into(),
+        chunk: 2,
+        text: "Launch 18 December".into(),
+    }];
+    assert_eq!(
+        documents::ground_references("[D:abc-123:2] [D:abc-123:3]", &e),
+        "[D:abc-123:2] [document source unavailable]"
+    );
+    let a =
+        json!({"ref":"W1","excerpt":"Juniper public project launch target deadline December 12"});
+    let b =
+        json!({"ref":"W2","excerpt":"Juniper public project launch target deadline December 18"});
+    assert_eq!(research::possible_conflicts(&[a, b]).len(), 1);
+    let grounded = research::ground_links(
+        "Raw https://madeup.example/x <a href=\"https://invented.example\">bad</a>",
+        &[],
+    );
+    assert!(!grounded.contains("https://"));
+}
+
+#[test]
+fn research_dedup_retains_document_identity_and_search_off() {
+    use oscar_core::providers::research::{canonical_source, queries};
+    assert_eq!(
+        canonical_source("https://example.com/doc?id=1&utm_source=test#heading").unwrap(),
+        "https://example.com/doc?id=1"
+    );
+    assert_ne!(
+        canonical_source("https://example.com/doc?id=1").unwrap(),
+        canonical_source("https://example.com/doc?id=2").unwrap()
+    );
+    assert!(canonical_source("https://127.0.0.1/doc").is_err());
+    assert_eq!(queries("Rust versus Go", true), vec!["Rust", "Go"]);
+    assert!(!routing::decide("research current news", SearchMode::Off, false, false).search);
+}
+#[test]
+fn stale_free_and_image_constraints() {
+    let mut m = target(Protocol::OpenAi).spec;
+    m.free = true;
+    m.input_price = Some(0.);
+    m.output_price = Some(0.);
+    m.free_verified_at = Some(chrono::Utc::now().timestamp() - 90000);
+    assert!(routing::rank(
+        vec![m.clone()],
+        "free",
+        &routing::decide("hello", SearchMode::Off, false, false),
+        100,
+        None
+    )
+    .is_err());
+    m.free_verified_at = Some(chrono::Utc::now().timestamp());
+    assert!(routing::rank(
+        vec![m.clone()],
+        "free",
+        &routing::decide("image", SearchMode::Off, true, false),
+        100,
+        None
+    )
+    .is_err());
+    m.vision = Some(true);
+    assert!(routing::rank(
+        vec![m],
+        "free",
+        &routing::decide("image", SearchMode::Off, true, false),
+        100,
+        None
+    )
+    .is_ok());
+}
+#[test]
+fn image_translation_all_native_families() {
+    let messages = json!([{"role":"user","content":[{"type":"text","text":"Inspect"},{"type":"image_url","image_url":{"url":"data:image/png;base64,aGVsbG8="}}]}]);
+    for protocol in [
+        Protocol::Anthropic,
+        Protocol::Gemini,
+        Protocol::Responses,
+        Protocol::Ollama,
+        Protocol::Bedrock,
+    ] {
+        let (_, body) = request_body(&target(protocol), messages.clone(), false, true).unwrap();
+        assert!(body.to_string().contains("aGVsbG8="), "{protocol:?}");
+        if protocol != Protocol::Responses {
+            assert!(!body.to_string().contains("image_url"), "{protocol:?}");
+        }
+    }
+}
