@@ -169,7 +169,8 @@ fn arbitrary_protected_credentials_and_replacement() {
     assert_eq!(
         n(
             &s.one(
-                "SELECT count(*) AS n FROM cloud_credentials WHERE provider='openrouter'",
+                // The developer's own environment may also hold an OpenRouter key.
+                "SELECT count(*) AS n FROM cloud_credentials WHERE provider='openrouter' AND source='settings'",
                 &[]
             )
             .unwrap(),
