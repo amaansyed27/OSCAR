@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OSCAR · A Margin</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* A: the reply column has a margin that annotates it. The margin is the transparency. */
+  .app { display: flex; height: 100vh; }
+  .main { flex: 1; display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 28px; border-bottom: 1px solid var(--rule); }
+  header .title { font-size: 13px; color: var(--ink-2); }
+  header .right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .scroll { overflow: auto; padding: 32px 28px 24px; }
+  .turn { display: grid; grid-template-columns: minmax(0, 680px) minmax(240px, 1fr); column-gap: 48px; margin-bottom: 30px; }
+  .owner { grid-column: 1; font-size: 16px; color: var(--ink); padding: 2px 0 2px 14px; border-left: 2px solid var(--accent-fill); margin-bottom: 18px; }
+  .owner .when { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+  .reply { grid-column: 1; }
+  .margin { grid-column: 2; grid-row: 1 / span 2; max-width: 380px; font-size: 13px; line-height: 1.5; color: var(--ink-2); padding-top: 2px; }
+  .note { padding: 10px 0; border-top: 1px solid var(--rule); }
+  .note:first-child { border-top: 0; padding-top: 0; }
+  .note b { display: block; font-weight: 400; color: var(--ink); margin-bottom: 3px; font-size: 12.5px; letter-spacing: .01em; }
+  .note .line { display: flex; gap: 8px; align-items: baseline; }
+  .note .tick { color: var(--sage); }
+  .note .live { color: var(--accent); }
+  .note .struck { text-decoration: line-through; color: var(--ink-3); }
+  .meta { font-size: 12px; color: var(--ink-3); margin-top: 4px; display: flex; gap: 12px; }
+  .foot { padding: 0 28px 22px; display: grid; grid-template-columns: minmax(0, 680px) minmax(240px, 1fr); column-gap: 48px; }
+  .status { align-self: center; display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--ink-2); }
+  .status [data-orb] { width: 34px; }
+  @media (max-width: 1000px) {
+    .turn, .foot { grid-template-columns: 1fr; }
+    .margin { grid-column: 1; grid-row: auto; margin-top: 4px; padding: 10px 12px; background: var(--sunk); border-radius: 8px; }
+    .foot .status { display: none; }
+  }
+  @media (max-width: 520px) { .rail { display: none; } header, .scroll, .foot { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <div data-orb="idle" style="width:30px;margin-bottom:10px"></div>
+    <a aria-current="page" href="#" title="Conversation"><i data-icon="chat"></i></a>
+    <a href="#" title="Memories"><i data-icon="memory"></i></a>
+    <span class="spacer"></span>
+    <a href="#" title="Settings"><i data-icon="settings"></i></a>
+  </nav>
+  <div class="main">
+    <header>
+      <span class="wordmark">OSCAR</span>
+      <span class="title">Wednesday 26 November</span>
+      <div class="right"><button class="tool">Clear view</button></div>
+    </header>
+    <div class="scroll">
+      <div class="empty" style="max-width:680px;padding-top:6vh">
+        <div data-orb="idle" style="width:72px;margin-bottom:22px"></div>
+        <p class="greeting">Good evening.</p>
+        <p class="lede">Pick up where you left off, or ask anything.</p>
+        <div class="resume">
+          <button><span>Continue the related-work chapter</span><small>due before the 20th</small></button>
+          <button><span>Finish the hackathon pitch slides</span><small>open since 12 Nov</small></button>
+          <button><span>Email Prof. Rao the thesis draft</span><small>by Friday</small></button>
+        </div>
+      </div>
+      <div class="conversation">
+      <section class="turn">
+        <div class="owner">Can you read this draft and tell me what's missing from the related-work section?<span class="when">23:41 · related-work-draft.pdf</span></div>
+        <div class="reply">
+          <p>The draft covers classic denoising well but skips the two lines of work your thesis builds on most directly.</p>
+          <h3>Missing</h3>
+          <ul>
+            <li>Self-supervised denoisers trained without clean targets, which your method is closest to <cite class="ref">D:2</cite>.</li>
+            <li>Low-light benchmarks: you report results on two datasets but never introduce them <cite class="ref">D:5</cite>.</li>
+          </ul>
+          <p>The section is also 1,900 words against the 1,200 your supervisor suggested <cite class="ref">#150</cite>.</p>
+          <div class="meta"><span class="mono">gpt-oss-120b</span><span>Groq · free</span><span>6.1 s</span></div>
+        </div>
+        <aside class="margin" aria-label="How this reply was made">
+          <div class="note"><b>Read</b><div class="line">related-work-draft.pdf, pages 1–6 of 14</div></div>
+          <div class="note"><b>Remembered</b><div class="line"><span class="tick">●</span><span>Related work before the 20th <cite class="ref">#150</cite></span></div></div>
+        </aside>
+      </section>
+
+      <section class="turn">
+        <div class="owner">When's my Kochi flight again, and is anything still pending for the hackathon?<span class="when">23:58</span></div>
+        <div class="reply">
+          <p>You fly on <strong>16 December</strong>, IndiGo <span class="mono">6E-532</span>, seat <span class="mono">21A</span> <cite class="ref">#166</cite>. You moved it from the 14th.</p>
+          <p>For the hackathon, the demo video is done. One thing is open:</p>
+          <ul class="checklist">
+            <li class="done"><span class="box"></span><span>Record the demo video</span></li>
+            <li><span class="box"></span><span>Finish the pitch slides</span></li>
+          </ul>
+          <p>Want me to block an hour tomorrow for the slides<span class="caret"></span></p>
+        </div>
+        <aside class="margin" aria-label="How this reply is being made">
+          <div class="note"><b>Remembered</b>
+            <div class="line"><span class="tick">●</span><span>Flight on 16 Dec, 6E-532, 21A <cite class="ref">#166</cite></span></div>
+            <div class="line"><span class="struck">14 Dec</span><span>corrected 26 Nov</span></div>
+          </div>
+          <div class="note"><b>Open work</b><div class="line"><span class="tick">●</span><span>Pitch slides <cite class="ref">#58</cite></span></div></div>
+          <div class="note"><b>Now</b><div class="line live">Writing…</div></div>
+        </aside>
+      </section>
+      </div>
+    </div>
+    <div class="foot">
+      <div class="composer">
+        <textarea rows="1" placeholder="Talk to OSCAR"></textarea>
+        <div class="tools">
+          <button class="tool" title="Attach"><i data-icon="attach"></i></button>
+          <button class="tool"><i data-icon="globe"></i>Auto</button>
+          <button class="tool"><i data-icon="dial"></i>Low</button>
+          <button class="tool model-chip"><span class="dot"></span><span class="mono">gpt-oss-120b</span></button>
+          <button class="send" title="Send"><i data-icon="up"></i></button>
+        </div>
+      </div>
+      <div class="status"><div data-orb="writing"></div><span class="busy-only">Writing from 2 memories</span><span class="idle-only">Ready · knows 24 things about you</span></div>
+    </div>
+  </div>
+</div>
+<script src="shared.js"></script>
+</body>
+</html>

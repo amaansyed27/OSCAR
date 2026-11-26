@@ -75,3 +75,6 @@ build-*/
 recordings/
 captures/
 screenshots/
+
+# Design exploration renders (regenerate with node design/explorations/shoot.cjs)
+design/explorations/shots/

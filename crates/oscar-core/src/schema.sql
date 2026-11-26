@@ -1,0 +1,32 @@
+PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+
+-- The archive. Original turns are never rewritten.
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, role TEXT NOT NULL, content TEXT NOT NULL, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), status TEXT NOT NULL DEFAULT 'complete');
+CREATE INDEX IF NOT EXISTS message_status ON messages(status,id);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS turns(id INTEGER PRIMARY KEY, user INTEGER REFERENCES messages(id), assistant INTEGER REFERENCES messages(id), input_bytes INTEGER, prompt_tokens INTEGER, model TEXT, retrieved TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS turn_user ON turns(user);
+CREATE TABLE IF NOT EXISTS metrics(id INTEGER PRIMARY KEY, user INTEGER, retrieval_ms REAL, packing_ms REAL, estimated_tokens INTEGER, prompt_tokens INTEGER, first_token_ms REAL, total_ms REAL, foreground_requests INTEGER, revision INTEGER);
+
+-- Personal memory. At most one active version per key.
+CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, key TEXT NOT NULL, text TEXT NOT NULL, source INTEGER NOT NULL REFERENCES messages(id), quote TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'active', replaces INTEGER REFERENCES memories(id), created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE UNIQUE INDEX IF NOT EXISTS active_key ON memories(key) WHERE state='active';
+CREATE INDEX IF NOT EXISTS memory_state ON memories(state,id);
+
+-- The exact words that state a memory, or that repeat it in a reply. Byte offsets.
+-- part: 'quote' for the whole statement, 'value' for the words a correction replaces.
+CREATE TABLE IF NOT EXISTS spans(message INTEGER NOT NULL REFERENCES messages(id), first INTEGER NOT NULL, last INTEGER NOT NULL, memory INTEGER NOT NULL REFERENCES memories(id), part TEXT NOT NULL DEFAULT 'quote', PRIMARY KEY(message,first,last,memory));
+CREATE INDEX IF NOT EXISTS span_memory ON spans(memory);
+-- Memories a reply could see. Attributed means its spans are known exactly.
+CREATE TABLE IF NOT EXISTS reply_memories(message INTEGER NOT NULL REFERENCES messages(id), memory INTEGER NOT NULL REFERENCES memories(id), attributed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(message,memory));
+CREATE INDEX IF NOT EXISTS reply_memory ON reply_memories(memory);
+
+-- Unfinished work, and summaries of older conversation.
+CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, text TEXT NOT NULL, source INTEGER NOT NULL REFERENCES messages(id), state TEXT NOT NULL DEFAULT 'open', resolved_source INTEGER REFERENCES messages(id));
+CREATE TABLE IF NOT EXISTS episodes(id INTEGER PRIMARY KEY, first INTEGER NOT NULL, last INTEGER NOT NULL, summarised INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS episode_items(id INTEGER PRIMARY KEY, episode INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE, kind TEXT NOT NULL, text TEXT NOT NULL, sources TEXT NOT NULL, terms TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS episode_item ON episode_items(episode);
+
+-- Turns waiting to be learned from.
+CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, source INTEGER UNIQUE, revision INTEGER, state TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, error TEXT);
+CREATE INDEX IF NOT EXISTS job_state ON jobs(state,id);

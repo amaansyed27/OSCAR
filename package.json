@@ -1,19 +1,19 @@
 {
   "name": "oscar",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "OSCAR Desktop conversation and local memory",
   "scripts": {
     "start": "tauri dev",
-    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "test:desktop": "node scripts/build-ui.cjs && cargo build --manifest-path src-tauri/Cargo.toml && node tests/desktop.cjs && node tests/desktop-review.cjs && node tests/desktop-recovery.cjs",
-    "test:performance": "cargo run --release --manifest-path src-tauri/Cargo.toml --example performance",
-    "test:ui": "node scripts/build-ui.cjs && cargo build --manifest-path src-tauri/Cargo.toml && node tests/ui-motion.cjs",
+    "test": "cargo test -p oscar-core",
+    "test:desktop": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop.cjs",
+    "test:performance": "cargo run --release -p oscar-core --example performance",
     "build": "tauri build",
-    "ui:build": "node scripts/build-ui.cjs",
-    "pretest": "node scripts/build-ui.cjs",
-    "pretest:performance": "node scripts/build-ui.cjs",
-    "test:release": "node tests/release.cjs",
-    "test:slice02": "node scripts/build-ui.cjs && cargo build --manifest-path src-tauri/Cargo.toml && node tests/slice02.cjs"
+    "ui:build": "vite build",
+    "ui:dev": "vite",
+    "ui:check": "svelte-check --tsconfig app/tsconfig.json",
+    "test:live": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-chat.cjs",
+    "ui:shots": "node tests/ui-shots.cjs",
+    "test:release": "node tests/release.cjs"
   },
   "repository": {
     "type": "git",
@@ -36,8 +36,13 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@tauri-apps/api": "2.12.5",
     "@tauri-apps/cli": "^2.12.4",
-    "esbuild": "^0.28.2"
+    "svelte": "5.59.2",
+    "svelte-check": "4.7.8",
+    "typescript": "6.0.3",
+    "vite": "8.3.8"
   },
   "private": true
 }

@@ -1,0 +1,666 @@
+//! Which providers and models exist, and what is known about them.
+use super::{
+    credentials::CredentialSummary, network, Auth, Kind, Platform, Protocol, Provider, Spec,
+};
+use crate::{
+    action::{ModelForm, ProviderForm},
+    text::truncate,
+};
+use anyhow::{anyhow, Result};
+use rusqlite::{params, Row};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+#[derive(Debug, Serialize)]
+pub struct ProviderSummary {
+    #[serde(flatten)]
+    pub provider: Provider,
+    pub credentials: Vec<CredentialSummary>,
+    pub model_count: i64,
+    /// What the provider publishes about content sent to it.
+    pub data_policy: &'static str,
+    /// Whether a priced model could be charged on a free-flagged key here.
+    pub bills_free_accounts: bool,
+}
+
+/// Read from the providers' own pages on 2026-11-26, unless marked otherwise.
+fn data_policy(provider: &str) -> &'static str {
+    match provider {
+        "groq" => "Agreement bars training on requests. Content is not kept by default.",
+        "ollama" => "Does not train on requests or store content after answering.",
+        "gemini" => {
+            "Unpaid use: Google may use content to improve products, and people may review it."
+        }
+        "openrouter" => "Depends on the host. OSCAR asks for hosts that do not collect data.",
+        "nvidia" => "Trial terms are reported to allow using content to improve products.",
+        _ => "No policy checked.",
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CatalogModel {
+    #[serde(flatten)]
+    pub spec: Spec,
+    pub enabled: bool,
+    pub updated: String,
+    /// Costs nothing through the owner's keys.
+    pub free_here: bool,
+    pub verified: bool,
+    pub checks: Vec<super::Check>,
+    pub quota: Option<Value>,
+}
+
+const ALLOWED_HEADERS: [&str; 10] = [
+    "x-project-id",
+    "openai-organization",
+    "openai-project",
+    "anthropic-version",
+    "x-goog-user-project",
+    "x-client-name",
+    "x-region",
+    "x-api-version",
+    "http-referer",
+    "x-title",
+];
+const REASONING_LEVELS: [&str; 9] = [
+    "none", "minimal", "low", "medium", "high", "xhigh", "max", "on", "off",
+];
+
+fn decode<T: serde::de::DeserializeOwned>(r: &Row<'_>) -> rusqlite::Result<T> {
+    let text: String = r.get(0)?;
+    serde_json::from_str(&text).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
+    })
+}
+
+impl Platform {
+    pub(super) fn seed_catalog(&self) -> Result<()> {
+        let shipped: Vec<Provider> = serde_json::from_str(include_str!("providers.json"))?;
+        for provider in shipped {
+            self.store().db.execute(
+                "INSERT OR IGNORE INTO cloud_providers VALUES(?,?)",
+                params![provider.id, serde_json::to_string(&provider)?],
+            )?;
+            self.seed_credentials(&provider)?;
+        }
+        for name in ["openai/gpt-oss-20b", "openai/gpt-oss-120b"] {
+            let mut m = Spec::manual("groq", name);
+            m.context = Some(131072);
+            m.output = Some(4000);
+            m.vision = Some(false);
+            m.streaming = Some(true);
+            m.structured = Some(true);
+            // Documented at console.groq.com/docs/tool-use for both models.
+            m.tools = Some(true);
+            m.reasoning = vec!["low".into(), "medium".into(), "high".into()];
+            m.reasoning_parameter = Some("reasoning_effort".into());
+            m.evidence = "https://console.groq.com/docs/reasoning; Slice 01 live verified".into();
+            self.store().db.execute(
+                "INSERT OR IGNORE INTO cloud_models VALUES(?,?,?,1,datetime('now'))",
+                params![m.id, m.provider, serde_json::to_string(&m)?],
+            )?;
+        }
+        Ok(())
+    }
+    pub fn provider(&self, id: &str) -> Result<Provider> {
+        self.store()
+            .row(
+                "SELECT definition FROM cloud_providers WHERE id=?",
+                [id],
+                decode,
+            )?
+            .ok_or_else(|| anyhow!("Provider not found."))
+    }
+    pub fn all_providers(&self) -> Result<Vec<Provider>> {
+        self.store().rows(
+            "SELECT definition FROM cloud_providers ORDER BY rowid",
+            [],
+            decode,
+        )
+    }
+    pub fn providers(&self) -> Result<Vec<ProviderSummary>> {
+        self.all_providers()?
+            .into_iter()
+            .map(|provider| {
+                Ok(ProviderSummary {
+                    data_policy: data_policy(&provider.id),
+                    bills_free_accounts: super::routing::bills_free_accounts(&provider.id),
+                    credentials: self.credentials(&provider.id)?,
+                    model_count: self.store().number(
+                        "SELECT count(*) FROM cloud_models WHERE provider=?",
+                        [&provider.id],
+                    )?,
+                    provider,
+                })
+            })
+            .collect()
+    }
+    pub(super) fn write_provider(&self, provider: &Provider) -> Result<()> {
+        self.store().db.execute(
+            "INSERT OR REPLACE INTO cloud_providers VALUES(?,?)",
+            params![provider.id, serde_json::to_string(provider)?],
+        )?;
+        Ok(())
+    }
+    pub fn models(&self, provider: Option<&str>) -> Result<Vec<CatalogModel>> {
+        // Rows first, then the lookups that lock the store again.
+        let models: Vec<CatalogModel> = self.store().rows(
+            "SELECT definition,enabled,updated FROM cloud_models WHERE ?1 IS NULL OR provider=?1 ORDER BY provider,enabled DESC,id",
+            [provider],
+            |r| {
+                Ok(CatalogModel {
+                    spec: decode(r)?,
+                    enabled: r.get(1)?,
+                    updated: r.get(2)?,
+                    free_here: false,
+                    verified: false,
+                    checks: vec![],
+                    quota: None,
+                })
+            },
+        )?;
+        let mut models = models;
+        {
+            for m in &mut models {
+                m.free_here = self.free_here(&m.spec);
+                m.checks = self.checks(&m.spec.id).unwrap_or_default();
+                m.verified = m
+                    .checks
+                    .iter()
+                    .any(|c| c.probe == "chat" && c.status == "works");
+                m.quota = self.quota(&m.spec.id);
+            }
+        }
+        Ok(models)
+    }
+    /// What the provider last said was left for this model, on any key.
+    pub fn quota(&self, model: &str) -> Option<Value> {
+        self.store()
+            .row(
+                "SELECT json_object('requests_left',requests_left,'requests_limit',requests_limit,'tokens_left',tokens_left,'tokens_limit',tokens_limit,'resets',resets,'updated',updated) FROM quota WHERE model=? ORDER BY updated DESC LIMIT 1",
+                [model],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .flatten()
+            .and_then(|t| serde_json::from_str(&t).ok())
+    }
+    pub fn spec(&self, id: &str) -> Result<Spec> {
+        let id = if id.contains("::") {
+            id.to_owned()
+        } else {
+            format!("groq::{id}")
+        };
+        self.store()
+            .row(
+                "SELECT definition FROM cloud_models WHERE id=? AND enabled=1",
+                [&id],
+                decode,
+            )?
+            .ok_or_else(|| {
+                anyhow!("Model is disabled or unavailable. Turn it on in Settings → Models.")
+            })
+    }
+    pub fn persist(&self, spec: &Spec, enabled: bool) -> Result<()> {
+        self.store().db.execute(
+            "INSERT INTO cloud_models VALUES(?,?,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET definition=excluded.definition,updated=excluded.updated",
+            params![spec.id, spec.provider, serde_json::to_string(spec)?, enabled],
+        )?;
+        Ok(())
+    }
+    pub fn toggle_model(&self, id: &str, enabled: bool) -> Result<()> {
+        self.store().db.execute(
+            "UPDATE cloud_models SET enabled=? WHERE id=?",
+            params![enabled, id],
+        )?;
+        Ok(())
+    }
+    pub fn save_provider(&self, form: &ProviderForm) -> Result<Provider> {
+        let id = if form.id.is_empty() {
+            format!("custom-{}", uuid::Uuid::new_v4())
+        } else {
+            form.id.clone()
+        };
+        let existing = self.provider(&id).ok();
+        if id == "zai-coding"
+            || existing
+                .as_ref()
+                .is_some_and(|p| p.protocol == Protocol::Restricted)
+        {
+            return Err(anyhow!(
+                "Coding Plan access cannot be converted to general inference."
+            ));
+        }
+        let protocol: Protocol = serde_json::from_value(json!(form.protocol))
+            .ok()
+            .filter(|p: &Protocol| p.converses())
+            .ok_or_else(|| anyhow!("Choose a supported API protocol."))?;
+        let base = form.base.trim_end_matches('/');
+        let url = network::cloud_url(base)?;
+        if let Some(old) = existing.as_ref().filter(|p| !p.base.is_empty()) {
+            let moved = reqwest::Url::parse(&old.base)?.host_str() != url.host_str();
+            if moved && !self.credentials(&id)?.is_empty() {
+                return Err(anyhow!(
+                    "Create a new provider to change the host while credentials exist."
+                ));
+            }
+        }
+        let auth = match &form.auth {
+            Some(name) => serde_json::from_value(json!(name))
+                .ok()
+                .filter(|a| *a != Auth::RestrictedProduct)
+                .ok_or_else(|| anyhow!("Unsupported authentication scheme."))?,
+            None if protocol == Protocol::Anthropic => Auth::AnthropicKey,
+            None => Auth::Bearer,
+        };
+        let mut provider = existing.unwrap_or_else(|| Provider {
+            id: id.clone(),
+            name: String::new(),
+            base: String::new(),
+            protocol,
+            auth,
+            kind: Kind::Inference,
+            enabled: true,
+            env: String::new(),
+            headers: Default::default(),
+            account: String::new(),
+            region: String::new(),
+            discovery: String::new(),
+            about: Default::default(),
+        });
+        if let Some(headers) = &form.headers {
+            if headers.len() > 8 {
+                return Err(anyhow!("At most eight connection headers are allowed."));
+            }
+            for (name, value) in headers {
+                if !ALLOWED_HEADERS.contains(&name.to_lowercase().as_str()) || !plain(value) {
+                    return Err(anyhow!("Unsupported or unsafe connection header."));
+                }
+            }
+            provider.headers = headers.clone();
+        }
+        for (field, value) in [
+            (&mut provider.account, &form.account),
+            (&mut provider.region, &form.region),
+            (&mut provider.discovery, &form.discovery),
+        ] {
+            if let Some(v) = value {
+                if !plain(v) {
+                    return Err(anyhow!("Invalid connection option."));
+                }
+                *field = v.clone();
+            }
+        }
+        for (key, value) in [("project", &form.project), ("location", &form.location)] {
+            if let Some(v) = value {
+                if !plain(v) {
+                    return Err(anyhow!("Invalid connection option."));
+                }
+                provider.about.insert(key.into(), json!(v));
+            }
+        }
+        provider.name = truncate(&form.name, 80);
+        provider.base = base.into();
+        provider.protocol = protocol;
+        provider.auth = auth;
+        self.write_provider(&provider)?;
+        Ok(provider)
+    }
+    /// Owner-supplied facts about a model the provider does not describe.
+    pub fn register(&self, form: &ModelForm) -> Result<Spec> {
+        let provider = self.provider(&form.provider)?;
+        if provider.protocol == Protocol::Restricted {
+            return Err(anyhow!(
+                "Restricted Coding Plan cannot be used for general conversation."
+            ));
+        }
+        if form.model.is_empty()
+            || form.model.len() > 200
+            || form.model.contains(['\r', '\n', '?', '#', '%'])
+            || form.model.split('/').any(|p| p == ".." || p == ".")
+        {
+            return Err(anyhow!("Invalid model identifier."));
+        }
+        let fresh = Spec::manual(&form.provider, &form.model);
+        let mut spec = self
+            .store()
+            .row(
+                "SELECT definition FROM cloud_models WHERE id=?",
+                [&fresh.id],
+                decode,
+            )?
+            .unwrap_or(fresh);
+        if let Some(context) = form.context {
+            if !(2048..=10_000_000).contains(&context) {
+                return Err(anyhow!("Invalid context limit."));
+            }
+            spec.context = Some(context as usize);
+        }
+        spec.output = form.output.map(|n| n.min(200_000) as usize).or(spec.output);
+        spec.vision = form.vision.or(spec.vision);
+        spec.streaming = form.streaming.or(spec.streaming);
+        spec.structured = form.structured.or(spec.structured);
+        spec.tools = form.tools.or(spec.tools);
+        if form.quality.is_some() {
+            spec.quality = form.quality.filter(|n| (0.0..=100.0).contains(n));
+        }
+        if let Some(ratings) = &form.task_quality {
+            if ratings.len() > 10 || form.evaluation_evidence.trim().is_empty() {
+                return Err(anyhow!(
+                    "Task ratings require evaluation evidence and at most ten tasks."
+                ));
+            }
+            for (task, score) in ratings {
+                if !super::routing::TASKS.contains(&task.as_str()) {
+                    return Err(anyhow!("Unknown evaluation task."));
+                }
+                if !(0.0..=100.0).contains(score) {
+                    return Err(anyhow!("Evaluation scores must be between zero and 100."));
+                }
+                spec.task_quality.insert(task.clone(), *score);
+            }
+            spec.task_evidence = truncate(&form.evaluation_evidence, 2000);
+        }
+        let price = |p: Option<f64>, old: Option<f64>| match p {
+            Some(v) => Some(v).filter(|n| *n >= 0. && n.is_finite()),
+            None => old,
+        };
+        spec.input_price = price(form.input_price, spec.input_price);
+        spec.output_price = price(form.output_price, spec.output_price);
+        if let Some(levels) = &form.reasoning {
+            if levels
+                .iter()
+                .any(|l| !REASONING_LEVELS.contains(&l.as_str()))
+            {
+                return Err(anyhow!("Invalid reasoning option."));
+            }
+            spec.reasoning = levels.clone();
+            spec.reasoning_parameter = if levels.is_empty() {
+                None
+            } else {
+                Some(reasoning_parameter(&provider, &form.reasoning_parameter)?)
+            };
+        }
+        spec.free &= spec.input_price == Some(0.)
+            && spec.output_price == Some(0.)
+            && spec.model.ends_with(":free");
+        self.persist(&spec, true)?;
+        Ok(spec)
+    }
+    pub async fn discover(&self, id: &str, credential: Option<&str>) -> Result<Value> {
+        let p = self.provider(id)?;
+        if p.protocol == Protocol::Restricted {
+            return Err(anyhow!("Coding Plan is excluded from unrestricted chat."));
+        }
+        if p.base.is_empty() {
+            return Err(anyhow!(
+                "Set this provider's cloud endpoint and required project/account options first."
+            ));
+        }
+        if ["bedrock", "vertex"].contains(&id) {
+            return Err(anyhow!("Register a model with its documented limits. Account-specific catalog discovery is not available through this inference endpoint."));
+        }
+        if p.protocol == Protocol::Search {
+            let usage = super::search::usage(self, id, credential).await?;
+            return Ok(json!({"models": 0, "provider": id, "usage": usage}));
+        }
+        let url = discovery_url(&p)?;
+        let client = network::client_for(&url).await?;
+        let (cid, key) = self.credential(id, credential)?;
+        let response = client
+            .get(&url)
+            .headers(self.headers(&p, &key)?)
+            .send()
+            .await
+            .map_err(|_| anyhow!("Provider could not be reached."))?;
+        let status = response.status().as_u16();
+        self.record_status(&cid, status, 60)?;
+        if !(200..300).contains(&status) {
+            return Err(anyhow!("Model discovery returned HTTP {status}. Check this provider's connection options or register a model manually."));
+        }
+        let raw: Value = serde_json::from_slice(&network::bounded(response, 8_000_000).await?)?;
+        let list = ["data", "models", "results", "result"]
+            .iter()
+            .find_map(|k| raw[k].as_array())
+            .ok_or_else(|| {
+                anyhow!("Provider did not return a model list. Use manual registration.")
+            })?;
+        let known: HashMap<String, Spec> = self
+            .models(Some(id))?
+            .into_iter()
+            .map(|m| (m.spec.id.clone(), m.spec))
+            .collect();
+        let mut count = 0;
+        for item in list.iter().take(3000) {
+            let Some(mut spec) = described(id, item, &known) else {
+                continue;
+            };
+            if p.protocol == Protocol::Ollama && spec.context.is_none() {
+                spec.context = self.ollama_context(&p, &key, &spec.model).await;
+            }
+            spec.evidence = format!(
+                "{url}; provider API metadata {}",
+                chrono::Utc::now().to_rfc3339()
+            );
+            let chat = spec.kind.as_deref().is_none_or(|k| k == "chat");
+            self.persist(&spec, chat)?;
+            count += 1;
+        }
+        Ok(json!({"models": count, "provider": id}))
+    }
+}
+
+impl Platform {
+    /// Ollama lists models without their context window; its show endpoint has it.
+    async fn ollama_context(&self, p: &Provider, key: &str, model: &str) -> Option<usize> {
+        let url = format!("{}/show", p.base);
+        let client = network::client_for(&url).await.ok()?;
+        let response = client
+            .post(&url)
+            .headers(self.headers(p, key).ok()?)
+            .json(&json!({"model": model}))
+            .send()
+            .await
+            .ok()?;
+        let info: Value =
+            serde_json::from_slice(&network::bounded(response, 2_000_000).await.ok()?).ok()?;
+        info["model_info"]
+            .as_object()?
+            .iter()
+            .find(|(k, _)| k.ends_with("context_length"))
+            .and_then(|(_, v)| v.as_u64())
+            .map(|n| n as usize)
+    }
+}
+
+/// Short, single-line and safe to place in a header or URL option.
+fn plain(value: &str) -> bool {
+    value.len() <= 300 && !value.contains(['\r', '\n'])
+}
+
+fn reasoning_parameter(p: &Provider, parameter: &str) -> Result<String> {
+    use Protocol::*;
+    let fits = match parameter {
+        "thinking.budget" | "thinking.level" => p.protocol == Gemini,
+        "thinking.adaptive" | "thinking.enabled" => p.protocol == Anthropic,
+        "reasoning.effort" => p.protocol == Responses,
+        "reasoning.effort.openrouter" => p.id == "openrouter",
+        "ollama.think" => p.protocol == Ollama,
+        "bedrock.thinking" => p.protocol == Bedrock,
+        "reasoning_effort" => matches!(p.protocol, OpenAi | Cloudflare | Cohere),
+        _ => {
+            return Err(anyhow!(
+                "Choose the provider's documented reasoning parameter."
+            ))
+        }
+    };
+    if !fits {
+        return Err(anyhow!(
+            "Reasoning parameter does not match this API protocol."
+        ));
+    }
+    Ok(parameter.into())
+}
+
+fn discovery_url(p: &Provider) -> Result<String> {
+    let path = match p.discovery.as_str() {
+        "" if p.protocol == Protocol::Ollama => "tags",
+        "" => "models",
+        path => path,
+    };
+    if path.starts_with('/') || path.contains("..") || path.contains("://") {
+        return Err(anyhow!("Discovery must be a relative API path."));
+    }
+    Ok(match p.protocol {
+        _ if p.id == "cohere" => "https://api.cohere.com/v1/models".into(),
+        Protocol::Cloudflare => format!("{}/accounts/{}/ai/models/search", p.base, p.account),
+        _ => format!("{}/{path}", p.base),
+    })
+}
+
+/// What a provider's own listing says about one model.
+pub fn describe(provider: &str, item: &Value) -> Option<Spec> {
+    described(provider, item, &HashMap::new())
+}
+
+fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Option<Spec> {
+    let model = ["id", "name", "model"]
+        .iter()
+        .find_map(|k| item[k].as_str())?
+        .trim_start_matches("models/");
+    if model.is_empty() || item["active"] == false {
+        return None;
+    }
+    let mut spec = Spec::manual(provider, model);
+    if let Some(old) = known.get(&spec.id) {
+        spec = old.clone();
+    }
+    let size = |v: &Value| v.as_u64().map(|n| n as usize);
+    let has = |list: &Value, name: &str| list.as_array().map(|a| a.iter().any(|v| v == name));
+    // A negative price means "varies by request" (OpenRouter's routers): unknown, not free.
+    let per_million = |v: &Value| {
+        v.as_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .or(v.as_f64())
+            .filter(|n| *n >= 0.)
+            .map(|n| n * 1_000_000.)
+    };
+    // Gemini's "name" is the resource path ("models/…"); its readable name is displayName.
+    spec.name = item["displayName"]
+        .as_str()
+        .or(item["name"].as_str().filter(|n| !n.starts_with("models/")))
+        .unwrap_or(model)
+        .to_owned();
+    spec.context = size(&item["context_window"])
+        .or(size(&item["context_length"]))
+        .or(size(&item["inputTokenLimit"]))
+        .or(spec.context);
+    spec.output = size(&item["max_completion_tokens"])
+        .or(size(&item["top_provider"]["max_completion_tokens"]))
+        .or(size(&item["outputTokenLimit"]))
+        .or(spec.output);
+
+    // Modalities say what goes in and what comes out (Groq, OpenRouter).
+    let inputs = if item["input_modalities"].is_array() {
+        &item["input_modalities"]
+    } else {
+        &item["architecture"]["input_modalities"]
+    };
+    let outputs = if item["output_modalities"].is_array() {
+        &item["output_modalities"]
+    } else {
+        &item["architecture"]["output_modalities"]
+    };
+    if inputs.is_array() {
+        spec.vision = has(inputs, "image");
+    }
+    if outputs.is_array() {
+        spec.kind = Some(if has(outputs, "text") == Some(true) {
+            "chat".into()
+        } else if has(outputs, "image") == Some(true) {
+            "image".into()
+        } else {
+            "audio".into()
+        });
+        spec.streaming = Some(true);
+    }
+    // NVIDIA states a type and some capabilities directly.
+    if let Some(kind) = item["model_type"].as_str() {
+        spec.kind = Some(if kind == "chat" { "chat" } else { kind }.into());
+    }
+    for (field, value) in [
+        (&mut spec.tools, &item["supports_tools"]),
+        (&mut spec.structured, &item["supports_structured_output"]),
+    ] {
+        if let Some(v) = value.as_bool() {
+            *field = Some(v);
+        }
+    }
+    // Gemini lists what each model can be called for.
+    if let Some(methods) = item["supportedGenerationMethods"].as_array() {
+        let generates = methods.iter().any(|m| m == "generateContent");
+        let embeds = methods.iter().any(|m| m == "embedContent");
+        spec.kind = Some(
+            if generates {
+                "chat"
+            } else if embeds {
+                "embedding"
+            } else {
+                "other"
+            }
+            .into(),
+        );
+        spec.streaming = Some(generates);
+    }
+    // Ollama lists capabilities.
+    if let Some(caps) = item["capabilities"].as_array() {
+        let can = |c: &str| Some(caps.iter().any(|v| v == c));
+        spec.tools = can("tools");
+        spec.vision = can("vision");
+        spec.kind = Some(
+            if can("completion") == Some(true) {
+                "chat"
+            } else {
+                "other"
+            }
+            .into(),
+        );
+        spec.streaming = Some(true);
+    }
+    // Groq lists features.
+    if let Some(features) = item["supported_features"].as_array() {
+        let can = |c: &str| Some(features.iter().any(|v| v == c));
+        spec.tools = can("tools");
+        spec.structured = can("structured_outputs")
+            .zip(can("json_mode"))
+            .map(|(a, b)| a || b);
+        if can("reasoning") == Some(true) && model.contains("gpt-oss") {
+            spec.reasoning = vec!["low".into(), "medium".into(), "high".into()];
+            spec.reasoning_parameter = Some("reasoning_effort".into());
+        }
+    }
+    // Prices per token, where listed (Groq, OpenRouter).
+    if item["pricing"].is_object() {
+        spec.input_price = per_million(&item["pricing"]["prompt"]);
+        spec.output_price = per_million(&item["pricing"]["completion"]);
+    }
+    if provider == "openrouter" {
+        let parameters = &item["supported_parameters"];
+        spec.tools = has(parameters, "tools");
+        spec.structured = has(parameters, "response_format")
+            .zip(has(parameters, "structured_outputs"))
+            .map(|(a, b)| a || b);
+        if let Some(efforts) = item["reasoning"]["supported_efforts"].as_array() {
+            spec.reasoning = efforts
+                .iter()
+                .filter_map(|e| e.as_str().map(String::from))
+                .collect();
+            spec.reasoning_parameter =
+                (!spec.reasoning.is_empty()).then(|| "reasoning.effort.openrouter".into());
+        }
+    }
+    spec.free = spec.input_price == Some(0.) && spec.output_price == Some(0.);
+    spec.free_verified_at = spec.free.then(|| chrono::Utc::now().timestamp());
+    Some(spec)
+}

@@ -1,0 +1,41 @@
+// One door to OSCAR. Inside the desktop window it is the Rust core; in a plain browser
+// (development, screenshots) it is a mock that behaves like the core.
+import type { ActionName, Actions, OscarEvent } from "./types";
+
+export interface Bridge {
+  call<A extends ActionName>(action: A, arg: Actions[A][0]): Promise<Actions[A][1]>;
+  listen(callback: (event: OscarEvent) => void): () => void;
+  openLink(url: string): void;
+}
+
+const inDesktop = "__TAURI_INTERNALS__" in window;
+
+async function desktop(): Promise<Bridge> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const callbacks = new Set<(event: OscarEvent) => void>();
+  await listen<OscarEvent>("oscar:event", (e) => callbacks.forEach((c) => c(e.payload)));
+  return {
+    async call(action, arg) {
+      try {
+        return await invoke("oscar", { action, arg: arg ?? null });
+      } catch (error) {
+        throw new Error(typeof error === "string" ? error : "OSCAR could not complete this request.");
+      }
+    },
+    listen(callback) {
+      callbacks.add(callback);
+      return () => callbacks.delete(callback);
+    },
+    openLink(url) {
+      void invoke("open_link", { url });
+    },
+  };
+}
+
+// The mock exists only in development builds; a release contains the real bridge alone.
+export const bridge: Promise<Bridge> = inDesktop
+  ? desktop()
+  : import.meta.env.DEV
+    ? import("./mock").then((m) => m.mock())
+    : Promise.reject(new Error("OSCAR runs inside its desktop window."));

@@ -10,7 +10,7 @@ exports.launch = async ({ env, executablePath }) => {
   await new Promise((r) => server.close(r));
   const child = spawn(
     executablePath ||
-      path.join(__dirname, "../src-tauri/target/debug/oscar-desktop.exe"),
+      path.join(__dirname, "../target/debug/oscar-desktop.exe"),
     [],
     {
       cwd: path.join(__dirname, ".."),

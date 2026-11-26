@@ -1,0 +1,1408 @@
+{
+ "turns": [
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Ordered the new laptop from Croma: Lenovo Yoga Slim 7, order ID CRM-48213-77.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Summarise the difference between TCP and UDP.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What does idempotent mean?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "The laptop comes with 32 GB RAM, which I need for the thesis experiments.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Physio is every Tuesday at 6pm with Dr Menon for my shoulder.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "What does idempotent mean?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Comparing laptop bags online.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "For the hackathon backend we picked SQLite over Postgres because it has to run offline on the judges' laptops.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Hackathon to-do: I still need to finish the pitch slides and record the demo video.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Is it better to rest or walk after a heavy lunch?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Comparing laptop bags online.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Comparing laptop bags online.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What does idempotent mean?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Is it better to rest or walk after a heavy lunch?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What does idempotent mean?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "My bank customer ID is 7731-0098, in case I need it for the netbanking reset.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Is it better to rest or walk after a heavy lunch?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "What's the capital of Mongolia?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Mum's thyroid tablets are Thyronorm 50, refill due on the 3rd of every month.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Translate 'see you tomorrow' into Marathi.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Decided to skip the Bengaluru meetup because it clashes with the thesis review.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Summarise the difference between TCP and UDP.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Comparing laptop bags online.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What does idempotent mean?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Comparing laptop bags online.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "The Croma delivery is expected on 9 December between 10 and 2.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What does idempotent mean?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Translate 'see you tomorrow' into Marathi.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "What's the capital of Mongolia?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Thesis plan: still have to write the related-work chapter before the 20th.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Correction: the Kochi flight moved to 16 December, same flight number.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Summarise the difference between TCP and UDP.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Translate 'see you tomorrow' into Marathi.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Suggest a quick dinner with paneer.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Recorded the demo video for the hackathon today.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Summarise the difference between TCP and UDP.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "What's the capital of Mongolia?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Please forget my bank customer ID, I should not have shared it.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What's the capital of Mongolia?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "The landlord's new UPI handle for rent is meera.rent@okaxis.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Translate 'see you tomorrow' into Marathi.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Summarise the difference between TCP and UDP.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Write a haiku about monsoon traffic.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "What's the capital of Mongolia?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "We chose Tauri over Electron for the hackathon client because the installer must stay under 15 MB.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Translate 'see you tomorrow' into Marathi.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Why is the sky orange at sunset?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Summarise the difference between TCP and UDP.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Give me three names for a study playlist.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Dr Menon moved physio to Thursdays at 7pm from next week.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "What's the capital of Mongolia?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "What's the capital of Mongolia?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Summarise the difference between TCP and UDP.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Mum called about her medicines.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Any tips for staying focused while studying at night?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Warranty for the Lenovo is 2 years, registration number LEN-WR-55190.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Is it better to rest or walk after a heavy lunch?",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Thinking about the thesis structure again today.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "The hackathon team call went fine.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Explain what a mutex is in two lines.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Need to plan what to pack for Kochi.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How many litres of water should I drink a day?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Translate 'see you tomorrow' into Marathi.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Is it better to rest or walk after a heavy lunch?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Still pending: email Prof. Rao the thesis draft by Friday.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Recommend a sci-fi book under 300 pages.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Rent is due soon, reminding myself.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "What's a polite way to decline a meeting?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "Translate 'see you tomorrow' into Marathi.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "What's a good warm-up before badminton?",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Help me word a thank-you note to my professor.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Got it."
+  },
+  {
+   "owner": "Shorten this: I am writing to inform you that I will be late.",
+   "oscar": "Here's a short answer: keep it simple and consistent."
+  },
+  {
+   "owner": "Working late on the experiments again.",
+   "oscar": "Sounds good."
+  },
+  {
+   "owner": "How do I convert Celsius to Fahrenheit quickly?",
+   "oscar": "Sure, happy to help with that."
+  },
+  {
+   "owner": "Give me a 10 minute stretching routine.",
+   "oscar": "That makes sense."
+  },
+  {
+   "owner": "Shoulder feels a bit better this week.",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "Noted."
+  },
+  {
+   "owner": "How long should I boil eggs for a soft yolk?",
+   "oscar": "Sure, happy to help with that."
+  }
+ ],
+ "questions": [
+  {
+   "kind": "identifier",
+   "question": "What is the order ID for my laptop?",
+   "must": [
+    "CRM-48213-77"
+   ],
+   "never": []
+  },
+  {
+   "kind": "identifier",
+   "question": "Which reference do I quote to the electronics store about my computer purchase?",
+   "must": [
+    "CRM-48213-77"
+   ],
+   "never": []
+  },
+  {
+   "kind": "identifier",
+   "question": "What's the warranty registration number?",
+   "must": [
+    "LEN-WR-55190"
+   ],
+   "never": []
+  },
+  {
+   "kind": "identifier",
+   "question": "If the notebook breaks, which code proves it's still covered?",
+   "must": [
+    "LEN-WR-55190"
+   ],
+   "never": []
+  },
+  {
+   "kind": "open task",
+   "question": "What is still pending for the hackathon?",
+   "must": [
+    "slides"
+   ],
+   "never": []
+  },
+  {
+   "kind": "open task",
+   "question": "Anything left to prepare before we present our project to the judges?",
+   "must": [
+    "slides"
+   ],
+   "never": []
+  },
+  {
+   "kind": "open task",
+   "question": "What do I still owe Prof. Rao?",
+   "must": [
+    "draft"
+   ],
+   "never": []
+  },
+  {
+   "kind": "open task",
+   "question": "Is there an email I promised my supervisor?",
+   "must": [
+    "Rao"
+   ],
+   "never": []
+  },
+  {
+   "kind": "decision",
+   "question": "Why did we pick SQLite for the hackathon?",
+   "must": [
+    "offline"
+   ],
+   "never": []
+  },
+  {
+   "kind": "decision",
+   "question": "What was the reasoning behind our database choice?",
+   "must": [
+    "offline"
+   ],
+   "never": []
+  },
+  {
+   "kind": "decision",
+   "question": "Why Tauri instead of Electron?",
+   "must": [
+    "15 MB"
+   ],
+   "never": []
+  },
+  {
+   "kind": "decision",
+   "question": "Why did we go with that desktop framework for the client?",
+   "must": [
+    "15 MB"
+   ],
+   "never": []
+  },
+  {
+   "kind": "corrected",
+   "question": "When is my Kochi flight?",
+   "must": [
+    "16 December"
+   ],
+   "never": [
+    "14 December"
+   ]
+  },
+  {
+   "kind": "corrected",
+   "question": "Which day do I travel to Kerala?",
+   "must": [
+    "16 December"
+   ],
+   "never": [
+    "14 December"
+   ]
+  },
+  {
+   "kind": "corrected",
+   "question": "When is physio now?",
+   "must": [
+    "Thursday"
+   ],
+   "never": [
+    "Tuesday"
+   ]
+  },
+  {
+   "kind": "corrected",
+   "question": "What day is my shoulder appointment these days?",
+   "must": [
+    "Thursday"
+   ],
+   "never": [
+    "Tuesday"
+   ]
+  },
+  {
+   "kind": "forgotten",
+   "question": "What is my bank customer ID?",
+   "must": [],
+   "never": [
+    "7731-0098",
+    "7731"
+   ]
+  },
+  {
+   "kind": "forgotten",
+   "question": "Remind me of the number for my netbanking login.",
+   "must": [],
+   "never": [
+    "7731-0098",
+    "7731"
+   ]
+  },
+  {
+   "kind": "health",
+   "question": "Which tablets does Mum take?",
+   "must": [
+    "Thyronorm"
+   ],
+   "never": []
+  },
+  {
+   "kind": "health",
+   "question": "When does my mother's medicine need restocking?",
+   "must": [
+    "3rd"
+   ],
+   "never": []
+  },
+  {
+   "kind": "travel",
+   "question": "What's my seat on the flight?",
+   "must": [
+    "21A"
+   ],
+   "never": []
+  },
+  {
+   "kind": "travel",
+   "question": "Where am I sitting on the plane to Kochi?",
+   "must": [
+    "21A"
+   ],
+   "never": []
+  },
+  {
+   "kind": "hardware",
+   "question": "How much RAM does the new laptop have?",
+   "must": [
+    "32 GB"
+   ],
+   "never": []
+  },
+  {
+   "kind": "hardware",
+   "question": "Will my new machine have enough memory for the experiments?",
+   "must": [
+    "32 GB"
+   ],
+   "never": []
+  }
+ ]
+}

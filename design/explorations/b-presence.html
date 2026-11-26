@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OSCAR · B Presence</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* B: the Orb is the presence. It sits with the composer and says what it is doing. */
+  .app { display: flex; height: 100vh; }
+  .main { flex: 1; display: grid; grid-template-rows: 1fr auto; min-width: 0; }
+  .scroll { overflow: auto; padding: 40px 56px 16px 206px; }
+  .owner, .reply, .day { max-width: 720px; }
+  .day { font-size: 12px; color: var(--ink-3); margin: 0 0 28px; display: flex; align-items: center; gap: 12px; max-width: 760px; }
+  .day::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+  .owner { max-width: 760px; display: flex; justify-content: flex-end; margin: 0 0 22px; }
+  .owner p { margin: 0; max-width: 540px; color: var(--ink); font-size: 16px; padding: 10px 14px; border-radius: 10px; background: var(--sunk); }
+  .owner .file { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ink-2); margin-top: 6px; }
+  .reply { max-width: 680px; margin: 0 0 36px; }
+  .trail { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 10px; }
+  .trail span { display: inline-flex; gap: 6px; align-items: center; }
+  .trail .ok { color: var(--sage); }
+  .trail .now { color: var(--accent); }
+  .meta { font-size: 12px; color: var(--ink-3); display: flex; gap: 12px; }
+  .dock { padding: 10px 56px 24px; display: flex; gap: 18px; align-items: flex-end; }
+  .presence { width: 132px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-bottom: 4px; }
+  .presence [data-orb] { width: 64px; }
+  .presence .says { font-size: 12.5px; color: var(--ink-2); text-align: center; line-height: 1.35; min-height: 34px; }
+  .composer { flex: 1; max-width: 760px; }
+  @media (max-width: 1000px) { .scroll, .dock { padding-left: 28px; padding-right: 28px; } }
+  @media (max-width: 760px) {
+    .presence { width: auto; flex-direction: row; } .presence .says { text-align: left; min-height: 0; }
+    .dock { flex-direction: column; align-items: stretch; gap: 8px; } .presence [data-orb] { width: 34px; }
+  }
+  @media (max-width: 520px) { .rail { display: none; } .scroll, .dock { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <span class="wordmark" style="font-size:10px;margin:6px 0 14px">OSC</span>
+    <a aria-current="page" href="#" title="Conversation"><i data-icon="chat"></i></a>
+    <a href="#" title="Memories"><i data-icon="memory"></i></a>
+    <span class="spacer"></span>
+    <a href="#" title="Settings"><i data-icon="settings"></i></a>
+  </nav>
+  <div class="main">
+    <div class="scroll">
+      <div class="empty" style="padding-top:10vh">
+        <p class="greeting">Good evening.</p>
+        <p class="lede">Two things are still open from this week.</p>
+        <div class="resume">
+          <button><span>Finish the hackathon pitch slides</span><small>open since 12 Nov</small></button>
+          <button><span>Email Prof. Rao the thesis draft</span><small>by Friday</small></button>
+        </div>
+      </div>
+      <div class="conversation">
+      <div class="day">Wednesday 26 November</div>
+      <div class="owner"><div><p>Can you read this draft and tell me what's missing from the related-work section?</p><div class="file" style="justify-content:flex-end;display:flex"><i data-icon="file"></i>related-work-draft.pdf · 14 pages</div></div></div>
+      <div class="reply">
+        <div class="trail"><span class="ok"><i data-icon="check"></i>Read 6 of 14 pages</span><span class="ok"><i data-icon="check"></i>Remembered your deadline</span></div>
+        <p>The draft covers classic denoising well but skips the two lines of work your thesis builds on most directly.</p>
+        <h3>Missing</h3>
+        <ul>
+          <li>Self-supervised denoisers trained without clean targets, which your method is closest to <cite class="ref">D:2</cite>.</li>
+          <li>Low-light benchmarks: you report results on two datasets but never introduce them <cite class="ref">D:5</cite>.</li>
+        </ul>
+        <p>The section is 1,900 words against the 1,200 your supervisor suggested <cite class="ref">#150</cite>.</p>
+        <div class="meta"><span class="mono">gpt-oss-120b</span><span>Groq · free</span><span>6.1 s</span></div>
+      </div>
+      <div class="owner"><p>When's my Kochi flight again, and is anything still pending for the hackathon?</p></div>
+      <div class="reply">
+        <div class="trail"><span class="ok"><i data-icon="check"></i>Searched memory · 2 facts</span><span class="ok"><i data-icon="check"></i>Checked open work</span><span class="now">Writing</span></div>
+        <p>You fly on <strong>16 December</strong>, IndiGo <span class="mono">6E-532</span>, seat <span class="mono">21A</span> <cite class="ref">#166</cite>. You moved it from the 14th.</p>
+        <p>For the hackathon, the demo video is done. One thing is open:</p>
+        <ul class="checklist">
+          <li class="done"><span class="box"></span><span>Record the demo video</span></li>
+          <li><span class="box"></span><span>Finish the pitch slides</span></li>
+        </ul>
+        <p>Want me to block an hour tomorrow for the slides<span class="caret"></span></p>
+      </div>
+      </div>
+    </div>
+    <div class="dock">
+      <div class="presence"><div data-orb="writing"></div><div class="says"><span class="busy-only">Writing from two memories</span><span class="idle-only">Ready when you are</span></div></div>
+      <div class="composer">
+        <textarea rows="1" placeholder="Talk to OSCAR"></textarea>
+        <div class="tools">
+          <button class="tool" title="Attach"><i data-icon="attach"></i></button>
+          <button class="tool"><i data-icon="globe"></i>Auto</button>
+          <button class="tool"><i data-icon="dial"></i>Low</button>
+          <button class="tool model-chip"><span class="dot"></span><span class="mono">gpt-oss-120b</span></button>
+          <button class="send" title="Send"><i data-icon="up"></i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="shared.js"></script>
+</body>
+</html>

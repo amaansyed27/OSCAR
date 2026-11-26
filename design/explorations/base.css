@@ -1,0 +1,85 @@
+/* Shared tokens for the three Conversation directions. Static mock-ups only. */
+@font-face { font-family: "Neuhade"; src: url("../../assets/fonts/Neuhade Regular.otf"); font-weight: 400; }
+@font-face { font-family: "Neuhade"; src: url("../../assets/fonts/Neuhade Light.otf"); font-weight: 300; }
+@font-face { font-family: "Azonix"; src: url("../../assets/fonts/Azonix.otf"); }
+@font-face { font-family: "DM Mono"; src: url("../../assets/fonts/DMMono-Regular.woff2"); }
+
+:root {
+  --paper: #fcf8f5; --ink: #191b1d; --ink-2: rgb(25 27 29 / .74); --ink-3: rgb(25 27 29 / .62);
+  --rule: rgb(25 27 29 / .1); --rule-2: rgb(25 27 29 / .16); --raised: #fff; --sunk: #f4efe9;
+  --accent: #a45a3a; --accent-fill: #c47855; --accent-soft: rgb(196 120 85 / .12);
+  --sage: #4f6852; --sage-soft: rgb(89 113 92 / .12); --blue: #0e4490;
+  --shadow: 0 1px 0 rgb(25 27 29 / .04), 0 8px 24px -16px rgb(25 27 29 / .28);
+  --ease: cubic-bezier(.2,.8,.2,1);
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --paper: #151617; --ink: #ece7e1; --ink-2: rgb(236 231 225 / .72); --ink-3: rgb(236 231 225 / .54);
+  --rule: rgb(236 231 225 / .1); --rule-2: rgb(236 231 225 / .16); --raised: #1d1f21; --sunk: #111213;
+  --accent: #e0997a; --accent-fill: #c47855; --accent-soft: rgb(224 153 122 / .14);
+  --sage: #8faa92; --sage-soft: rgb(143 170 146 / .14); --blue: #a8daf9;
+  --shadow: 0 1px 0 rgb(0 0 0 / .3), 0 12px 28px -18px rgb(0 0 0 / .7);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--paper); color: var(--ink); font: 16px/1.6 "Neuhade", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.mono { font-family: "DM Mono", ui-monospace, monospace; font-size: 12.5px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.wordmark { font-family: "Azonix"; letter-spacing: .14em; font-size: 15px; }
+cite.ref { font-style: normal; font-family: "DM Mono", monospace; font-size: 11.5px; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
+.icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Orb: the canonical artwork. Only the face moves. */
+.orb { display: block; }
+.orb .face { transform-box: view-box; transform-origin: 66% 50%; transition: transform 220ms var(--ease); }
+.orb[data-state="thinking"] .face { animation: glance 2.4s var(--ease) infinite; }
+.orb[data-state="writing"] .face { transform: translateX(12px); }
+@keyframes glance { 0%,100% { transform: translateX(0); } 40% { transform: translate(-18px,-10px); } 70% { transform: translate(10px,-6px); } }
+@media (prefers-reduced-motion: reduce) { .orb .face { animation: none !important; transition: none; } }
+
+/* Shared message typography */
+.reply h3 { font-weight: 300; font-size: 19px; margin: 18px 0 6px; }
+.reply p { margin: 0 0 12px; }
+.reply ul { margin: 0 0 12px; padding-left: 20px; }
+.reply li { margin: 2px 0; }
+.checklist { list-style: none; padding: 0 !important; margin: 4px 0 14px; border-top: 1px solid var(--rule); }
+.checklist li { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.checklist .box { width: 14px; height: 14px; border: 1.5px solid var(--ink-3); border-radius: 4px; flex: none; transform: translateY(2px); }
+.checklist .done .box { border-color: var(--sage); background: var(--sage-soft); position: relative; }
+.checklist .done .box::after { content: ""; position: absolute; left: 3.5px; top: .5px; width: 4px; height: 8px; border: solid var(--sage); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+.checklist .done span:not(.box) { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.caret { display: inline-block; width: 7px; height: 17px; background: var(--accent-fill); vertical-align: -3px; margin-left: 2px; border-radius: 1px; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
+
+/* Composer */
+.composer { background: var(--raised); border: 1px solid var(--rule-2); border-radius: 12px; box-shadow: var(--shadow); }
+.composer textarea { display: block; width: 100%; resize: none; border: 0; background: none; color: var(--ink); font: inherit; padding: 14px 16px 6px; outline: none; min-height: 52px; }
+.composer textarea::placeholder { color: var(--ink-3); }
+.tools { display: flex; align-items: center; gap: 2px; padding: 6px 8px 8px; }
+.tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 9px; border-radius: 8px; color: var(--ink-2); font-size: 13px; }
+.tool:hover { background: var(--sunk); color: var(--ink); }
+.send { margin-left: auto; width: 34px; height: 34px; border-radius: 9px; background: var(--ink); color: var(--paper); display: grid; place-items: center; }
+.model-chip { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sage); display: inline-block; }
+
+/* Navigation rail, flush to the window edge */
+.rail { width: 60px; border-right: 1px solid var(--rule); display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 6px; }
+.rail a { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: var(--ink-2); }
+.rail a[aria-current] { background: var(--sunk); color: var(--ink); }
+.rail .spacer { flex: 1; }
+
+:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; border-radius: 6px; }
+.empty { display: none; }
+:root[data-state="empty"] .conversation { display: none; }
+:root[data-state="empty"] .empty { display: block; }
+.idle-only { display: none; }
+:root[data-state="empty"] .idle-only { display: inline; }
+:root[data-state="empty"] .busy-only { display: none; }
+.greeting { font-weight: 300; font-size: 30px; line-height: 1.2; margin: 0 0 6px; }
+.lede { color: var(--ink-2); margin: 0 0 22px; }
+.resume { display: grid; gap: 0; max-width: 520px; border-top: 1px solid var(--rule); }
+.resume button { display: flex; justify-content: space-between; gap: 16px; text-align: left; padding: 12px 2px; border-bottom: 1px solid var(--rule); }
+.resume button:hover { color: var(--accent); }
+.resume small { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
