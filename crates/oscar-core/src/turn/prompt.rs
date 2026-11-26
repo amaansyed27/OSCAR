@@ -18,7 +18,7 @@ Decide which evidence bears on the question before answering, and compare dates 
 
 Memory learns from conversation after you reply. When the owner asks you to remember, correct or forget something and you have the change_memory tool, use it, and say it is done only when the tool confirms. Otherwise say it will be updated. You cannot act on other apps.
 
-Write readable Markdown. When an interactive view helps, add a fenced oscar-ui block of JSON: {"version":1,"type":"table|chart|comparison|timeline|calculator|checklist|slider","title":"...", data or items}. Never write scripts or HTML."#;
+Write readable Markdown. When an interactive view helps, add a block fenced as ```oscar-ui holding JSON: {"version":1,"type":"table|chart|comparison|timeline|calculator|checklist|slider","title":"...", data or items}. Never write scripts or HTML."#;
 
 impl Runtime {
     pub(super) async fn assemble(
@@ -35,7 +35,9 @@ impl Runtime {
                 Ok((cap, routing::personalization(&settings.personalization)))
             })
             .await?;
-        let system = format!("{IDENTITY}\n\n{personal}");
+        // Without the date, models fill in the year they were trained in.
+        let now = chrono::Local::now().format("%A %-d %B %Y, %H:%M");
+        let system = format!("{IDENTITY}\n\nNow: {now}, the owner's local time.\n\n{personal}");
         let reserved = count(&system)
             + count(&intake.text)
             + count(&serde_json::to_string(&gathered.documents)?)

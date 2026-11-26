@@ -32,6 +32,8 @@ class App {
   systemDark = $state(matchMedia("(prefers-color-scheme: dark)").matches);
   railPinned = $state(localRead("oscar.rail") === "pinned");
   ready = $state(false);
+  /** The model check's latest progress line, while it runs. */
+  checking = $state<string | null>(null);
   #api!: Bridge;
 
   get theme(): "light" | "dark" {
@@ -133,6 +135,15 @@ class App {
   openLink(url: string) {
     this.#api.openLink(url);
   }
+  async refresh() {
+    const [models, providers, status, settings] = await Promise.all([
+      this.call("cloudModels", null),
+      this.call("cloudProviders", null),
+      this.call("status", null),
+      this.call("settings", null),
+    ]);
+    Object.assign(this, { models, providers, status, settings });
+  }
   togglePin() {
     this.railPinned = !this.railPinned;
     localWrite("oscar.rail", this.railPinned ? "pinned" : "");
@@ -171,6 +182,9 @@ class App {
         void this.#api.call("status", null).then((s) => (this.status = s)).catch(() => {});
         break;
       case "maintenance-error":
+        break;
+      case "checking":
+        this.checking = e.message;
         break;
     }
   }

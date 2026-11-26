@@ -199,7 +199,7 @@ impl Platform {
                 decode,
             )?
             .ok_or_else(|| {
-                anyhow!("Model is disabled or unavailable. Enable or register it in AI Providers.")
+                anyhow!("Model is disabled or unavailable. Turn it on in Settings → Models.")
             })
     }
     pub fn persist(&self, spec: &Spec, enabled: bool) -> Result<()> {
@@ -546,9 +546,10 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
             .filter(|n| *n >= 0.)
             .map(|n| n * 1_000_000.)
     };
-    spec.name = item["name"]
+    // Gemini's "name" is the resource path ("models/…"); its readable name is displayName.
+    spec.name = item["displayName"]
         .as_str()
-        .or(item["displayName"].as_str())
+        .or(item["name"].as_str().filter(|n| !n.starts_with("models/")))
         .unwrap_or(model)
         .to_owned();
     spec.context = size(&item["context_window"])

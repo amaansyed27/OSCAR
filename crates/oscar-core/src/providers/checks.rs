@@ -221,7 +221,7 @@ impl Platform {
                 };
                 if target.spec.context.is_none() {
                     // Enough to answer one word, whatever the real window is.
-                    target.spec.context = Some(8192);
+                    target.spec.context = Some(super::routing::PROVEN_CONTEXT);
                 }
                 target.spec.output = Some(400);
                 let mut outcome = json!({"model": model.spec.id});

@@ -2,7 +2,7 @@
 // into any state with ?scene= so every state can be seen and screenshotted.
 // The people, places and numbers are fictional fixtures, not the owner's data.
 import type { Bridge } from "./bridge";
-import type { Actions, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
+import type { Actions, CatalogModel, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
 
 const scene = new URLSearchParams(location.search).get("scene") ?? "chat";
 const day = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString();
@@ -124,6 +124,26 @@ if (scene !== "empty" && scene !== "nokey") {
   }
 }
 
+let memoryId = 1;
+const memory = (key: string, text: string, source: number, extra: Partial<Memory> = {}): Memory => ({
+  id: memoryId++, key, text, source, quote: text, value: "", aliases: "", state: "active", replaces: null,
+  created: day(10 + (source % 16), 21, source % 60), updated: null, statement: text, occurred: null, ...extra,
+});
+const memories: Memory[] = scene === "empty" || scene === "nokey" ? [] : [
+  memory("travel.kochi_flight", "Booked the Kochi flight for 14 December, IndiGo 6E-532.", 73, { state: "superseded" }),
+  memory("travel.kochi_flight", "The Kochi flight moved to 16 December, IndiGo 6E-532, seat 21A.", 166, { replaces: 1, occurred: "2026-12-16", quote: "Correction: the flight moved to 16 December, same flight number. I picked seat 21A." }),
+  memory("thesis.related_work", "Still have to write the related-work chapter before the 20th.", 150, { occurred: "2026-12-20" }),
+  memory("thesis.supervisor", "Supervisor is Prof. Rao; reviews happen on Fridays.", 41),
+  memory("thesis.length", "Prof. Rao asked for a related-work section of about 1,200 words.", 152),
+  memory("hackathon.client", "Chose Tauri over Electron for the hackathon client because the installer must stay under 15 MB.", 61),
+  memory("hackathon.slides", "Still need to finish the hackathon pitch slides.", 58),
+  memory("health.physio", "Physio with Dr Menon is on Thursdays at 7 pm.", 88, { occurred: "2026-12-04" }),
+  memory("purchases.laptop_warranty", "Lenovo warranty is 2 years, registration LEN-WR-55190.", 112),
+  memory("home.rent", "Rent is due on the 5th; ₹18,000 to Mr Kulkarni.", 97),
+  memory("family.mum_tablets", "Mum's blood-pressure tablets run out around the 28th each month.", 120),
+  memory("preferences.replies", "Prefers short answers with a table when comparing options.", 9),
+];
+
 const tasks: Task[] = [
   { id: 1, text: "Finish the hackathon pitch slides", source: 58, state: "open", resolved_source: null },
   { id: 2, text: "Write the related-work chapter before the 20th", source: 150, state: "open", resolved_source: null },
@@ -153,7 +173,7 @@ const models: CatalogModel[] = [
 const provider = (id: string, name: string, data_policy: string, keys: number, bills = false): Provider => ({
   id, name, base: "", protocol: "openai", auth: "bearer", kind: "inference", enabled: true, model_count: models.filter((m) => m.provider === id).length,
   data_policy, bills_free_accounts: bills,
-  credentials: Array.from({ length: keys }, (_, i) => ({ id: `${id}-${i}`, nickname: `${name} ${i + 1}`, source: "env", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: "works" })),
+  credentials: Array.from({ length: scene === "nokey" ? 0 : keys }, (_, i) => ({ id: `${id}-${i}`, nickname: `${name} ${i + 1}`, source: "env", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: "works" })),
 });
 const providers: Provider[] = [
   provider("groq", "GroqCloud", "Agreement bars training on requests. Content is not kept by default.", 4),
@@ -161,6 +181,7 @@ const providers: Provider[] = [
   provider("gemini", "Google AI Studio", "Unpaid use: Google may use content to improve products, and people may review it.", 3),
   provider("openrouter", "OpenRouter", "Depends on the host. OSCAR asks for hosts that do not collect data.", 4, true),
   provider("zai", "Z.ai", "No policy checked.", 2, true),
+  { ...provider("tavily", "Tavily", "Search queries are sent to Tavily.", 3), kind: "search" },
 ];
 
 let settings: Settings = {
@@ -200,7 +221,7 @@ async function reply(user: Message): Promise<Message> {
 }
 
 const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions[A][1]> | Actions[A][1] } = {
-  status: () => ({ configured: scene !== "nokey", model: settings.model, busy: false, learningDelayed: false, backgroundReady: true, memories: 24 }),
+  status: () => ({ configured: scene !== "nokey", model: settings.model, busy: false, learningDelayed: false, backgroundReady: true, memories: memories.filter((m) => m.state === "active").length }),
   settings: () => settings,
   setSettings: (patch) => (settings = { ...settings, ...patch }),
   history: () => messages.filter((m) => m.role === "user" || m.content),
@@ -215,6 +236,59 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   cloudModels: () => models,
   cloudProviders: () => providers,
   cancel: () => ((stopped = true), null),
+  memories: (q) => {
+    const state = q?.state ?? "active";
+    const term = (q?.search ?? "").toLowerCase();
+    return memories.filter((m) => m.state === state && (!term || m.text.toLowerCase().includes(term))).sort((a, b) => b.id - a.id);
+  },
+  edit: (e) => {
+    const old = memories.find((m) => m.id === e.id);
+    if (old && e.text) {
+      old.state = "superseded";
+      memories.push({ ...old, id: memoryId++, text: e.text, quote: e.text, state: "active", replaces: old.id, updated: new Date().toISOString() });
+      emit({ type: "memory" });
+    }
+    return null;
+  },
+  forget: (id) => {
+    const m = memories.find((x) => x.id === id);
+    if (m) m.state = "forgotten";
+    emit({ type: "memory" });
+    return null;
+  },
+  clear: () => {
+    tasks.forEach((t) => (t.state = "cleared"));
+    return null;
+  },
+  credentialAction: (c) => {
+    for (const p of providers) for (const k of p.credentials) {
+      if (c.id !== k.id && !(c.id === "environment" && k.source === "env")) continue;
+      if (c.enabled !== undefined) k.enabled = c.enabled ? 1 : 0;
+      if (c.free_account !== undefined) k.free_account = c.free_account;
+      if (c.remove) p.credentials = p.credentials.filter((x) => x !== k);
+    }
+    return null;
+  },
+  saveCredential: (f) => {
+    const p = providers.find((x) => x.id === f.provider)!;
+    const id = `${f.provider}-saved-${p.credentials.length}`;
+    p.credentials.push({ id, nickname: f.nickname || `${p.name} key`, source: "saved", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: null });
+    return { id };
+  },
+  toggleModel: (t) => {
+    const m = models.find((x) => x.id === t.id);
+    if (m) m.enabled = t.enabled;
+    return null;
+  },
+  discoverModels: (d) => ({ models: models.filter((m) => m.provider === d.provider).length }),
+  checkModels: async (run) => {
+    for (const m of models.filter((x) => !run?.provider || x.provider === run.provider).slice(0, 4)) {
+      emit({ type: "checking", message: `Checking ${m.name}` });
+      await wait(500);
+    }
+    emit({ type: "checking", message: "" });
+    return { verified: models.filter((m) => m.verified).length };
+  },
   clearChat: () => ({ boundary: nextId }),
   source: (id) => messages.find((m) => m.id === id) ?? null,
   send: async (arg) => {

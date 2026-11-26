@@ -46,8 +46,35 @@ const questions = [
       if (notice) break;
       await page.waitForTimeout(1500);
     }
+    // Switch models mid-conversation; memory must carry over.
+    const second = process.env.OSCAR_SECOND || "nvidia::mistralai/mistral-large-4-1t-a52b";
+    const provider = second.split("::")[0];
+    log.push({ discovered: await core("discoverModels", { provider }).catch((e) => String(e)) });
+    log.push({ switched: await core("setSettings", { model: second }).then(() => second).catch((e) => String(e)) });
+    await page.reload();
+    await page.locator(".conversation").waitFor();
+    await page.locator("textarea").fill("Which airline am I flying with to Kochi?");
+    await page.keyboard.press("Enter");
+    await page.locator(".send.stop").waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+    await page.locator(".send.stop").waitFor({ state: "detached", timeout: 180000 });
+    log.push({
+      q: "after switch",
+      notice: await page.locator(".notice").textContent().catch(() => null),
+      answer: (await page.locator(".turn .reply").last().innerText().catch(() => "")).slice(0, 300),
+      model: await page.locator(".turn .meta .mono").last().innerText().catch(() => ""),
+    });
     await page.waitForTimeout(1200);
     await page.screenshot({ path: path.join(out, "chat-light.png") });
+    await page.locator(".rail .item").nth(1).click();
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: path.join(out, "memories-light.png") });
+    await page.locator(".rail .item").nth(2).click();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(out, "settings-providers-light.png") });
+    await page.locator(".sections button").nth(1).click();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(out, "settings-models-light.png") });
+    await page.locator(".rail .item").nth(0).click();
     await core("setSettings", { theme: "dark" });
     await page.reload();
     await page.locator(".conversation").waitFor();

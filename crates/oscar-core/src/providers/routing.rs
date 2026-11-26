@@ -136,7 +136,7 @@ pub fn rank(
         });
     }
     if models.is_empty() {
-        return Err(anyhow!(match mode{"free"=>"No free model that passed a live check fits this request. Run the model check in Settings → Providers. Free mode never uses paid inference.","super"=>"No suitable model has recorded quality evidence. Add an evaluation rating in AI Providers or choose a manual model.",_=>"No suitable model has known pricing and capabilities. Refresh AI Providers or choose a model manually."}));
+        return Err(anyhow!(match mode{"free"=>"No free model that passed a live check fits this request. Run Check models in Settings → Models. Free mode never uses paid inference.","super"=>"No suitable model has recorded quality evidence. Choose a model yourself in the model picker.",_=>"No suitable model has known pricing and capabilities. Run Check models in Settings → Models, or choose a model yourself."}));
     }
     Ok(models)
 }
@@ -177,6 +177,9 @@ pub fn personalization(p: &Personalization) -> String {
 
 /// Providers that cannot charge an account without a payment method. On these, a free
 /// account is free whatever the list price says. Others can bill a key that holds credit.
+/// The context the live check uses; a model that passed it can read at least this much.
+pub const PROVEN_CONTEXT: usize = 8192;
+
 const CANNOT_BILL_FREE_ACCOUNTS: [&str; 4] = ["groq", "gemini", "nvidia", "ollama"];
 
 pub fn bills_free_accounts(provider: &str) -> bool {
@@ -335,7 +338,17 @@ impl Platform {
             }
         }
         let mut targets = vec![];
-        for (spec, step) in chosen {
+        let mut unchecked = None;
+        for (mut spec, step) in chosen {
+            // Some listings (NVIDIA, Ollama, Z.ai) publish no context size. A model that
+            // answered the live check did so within PROVEN_CONTEXT tokens, so that much is known.
+            if spec.context.is_none() {
+                if self.verified(&spec.id) {
+                    spec.context = Some(PROVEN_CONTEXT);
+                } else {
+                    unchecked.get_or_insert_with(|| spec.name.clone());
+                }
+            }
             let usable = spec.context.is_some()
                 && spec.streaming != Some(false)
                 && (!vision || spec.vision == Some(true));
@@ -368,7 +381,11 @@ impl Platform {
             });
         }
         if targets.is_empty() {
-            return Err(anyhow!("No enabled model with documented context limits supports these inputs. Check AI Providers and use a verified vision model for images."));
+            return Err(match (vision, unchecked) {
+                (true, _) => anyhow!("None of the chosen models can see images. Pick a model marked \"sees images\" in the model list."),
+                (false, Some(name)) => anyhow!("{name} hasn't been checked yet, so OSCAR doesn't know how much it can read. Run Check models in Settings → Models, or pick a checked model."),
+                (false, None) => anyhow!("No chosen model is available right now. Check its key in Settings → Providers and keys, or pick another model."),
+            });
         }
         targets.truncate(8);
         Ok((targets, decision))

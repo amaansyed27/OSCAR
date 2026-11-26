@@ -295,10 +295,23 @@ impl Runtime {
             }
         }
     }
-    async fn set_settings(&self, patch: SettingsPatch) -> Result<Value> {
+    async fn set_settings(&self, mut patch: SettingsPatch) -> Result<Value> {
         if let Some(model) = &patch.model {
             self.check_selection(model, &patch).await?;
             self.interrupt();
+            // A reasoning level the new model does not offer would fail every reply:
+            // let the model choose instead.
+            if patch.reasoning.is_none() {
+                let current = self.settings().await?.reasoning;
+                let offered = self
+                    .platform
+                    .spec(model)
+                    .map(|s| s.reasoning.contains(&current))
+                    .unwrap_or(true);
+                if current != "auto" && !offered {
+                    patch.reasoning = Some("auto".into());
+                }
+            }
         }
         if patch.learn == Some(false) || patch.background_models == Some(false) {
             self.maintenance.lock().unwrap().cancel();

@@ -638,6 +638,7 @@ fn listings_say_what_each_model_can_do() {
         ),
         ("gemini-3.5-flash", Some(1048576), Some("chat"))
     );
+    assert_eq!(gemini.name, "Gemini 3.5 Flash");
     let embed = describe("gemini", &json!({"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]})).unwrap();
     assert_eq!(embed.kind.as_deref(), Some("embedding"));
     let ollama = describe("ollama", &json!({"capabilities":["completion","thinking","tools","vision"],"model":"gemma4:31b","name":"gemma4:31b"})).unwrap();
@@ -799,4 +800,37 @@ fn a_limit_on_one_model_leaves_the_others_usable() {
     );
     let other = p.credential_for("groq", None, Some("groq::openai/gpt-oss-20b"));
     assert!(other.is_ok(), "other models carry on");
+}
+
+#[test]
+fn a_checked_model_without_a_listed_context_is_usable_within_the_checked_size() {
+    let (_d, p) = platform();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
+    )
+    .unwrap();
+    let m = Spec::manual("groq", "no-context");
+    p.persist(&m, true).unwrap();
+    let err = p
+        .targets("groq::no-context", "hello", false, false, None)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("hasn't been checked"), "{err}");
+    assert!(!err.contains("image"), "no images were sent: {err}");
+    p.store
+        .lock()
+        .unwrap()
+        .db
+        .execute(
+            "INSERT OR REPLACE INTO model_checks VALUES('groq::no-context','k','chat','works','',0)",
+            [],
+        )
+        .unwrap();
+    let (targets, _) = p
+        .targets("groq::no-context", "hello", false, false, None)
+        .unwrap();
+    assert_eq!(
+        targets[0].spec.context,
+        Some(oscar_core::providers::routing::PROVEN_CONTEXT)
+    );
 }

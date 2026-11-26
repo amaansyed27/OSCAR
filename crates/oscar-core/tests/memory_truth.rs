@@ -723,3 +723,18 @@ async fn every_personal_statement_reaches_the_learning_model() {
     }
     assert!(missed.is_empty(), "never considered: {missed:#?}");
 }
+
+#[tokio::test]
+async fn switching_to_a_model_without_the_chosen_reasoning_level_lets_the_model_choose() {
+    let fixture = Fixture::new(|_| "Noted.".into());
+    let rt = fixture.runtime();
+    let set = |arg| Action::decode("setSettings", arg).unwrap();
+    rt.act(set(json!({"reasoning":"xhigh"}))).await.unwrap();
+    let after = rt
+        .act(set(json!({"model":"fixture::fixture"})))
+        .await
+        .unwrap();
+    assert_eq!(after["reasoning"], "auto");
+    let reply = rt.send(say("Hello there.")).await.unwrap();
+    assert_eq!(reply.assistant.content, "Noted.");
+}

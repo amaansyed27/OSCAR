@@ -28,6 +28,37 @@ const sizes = { desktop: [1280, 800], narrow: [860, 900], phone: [400, 820] };
       }
     }
   }
+  // Memories and each Settings section, in both themes.
+  if (scenes.includes("pages")) {
+    for (const theme of ["light", "dark"]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme });
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto("http://localhost:5174/?scene=chat");
+      await page.waitForTimeout(600);
+      await page.click(".rail .item:nth-of-type(2)");
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(out, `memories-${theme}.png`) });
+      await page.click(".rail .item[title='Settings'], .rail .item:has-text('Settings')");
+      for (const [i, name] of ["providers", "models", "privacy", "you", "appearance"].entries()) {
+        await page.click(`.sections button:nth-of-type(${i + 1})`);
+        await page.waitForTimeout(450);
+        await page.screenshot({ path: path.join(out, `settings-${name}-${theme}.png`) });
+      }
+      if (errors.length) console.log(`pages/${theme}: ${errors.join(" | ")}`);
+      await page.close();
+    }
+  }
+  // First run: no key, straight to Settings from the empty conversation.
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme });
+    await page.goto("http://localhost:5174/?scene=nokey");
+    await page.waitForTimeout(600);
+    await page.click(".empty .primary");
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(out, `firstrun-${theme}.png`) });
+    await page.close();
+  }
   // The model picker, open, in both themes.
   for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme });

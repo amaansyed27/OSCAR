@@ -2,6 +2,8 @@
   import { app } from "./lib/state.svelte";
   import Rail from "./components/Rail.svelte";
   import Conversation from "./components/Conversation.svelte";
+  import Memories from "./components/Memories.svelte";
+  import Settings from "./components/Settings.svelte";
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
@@ -12,16 +14,13 @@
   <Rail />
   {#if app.page === "conversation"}
     <Conversation />
+  {:else if app.page === "memories"}
+    <Memories />
   {:else}
-    <main class="later">
-      <h1>{app.page === "memories" ? "Memories" : "Settings"}</h1>
-      <p>This page is built after the Conversation checkpoint.</p>
-    </main>
+    <Settings />
   {/if}
 </div>
 
 <style>
   .shell { display: flex; height: 100vh; }
-  .later { flex: 1; padding: 40px; }
-  h1 { font-weight: 300; }
 </style>

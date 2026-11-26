@@ -60,7 +60,7 @@ pub fn request_body_with(
     let base = p.base.as_str();
     if base.is_empty() {
         return Err(anyhow!(
-            "This provider needs its project/account endpoint configured in AI Providers."
+            "This provider needs its project/account endpoint configured in Settings → Providers and keys."
         ));
     }
     let protocol = p.protocol;

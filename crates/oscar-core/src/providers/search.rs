@@ -9,7 +9,7 @@ const USAGE: &str = "https://api.tavily.com/usage";
 /// Plan and key usage, as the search provider reports it.
 pub async fn usage(platform: &Platform, provider: &str, credential: Option<&str>) -> Result<Value> {
     let (cid, key) = platform.credential(provider, credential).map_err(|_| {
-        anyhow!("Configure Tavily in AI Providers to verify this question, or explicitly select Search Off.")
+        anyhow!("Add a Tavily key in Settings → Providers and keys to search the web, or set web search to Never.")
     })?;
     let response = network::client_for(USAGE)
         .await?

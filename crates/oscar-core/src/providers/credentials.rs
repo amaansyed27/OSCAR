@@ -126,7 +126,7 @@ impl Platform {
                 return Ok((id, secret));
             }
         }
-        Err(anyhow!("No enabled credential is available for this provider. Check AI Providers or its cooldown."))
+        Err(anyhow!("No enabled credential is available for this provider. Check its keys in Settings → Providers and keys; a key may be resting after a limit."))
     }
     pub fn save_credential(&self, form: &CredentialForm) -> Result<String> {
         self.provider(&form.provider)?;
