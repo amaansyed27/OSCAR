@@ -12,7 +12,7 @@
     const t = setInterval(() => (left = Math.max(0, left - 1)), 1000);
     return () => clearInterval(t);
   });
-  const offline = $derived(/network|connect|offline|dns|timed out/i.test(n.text));
+  const offline = $derived(/network|connect|offline|dns|timed out|reach/i.test(n.text));
   function retry() {
     const user = app.rows.find((r) => r.id === n.retry);
     if (user) void app.send(user.content, user.attachments.map((a) => a.id), user.id);
