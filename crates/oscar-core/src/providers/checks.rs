@@ -163,7 +163,9 @@ impl Platform {
                 continue;
             }
             progress(&format!("Checking {} keys", provider.name));
-            let mut healthy = None;
+            // Keys that answered the listing. Some providers list models without checking
+            // the key, so a key can still be refused on its first real request.
+            let mut healthy: Vec<String> = vec![];
             for key in &keys {
                 crate::turn::stopped(cancel)?;
                 let status = match self.discover(&provider.id, Some(&key.id)).await {
@@ -177,12 +179,15 @@ impl Platform {
                 report
                     .keys
                     .push(json!({"provider": provider.id, "key": key.nickname, "status": status}));
-                if status == Status::Works && healthy.is_none() {
-                    healthy = Some(key.id.clone());
+                if status == Status::Works {
+                    healthy.push(key.id.clone());
                 }
                 tokio::time::sleep(PAUSE).await;
             }
-            let Some(credential) = healthy else { continue };
+            if healthy.is_empty() {
+                continue;
+            }
+            let mut credential = healthy.remove(0);
             let mut candidates: Vec<_> = self
                 .models(Some(&provider.id))?
                 .into_iter()
@@ -220,7 +225,31 @@ impl Platform {
                 }
                 target.spec.output = Some(400);
                 let mut outcome = json!({"model": model.spec.id});
-                let chat = self.probe_chat(&target, cancel).await;
+                let mut chat = self.probe_chat(&target, cancel).await;
+                // A refused key is set aside by the adapter; carry on with the next one.
+                while chat
+                    .as_ref()
+                    .err()
+                    .is_some_and(|e| classify(e) == Status::AuthFailed)
+                    && !healthy.is_empty()
+                {
+                    self.record(
+                        &model.spec.id,
+                        &credential,
+                        "chat",
+                        Status::AuthFailed,
+                        &chat
+                            .as_ref()
+                            .err()
+                            .map(|e| e.to_string())
+                            .unwrap_or_default(),
+                    )?;
+                    report.keys.push(json!({"provider": provider.id, "key": credential, "status": Status::AuthFailed}));
+                    credential = healthy.remove(0);
+                    target.credential = Some(credential.clone());
+                    tokio::time::sleep(PAUSE).await;
+                    chat = self.probe_chat(&target, cancel).await;
+                }
                 if self.stop_for(
                     &chat,
                     &provider.id,

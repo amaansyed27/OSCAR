@@ -178,7 +178,20 @@ impl Store {
             [message],
             |r| r.get(0),
         )?;
-        Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+        let Some(mut details) =
+            text.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        else {
+            return Ok(None);
+        };
+        // What the reply drew on, read now rather than stored with it, so anything
+        // forgotten since is gone from here too.
+        let used = self.rows(
+            "SELECT m.source,m.text,m.state='superseded' FROM reply_memories r JOIN memories m ON m.id=r.memory WHERE r.message=? AND m.state!='forgotten' ORDER BY m.id",
+            [message],
+            |r| Ok(serde_json::json!({"source": r.get::<_, i64>(0)?, "text": r.get::<_, String>(1)?, "replaced": r.get::<_, bool>(2)?})),
+        )?;
+        details["memories"] = serde_json::Value::Array(used);
+        Ok(Some(details))
     }
     pub fn component_state(
         &self,

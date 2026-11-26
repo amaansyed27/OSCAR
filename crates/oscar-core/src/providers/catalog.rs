@@ -538,10 +538,12 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
     }
     let size = |v: &Value| v.as_u64().map(|n| n as usize);
     let has = |list: &Value, name: &str| list.as_array().map(|a| a.iter().any(|v| v == name));
+    // A negative price means "varies by request" (OpenRouter's routers): unknown, not free.
     let per_million = |v: &Value| {
         v.as_str()
             .and_then(|s| s.parse::<f64>().ok())
             .or(v.as_f64())
+            .filter(|n| *n >= 0.)
             .map(|n| n * 1_000_000.)
     };
     spec.name = item["name"]

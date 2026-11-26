@@ -189,26 +189,23 @@ impl Platform {
         if spec.input_price == Some(0.) && spec.output_price == Some(0.) {
             return true;
         }
-        let priced = [spec.input_price, spec.output_price]
-            .iter()
-            .any(|p| p.is_some_and(|p| p > 0.));
+        // Both prices known and zero returned above. Anything else on a provider that can
+        // bill a free account, priced or unknown, may cost money.
         let free_key = self
             .free_credentials(&spec.provider)
             .is_ok_and(|k| !k.is_empty());
-        free_key && !(priced && bills_free_accounts(&spec.provider))
+        free_key && !bills_free_accounts(&spec.provider)
     }
-    /// The model as it costs through a key on a free account. A model with a known price
-    /// above zero is never treated as free, whatever the owner says about the account.
+    /// The model as it costs through a key on a free account. On a provider that can bill
+    /// free accounts, only a known price of zero is free; a priced or unpriced model is not.
     fn on_account(&self, mut spec: Spec, chosen: Option<&str>) -> Result<(Spec, Option<String>)> {
-        let priced = [spec.input_price, spec.output_price]
-            .iter()
-            .any(|p| p.is_some_and(|p| p > 0.));
+        let zero = spec.input_price == Some(0.) && spec.output_price == Some(0.);
         let free = self.free_credentials(&spec.provider)?;
         let key = free
             .into_iter()
             .filter(|id| chosen.is_none_or(|c| c == id))
             .find(|id| self.credential(&spec.provider, Some(id)).is_ok());
-        let charged = priced && bills_free_accounts(&spec.provider);
+        let charged = !zero && bills_free_accounts(&spec.provider);
         if let (Some(key), false) = (key, charged) {
             spec.input_price = Some(0.);
             spec.output_price = Some(0.);

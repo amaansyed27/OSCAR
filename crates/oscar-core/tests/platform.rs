@@ -660,6 +660,9 @@ fn listings_say_what_each_model_can_do() {
         (None, None),
         "unknown stays unknown"
     );
+    // OpenRouter lists its routers at -1: the price varies, so it is unknown.
+    let router = describe("openrouter", &json!({"id":"openrouter/auto","name":"Auto Router","context_length":2000000,"pricing":{"prompt":"-1","completion":"-1"}})).unwrap();
+    assert_eq!((router.input_price, router.output_price), (None, None));
 }
 
 #[test]
@@ -694,6 +697,16 @@ fn list_prices_count_only_where_a_free_account_can_be_billed() {
     zero.input_price = Some(0.);
     zero.output_price = Some(0.);
     assert!(p.free_here(&zero));
+    // A router's price varies by request, so it is unknown, and unknown can cost money.
+    let mut router = priced("openrouter");
+    router.input_price = None;
+    router.output_price = None;
+    assert!(!p.free_here(&router), "unknown price on a billing provider");
+    assert!(p.free_here(&{
+        let mut g = router.clone();
+        g.provider = "groq".into();
+        g
+    }));
 }
 
 #[test]

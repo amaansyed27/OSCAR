@@ -35,6 +35,8 @@ pub enum Action {
     /// Reset Working Context. History and personal memory stay.
     Clear,
     Maintenance,
+    /// Unfinished work, newest first.
+    Tasks,
     Diagnostics,
 
     // Attachments

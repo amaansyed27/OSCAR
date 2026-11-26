@@ -4,8 +4,8 @@
   "version": "0.4.0",
   "identifier": "io.dawnlight.oscar",
   "build": {
-    "beforeDevCommand": "node scripts/build-ui.cjs",
-    "beforeBuildCommand": "node scripts/build-ui.cjs",
+    "beforeDevCommand": "npm run ui:build",
+    "beforeBuildCommand": "npm run ui:build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "title": "OSCAR",
-        "url": "ui/index.html",
+        "url": "index.html",
         "dragDropEnabled": false,
         "width": 1280,
         "height": 900,
@@ -27,15 +27,24 @@
       "capabilities": [
         {
           "identifier": "main",
-          "windows": ["main"],
-          "permissions": ["core:default", "core:window:allow-close"]
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:default",
+            "core:window:allow-close"
+          ]
         }
       ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["../assets/brand/favicon.ico"]
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "../assets/brand/favicon.ico"
+    ]
   }
 }

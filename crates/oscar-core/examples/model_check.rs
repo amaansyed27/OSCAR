@@ -15,6 +15,8 @@ async fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(&kept)?;
     let rt = Runtime::open(repo, &kept.join("oscar.sqlite"), |_| {})?;
     let only: Vec<String> = std::env::args().skip(1).collect();
+    // FORCE=1 asks again even for models checked within the week.
+    let force = std::env::var("FORCE").is_ok_and(|v| v == "1");
     let free = json!({"id":"environment","free_account":true});
     rt.act(Action::decode("credentialAction", free)?).await?;
     for provider in [
@@ -45,7 +47,7 @@ async fn main() -> anyhow::Result<()> {
     for provider in targets {
         let part = rt
             .platform
-            .check(provider, false, &cancel, |m| eprintln!("{m}"))
+            .check(provider, force, &cancel, |m| eprintln!("{m}"))
             .await?;
         report.keys.extend(part.keys);
         report.stopped.extend(part.stopped);

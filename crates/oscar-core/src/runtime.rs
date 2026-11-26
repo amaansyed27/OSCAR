@@ -164,6 +164,7 @@ impl Runtime {
                         "model": s.settings().model,
                         "busy": answering,
                         "learningDelayed": s.learning_delayed()?,
+                        "memories": s.number("SELECT count(*) FROM memories WHERE state='active'", [])?,
                         "backgroundReady": background,
                     }))
                 })
@@ -240,6 +241,7 @@ impl Runtime {
                 let pending = self.read(|s| s.pending_jobs()).await?;
                 Ok(json!({ "pending": pending }))
             }
+            Action::Tasks => output(self.read(|s| s.tasks(true, 12)).await?),
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
 
             Action::ImportAttachment(file) => {

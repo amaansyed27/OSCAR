@@ -9,11 +9,13 @@
     "test:performance": "cargo run --release -p oscar-core --example performance",
     "test:ui": "node scripts/build-ui.cjs && cargo build -p oscar-desktop && node tests/ui-motion.cjs",
     "build": "tauri build",
-    "ui:build": "node scripts/build-ui.cjs",
+    "ui:build": "vite build",
     "pretest": "node scripts/build-ui.cjs",
     "pretest:performance": "node scripts/build-ui.cjs",
     "test:release": "node tests/release.cjs",
-    "test:slice02": "node scripts/build-ui.cjs && cargo build -p oscar-desktop && node tests/slice02.cjs"
+    "test:slice02": "node scripts/build-ui.cjs && cargo build -p oscar-desktop && node tests/slice02.cjs",
+    "ui:dev": "vite",
+    "ui:check": "svelte-check --tsconfig app/tsconfig.json"
   },
   "repository": {
     "type": "git",
@@ -36,8 +38,14 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@tauri-apps/api": "2.12.5",
     "@tauri-apps/cli": "^2.12.4",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "svelte": "5.59.2",
+    "svelte-check": "4.7.8",
+    "typescript": "6.0.3",
+    "vite": "8.3.8"
   },
   "private": true
 }

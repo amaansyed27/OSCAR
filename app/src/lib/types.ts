@@ -1,0 +1,224 @@
+// The contract with oscar-core. Names mirror the Rust types; see crates/oscar-core/src.
+
+export type Role = "user" | "assistant";
+export type MessageStatus = "pending" | "complete" | "failed" | "interrupted";
+
+export interface AttachmentRef {
+  id: string;
+  name: string;
+  mime: string;
+  bytes: number;
+}
+
+export interface Message {
+  id: number;
+  role: Role;
+  content: string;
+  created: string;
+  status: MessageStatus;
+  score?: number;
+  elapsed_ms?: number;
+  attachments: AttachmentRef[];
+}
+
+export interface Activity {
+  tool: string;
+  label: string;
+  ok: boolean;
+}
+
+export interface ReplyDetails {
+  elapsed_ms?: number;
+  foreground_requests?: number;
+  activity?: Activity[];
+  memories?: { source: number; text: string; replaced: boolean }[];
+  sources?: { ref: string; title: string; url: string }[];
+  usage?: {
+    provider?: string;
+    model?: string;
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    estimated_cost?: number | null;
+    answer_requests?: number;
+  };
+  vision_helper?: { provider: string; model: string; views: number } | null;
+}
+
+export type OscarEvent =
+  | { type: "submitted"; user: Message }
+  | { type: "stream-start"; id: number; user: number }
+  | { type: "delta"; id: number; chunk: string }
+  | { type: "revise"; id: number }
+  | { type: "activity"; id: number; tool: string; label: string | null; ok: boolean | null }
+  | { type: "complete"; user: Message; assistant: Message }
+  | { type: "memory" }
+  | { type: "maintenance-error"; message: string }
+  | { type: "checking"; message: string };
+
+export type SearchMode = "auto" | "on" | "off";
+export type Theme = "system" | "light" | "dark";
+
+export interface Fallback {
+  model: string;
+  enabled: boolean;
+  credential?: string;
+  reasoning?: string;
+}
+export interface Waterfall {
+  id: string;
+  name: string;
+  models: Fallback[];
+}
+export interface Personalization {
+  name: string;
+  background: string;
+  projects: string;
+  profile: string;
+  instructions: string;
+  style?: string;
+  length?: string;
+}
+
+export interface Settings {
+  model: string;
+  reasoning: string;
+  waterfall: Fallback[];
+  waterfall_profiles: Waterfall[];
+  spending_ceiling: string;
+  search_mode: SearchMode;
+  search_paid_credits: string;
+  personalization: Personalization;
+  rich_ui: boolean;
+  theme: Theme;
+  learn: boolean;
+  background_models: boolean;
+  background_providers: string[];
+  rotate_keys: boolean;
+  inputTokens: number;
+}
+
+export interface Status {
+  configured: boolean;
+  model: string;
+  busy: boolean;
+  learningDelayed: boolean;
+  backgroundReady: boolean;
+  memories: number;
+}
+
+export interface Task {
+  id: number;
+  text: string;
+  source: number;
+  state: "open" | "closed" | "cleared";
+  resolved_source: number | null;
+}
+
+export interface Check {
+  probe: "chat" | "tools" | "vision";
+  status: "works" | "rate-limited" | "auth-failed" | "unsupported" | "billing" | "failed";
+  detail: string;
+  checked: number;
+}
+
+export interface CatalogModel {
+  id: string;
+  provider: string;
+  model: string;
+  name: string;
+  context: number | null;
+  output: number | null;
+  vision: boolean | null;
+  tools: boolean | null;
+  reasoning: string[];
+  input_price: number | null;
+  output_price: number | null;
+  kind: string | null;
+  latency_ms: number | null;
+  enabled: boolean;
+  free_here: boolean;
+  verified: boolean;
+  checks: Check[];
+  quota: { requests_left: number | null; requests_limit: number | null; tokens_left: number | null; tokens_limit: number | null; updated: number } | null;
+}
+
+export interface CredentialSummary {
+  id: string;
+  nickname: string;
+  source: string;
+  enabled: number;
+  cooldown_until: number;
+  last_success: string | null;
+  last_error: string | null;
+  duplicate: number;
+  free_account: boolean;
+  last_check: number | null;
+  last_check_status: string | null;
+}
+
+export interface Provider {
+  id: string;
+  name: string;
+  base: string;
+  protocol: string;
+  auth: string;
+  kind: "inference" | "search";
+  enabled: boolean;
+  docs?: string;
+  credentials: CredentialSummary[];
+  model_count: number;
+  data_policy: string;
+  bills_free_accounts: boolean;
+}
+
+export interface Memory {
+  id: number;
+  key: string;
+  text: string;
+  source: number;
+  quote: string;
+  value: string;
+  aliases: string;
+  state: "active" | "superseded" | "forgotten";
+  replaces: number | null;
+  created: string;
+  updated: string | null;
+  statement: string;
+  occurred: string | null;
+}
+
+/** Every action the core accepts, with its argument and result. */
+export interface Actions {
+  status: [null, Status];
+  send: [{ text: string; retryId?: number; attachments?: string[] }, { user: Message; assistant: Message }];
+  cancel: [null, null];
+  clearChat: [null, { boundary: number }];
+  history: [{ visible?: boolean; before?: number; after?: number; search?: string; sort?: string; from?: string; to?: string } | null, Message[]];
+  around: [number, Message[]];
+  source: [number, Message | null];
+  responseDetails: [number, ReplyDetails | null];
+  draft: [null, string];
+  saveDraft: [string, null];
+  draftAttachments: [null, string[]];
+  saveDraftAttachments: [string[], null];
+  componentState: [{ message: number; component: string }, unknown];
+  saveComponentState: [{ message: number; component: string; state: unknown }, null];
+  memories: [{ search?: string; state?: Memory["state"]; before?: number } | null, Memory[]];
+  edit: [{ id?: number; source?: number; text?: string }, null];
+  forget: [number, null];
+  clear: [null, null];
+  tasks: [null, Task[]];
+  importAttachment: [{ name: string; data: string }, AttachmentRef & { chunks: number }];
+  attachmentInfo: [string, AttachmentRef | null];
+  attachmentPreview: [{ id: string; chunk?: number }, { name: string; image?: string; text?: string }];
+  settings: [null, Settings];
+  setSettings: [Partial<Settings>, Settings];
+  cloudProviders: [null, Provider[]];
+  cloudModels: [{ provider?: string } | null, CatalogModel[]];
+  discoverModels: [{ provider: string }, { models: number }];
+  saveCredential: [{ provider: string; nickname?: string; secret: string; id?: string }, { id: string }];
+  credentialAction: [{ id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }, null];
+  toggleModel: [{ id: string; enabled: boolean }, null];
+  checkModels: [{ provider?: string; force?: boolean } | null, unknown];
+}
+export type ActionName = keyof Actions;
