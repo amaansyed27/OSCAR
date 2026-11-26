@@ -39,8 +39,9 @@ impl Runtime {
     ) -> Result<Reply> {
         let mut citable = prompt.context.citable();
         citable.insert(intake.id);
+        citable.extend(&gathered.recalled_messages);
         let mut answer = ground_messages(&draft.text, &citable);
-        if plan.decision.search {
+        if plan.decision.search || !gathered.research.sources.is_empty() {
             answer = ground_links(&answer, &gathered.research.sources);
         }
         answer = ground_references(&answer, &gathered.documents);
@@ -55,6 +56,7 @@ impl Runtime {
             "document_sources": gathered.documents,
             "attachments": intake.attachments,
             "usage": draft.usage,
+            "activity": gathered.activity,
             "route": plan.targets.iter().map(|t| &t.spec.id).collect::<Vec<_>>(),
         });
         self.db(move |s| {
@@ -71,7 +73,9 @@ impl Runtime {
             s.transaction(|| {
                 s.write_reply(draft.id, &answer, MessageStatus::Complete)?;
                 s.set_status(intake.id, MessageStatus::Complete)?;
-                s.note_memories(draft.id, &context.memory_ids(s)?)?;
+                let mut seen = context.memory_ids(s)?;
+                seen.extend(&gathered.recalled_memories);
+                s.note_memories(draft.id, &seen)?;
                 s.grow_episode(count(&intake.text) + count(&answer))?;
                 if let Some(ms) = draft.first_token_ms {
                     note_latency(s, usage, ms)?;

@@ -55,6 +55,9 @@ pub enum Action {
     RegisterModel(ModelForm),
     ToggleModel(ToggleModel),
     TestConnection(TestConnection),
+    /// Live, free-only checks of keys and models. Slow; reports progress as events.
+    #[serde(deserialize_with = "or_default")]
+    CheckModels(CheckModels),
 }
 
 impl Action {
@@ -175,6 +178,7 @@ pub struct SettingsPatch {
     pub learn: Option<bool>,
     pub background_models: Option<bool>,
     pub background_providers: Option<Vec<String>>,
+    pub rotate_keys: Option<bool>,
     #[serde(rename = "inputTokens")]
     pub input_tokens: Option<usize>,
 }
@@ -300,4 +304,11 @@ mod tests {
         let error = Action::decode("saveCredential", json!("never-print-me")).unwrap_err();
         assert!(!error.to_string().contains("never-print-me"));
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CheckModels {
+    pub provider: Option<String>,
+    pub force: bool,
 }

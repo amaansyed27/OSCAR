@@ -3,13 +3,13 @@ use super::Store;
 use anyhow::Result;
 use std::path::Path;
 
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 impl Store {
     pub(super) fn migrate(&self, file: &Path) -> Result<()> {
         let version = self.number("PRAGMA user_version", [])?;
         if version < VERSION && self.has_table("messages")? {
-            let backup = file.with_extension("before-v4.sqlite");
+            let backup = file.with_extension(format!("before-v{VERSION}.sqlite"));
             if !backup.exists() {
                 self.db
                     .backup("main", backup, None::<fn(rusqlite::backup::Progress)>)?;
@@ -21,15 +21,33 @@ impl Store {
         for column in ["value", "aliases", "updated", "statement", "occurred"] {
             self.add_column("memories", column, "TEXT")?;
         }
+        self.add_column("cloud_credentials", "last_used", "TEXT")?;
+        self.add_column("cloud_credentials", "last_check", "INTEGER")?;
+        self.add_column("cloud_credentials", "last_check_status", "TEXT")?;
         self.add_column(
             "cloud_credentials",
             "free_account",
             "INTEGER NOT NULL DEFAULT 0",
         )?;
+        self.add_column("spans", "part", "TEXT NOT NULL DEFAULT 'quote'")?;
         if version < VERSION {
             self.transaction(|| {
-                self.db.execute_batch(include_str!("search.sql"))?;
-                self.carry_forward()?;
+                if version < 4 {
+                    self.db.execute_batch(include_str!("search.sql"))?;
+                    self.carry_forward()?;
+                }
+                // v5: measured without benefit, so no longer kept.
+                self.db.execute_batch(
+                    "DROP TABLE IF EXISTS brief; DROP TRIGGER IF EXISTS round_search_insert; DROP TRIGGER IF EXISTS round_search_delete; DROP TABLE IF EXISTS round_search; DROP TABLE IF EXISTS round_terms;",
+                )?;
+                // v5: corrections hide only the value they replace.
+                for m in
+                    self.memories_where("m.quote!='' AND m.value!='' AND m.value!=m.quote", [])?
+                {
+                    for message in self.messages_stating(m.id)? {
+                        self.mark_statement(message, &m.quote, &m.value, m.id)?;
+                    }
+                }
                 self.db
                     .execute_batch(&format!("PRAGMA user_version={VERSION}"))?;
                 Ok(())

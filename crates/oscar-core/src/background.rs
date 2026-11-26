@@ -10,8 +10,6 @@ use tokio_util::sync::CancellationToken;
 const SETTLE_MS: i64 = 6_000;
 /// Least time between background requests.
 const PAUSE_MS: i64 = 30_000;
-/// Most tokens a day spent in the background, so it never competes with conversation.
-const DAILY_TOKENS: usize = 60_000;
 const OUTPUT_TOKENS: usize = 2200;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -61,8 +59,9 @@ impl Runtime {
         match worked {
             Ok(true) => self.emit(Event::Memory),
             Ok(false) => {}
-            // Yielding to the owner is not a failure.
+            // Yielding to the owner, or waiting out a free tier's limit, is not a failure.
             Err(_) if cancel.is_cancelled() => {}
+            Err(e) if adapters::rate_limited(&e).is_some() => {}
             Err(e) => {
                 self.emit(Event::MaintenanceError {
                     message: "Memory learning is delayed. You can still use the conversation."
@@ -83,9 +82,10 @@ impl Runtime {
         } else {
             PAUSE_MS
         };
+        let daily = settings.background_daily_tokens;
         self.read(move |s| {
             let usage: Usage = s.json("background_usage");
-            Ok(now - usage.last >= pause && (usage.day != today() || usage.tokens < DAILY_TOKENS))
+            Ok(now - usage.last >= pause && (usage.day != today() || usage.tokens < daily))
         })
         .await
     }

@@ -29,6 +29,11 @@ pub struct Settings {
     /// Lets approved free models learn and summarise between turns.
     pub background_models: bool,
     pub background_providers: Vec<String>,
+    /// Move to another key of the same provider when one hits its rate limit.
+    pub rotate_keys: bool,
+    /// Most tokens background work may spend in a day.
+    #[serde(skip)]
+    pub background_daily_tokens: usize,
     #[serde(rename = "inputTokens")]
     pub input_tokens: usize,
 }
@@ -88,6 +93,8 @@ impl Store {
             theme: self.value("theme", Theme::System),
             learn: self.value("learn", true),
             background_models: self.value("background_models", true),
+            rotate_keys: self.value("rotate_keys", false),
+            background_daily_tokens: self.value("background_daily_tokens", 60_000),
             background_providers: match self.get("background_providers", "") {
                 saved if saved.is_empty() => BACKGROUND_PROVIDERS.map(String::from).into(),
                 saved => serde_json::from_str(&saved).unwrap_or_default(),
@@ -135,6 +142,9 @@ impl Store {
             }
             if let Some(v) = patch.learn {
                 self.set("learn", v)?;
+            }
+            if let Some(v) = patch.rotate_keys {
+                self.set("rotate_keys", v)?;
             }
             if let Some(v) = patch.background_models {
                 self.set("background_models", v)?;

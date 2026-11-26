@@ -367,12 +367,12 @@ fn first_version_databases_are_backed_up_and_upgraded() {
     let s = Store::open(&file).unwrap();
     assert_eq!(s.memories(&Default::default()).unwrap().len(), 1);
     assert_eq!(s.message(1).unwrap().content, "I live in Nashik.");
-    let backup = rusqlite::Connection::open(d.path().join("oscar.before-v4.sqlite")).unwrap();
+    let backup = rusqlite::Connection::open(d.path().join("oscar.before-v5.sqlite")).unwrap();
     let version: i64 = backup
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 1);
-    assert_eq!(s.number("PRAGMA user_version", []).unwrap(), 4);
+    assert_eq!(s.number("PRAGMA user_version", []).unwrap(), 5);
 }
 
 // ---- Compaction ----
@@ -461,7 +461,6 @@ fn a_rebuilt_summary_drops_the_forgotten_fact_and_keeps_the_rest() {
         kind: "fact".into(),
         text: text.into(),
         sources: vec![id],
-        terms: String::new(),
     };
     s.summarise(
         episode.id,
@@ -497,7 +496,7 @@ fn v3_memory_work_and_redaction_carry_forward_exactly() {
     db.execute_batch(include_str!("v3.sql")).unwrap();
     drop(db);
     let s = Store::open(&file).unwrap();
-    assert!(d.path().join("oscar.before-v4.sqlite").exists());
+    assert!(d.path().join("oscar.before-v5.sqlite").exists());
     let seen = recall(&s, "Where do I live and what is in Pune, and my manager?");
     assert!(!seen.contains("I live in Pune"), "{seen}");
     assert!(seen.contains("The Pune meetup has forty people"), "{seen}");

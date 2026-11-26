@@ -128,7 +128,7 @@ impl Store {
         if let Some(old) = &old {
             if old.text == new.quote || old.value.eq_ignore_ascii_case(&value) {
                 // The same fact again: one memory, stated in two places.
-                self.mark_text(new.source, &new.quote, old.id)?;
+                self.mark_statement(new.source, &new.quote, &old.value, old.id)?;
                 return Ok(old.id);
             }
             if old.source > new.source {
@@ -153,7 +153,7 @@ impl Store {
                 params![key, new.quote, new.source, old.as_ref().map(|o| o.id), value, aliases, new.statement, new.occurred],
             )?;
             let id = self.db.last_insert_rowid();
-            self.mark_text(new.source, &new.quote, id)?;
+            self.mark_statement(new.source, &new.quote, &value, id)?;
             self.memory_changed(old.iter().map(|o| o.id))?;
             Ok(id)
         })
@@ -212,7 +212,7 @@ impl Store {
         self.set("memory_revision", self.revision() + 1)?;
         for memory in replaced {
             for message in self.messages_stating(memory)? {
-                self.drop_derived(message)?;
+                self.rebuild_episodes(message)?;
             }
         }
         Ok(())

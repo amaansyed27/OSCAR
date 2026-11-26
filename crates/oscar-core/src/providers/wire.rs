@@ -1,4 +1,4 @@
-use super::{adapters::event_text, Protocol};
+use super::{adapters::event_text, tools, Protocol};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 #[derive(Default, Debug)]
@@ -7,6 +7,7 @@ pub struct Event {
     pub done: bool,
     pub output_limit: bool,
     pub usage: Value,
+    pub calls: Vec<tools::CallDelta>,
 }
 pub struct Decoder {
     protocol: Protocol,
@@ -91,7 +92,7 @@ impl Decoder {
                     .as_str()
                     .unwrap_or("")
                     .to_owned();
-                events.push(Event{text,output_limit:data["messageStop"]["stopReason"]=="max_tokens",done:!data["messageStop"].is_null(),usage:if data["metadata"]["usage"].is_object(){json!({"prompt_tokens":data["metadata"]["usage"]["inputTokens"],"completion_tokens":data["metadata"]["usage"]["outputTokens"]})}else{Value::Null}});
+                events.push(Event{calls:vec![],text,output_limit:data["messageStop"]["stopReason"]=="max_tokens",done:!data["messageStop"].is_null(),usage:if data["metadata"]["usage"].is_object(){json!({"prompt_tokens":data["metadata"]["usage"]["inputTokens"],"completion_tokens":data["metadata"]["usage"]["outputTokens"]})}else{Value::Null}});
             }
             return Ok(events);
         }
@@ -176,6 +177,7 @@ impl Decoder {
             usage = json!({"prompt_tokens":v["delta"]["usage"]["tokens"]["input_tokens"],"completion_tokens":v["delta"]["usage"]["tokens"]["output_tokens"]});
         }
         Ok(Event {
+            calls: tools::deltas(self.protocol, &v),
             text: event_text(self.protocol, &v).unwrap_or_default(),
             output_limit,
             done: v["type"] == "message_stop"

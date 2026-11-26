@@ -32,12 +32,3 @@ CREATE TRIGGER episode_search_insert AFTER INSERT ON episode_items BEGIN
 CREATE TRIGGER episode_search_delete AFTER DELETE ON episode_items BEGIN
   DELETE FROM episode_search WHERE rowid=old.id; END;
 
-DROP TRIGGER IF EXISTS round_search_insert;
-DROP TRIGGER IF EXISTS round_search_delete;
-DROP TABLE IF EXISTS round_search;
-CREATE VIRTUAL TABLE round_search USING fts5(terms, tokenize='porter unicode61');
-CREATE TRIGGER round_search_insert AFTER INSERT ON round_terms BEGIN
-  DELETE FROM round_search WHERE rowid=new.message;
-  INSERT INTO round_search(rowid,terms) VALUES(new.message,new.terms); END;
-CREATE TRIGGER round_search_delete AFTER DELETE ON round_terms BEGIN
-  DELETE FROM round_search WHERE rowid=old.message; END;

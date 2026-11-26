@@ -52,12 +52,15 @@ impl Runtime {
                 pages = render => pages??,
             });
         }
-        let sees = plan
-            .targets
-            .first()
-            .is_some_and(|t| t.spec.vision == Some(true));
+        let first = plan.targets.first();
+        let sees = first.is_some_and(|t| t.spec.vision == Some(true));
+        // A model that can call tools looks, reads and searches when it decides to.
+        let tooled = first.is_some_and(|t| {
+            t.spec.tools == Some(true)
+                && crate::providers::tools::supports_tools(t.provider.protocol)
+        });
         let mut visual = None;
-        if !images.is_empty() && (has_previews || !sees) {
+        if !tooled && !images.is_empty() && (has_previews || !sees) {
             let (observations, usage) =
                 adapters::inspect_visuals(&self.platform, &intake.text, &images, cancel).await?;
             *requests += usage["answer_requests"].as_i64().unwrap_or(1);
@@ -73,16 +76,26 @@ impl Runtime {
             });
             images.clear();
         }
+        if tooled && !sees {
+            images.clear();
+        }
         if !images.is_empty() {
             plan.targets.retain(|t| t.spec.vision == Some(true));
         }
-        let research =
-            research::research(&self.platform, &intake.text, &plan.decision, cancel).await?;
+        let forced = self.settings().await?.search_mode == crate::domain::SearchMode::On;
+        let research = if tooled && !forced {
+            research::Research::default()
+        } else {
+            research::research(&self.platform, &intake.text, &plan.decision, cancel).await?
+        };
         Ok(Gathered {
             documents: found.passages,
             images,
             visual,
             research,
+            activity: vec![],
+            recalled_messages: vec![],
+            recalled_memories: vec![],
         })
     }
 }

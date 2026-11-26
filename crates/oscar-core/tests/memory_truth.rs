@@ -100,10 +100,24 @@ async fn attributed_reply(
         }
         let data = learning_data(request);
         let turn = &data["turns"][0];
-        let restates: Vec<_> = restated
+        // The model names sentences by number.
+        let numbers: Vec<usize> = turn["oscar"]
+            .as_array()
+            .unwrap()
             .iter()
-            .map(|quote| json!({"memory": turn["saw"][0], "quote": quote}))
+            .enumerate()
+            .filter(|(_, line)| {
+                restated
+                    .iter()
+                    .any(|r| line.as_str().unwrap().ends_with(r.as_str()))
+            })
+            .map(|(i, _)| i + 1)
             .collect();
+        let restates: Vec<_> = if numbers.is_empty() {
+            vec![]
+        } else {
+            vec![json!({"memory": turn["saw"][0], "sentences": numbers})]
+        };
         json!({"turns":[{"source":turn["source"],"restates":restates}]}).to_string()
     });
     let rt = fixture.runtime();
@@ -153,6 +167,85 @@ fn before_a_model_has_looked_replies_lose_only_sentences_with_the_fact() {
     let text = |id| s.recallable(&s.message(id).unwrap(), false).unwrap();
     assert!(!text(seen).contains("Pune") && text(seen).contains("opens at 8"));
     assert!(text(unseen).contains("film festival"));
+}
+
+#[test]
+fn a_correction_hides_only_the_value_it_replaces() {
+    let (_d, s) = fresh();
+    let id = user(
+        &s,
+        "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+    );
+    let old = s
+        .save_memory(&new(
+            "travel.kochi_flight",
+            "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+            id,
+            "14 December",
+        ))
+        .unwrap();
+    correct(
+        &s,
+        "travel.kochi_flight",
+        old,
+        "The Kochi flight moved to 16 December.",
+        "16 December",
+    );
+    bury(&s);
+    let seen = recall(&s, "Which seat do I have on the Kochi flight?");
+    assert!(seen.contains("seat 21A"), "{seen}");
+    assert!(!seen.contains("14 December"), "{seen}");
+    let again = recall(&s, "When is my Kochi flight?");
+    assert!(again.contains("16 December"), "{again}");
+}
+
+#[tokio::test]
+async fn a_correction_carries_forward_the_details_it_did_not_change() {
+    let messages = [
+        "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+        "Correction: the Kochi flight moved to 16 December, same flight number.",
+    ];
+    let (_f, rt) = converse(&messages, |data| {
+        let turn = &data["turns"][0];
+        match data["existing"][0]["id"].as_i64() {
+            None => json!({"memories":[{"op":"remember","key":"travel.kochi_flight","quote":turn["owner"],"value":turn["owner"]}]}),
+            Some(id) => json!({"memories":[
+                {"op":"remember","key":"travel.kochi_flight","quote":"the Kochi flight moved to 16 December","value":"16 December","replaces":id,
+                 "statement":"The owner's Kochi flight is on 16 December, IndiGo 6E-532, seat 21A."},
+            ]}),
+        }
+    })
+    .await;
+    let seen = rt
+        .db(|s| {
+            bury(s);
+            Ok(recall(s, "Which seat do I have on the Kochi flight?"))
+        })
+        .await
+        .unwrap();
+    assert!(seen.contains("seat 21A"), "{seen}");
+    assert!(!seen.contains("14 December"), "{seen}");
+}
+#[tokio::test]
+async fn a_correction_cannot_invent_details_the_owner_never_gave() {
+    let messages = [
+        "Booked the Kochi flight for 14 December.",
+        "Correction: the Kochi flight moved to 16 December.",
+    ];
+    let (_f, rt) = converse(&messages, |data| {
+        let turn = &data["turns"][0];
+        match data["existing"][0]["id"].as_i64() {
+            None => json!({"memories":[{"op":"remember","key":"travel.kochi_flight","quote":turn["owner"]}]}),
+            Some(id) => json!({"memories":[
+                {"op":"remember","key":"travel.kochi_flight","quote":"the Kochi flight moved to 16 December","value":"16 December","replaces":id,
+                 "statement":"The owner's Kochi flight is on 16 December in seat 44F."},
+            ]}),
+        }
+    })
+    .await;
+    let kept = rt.read(|s| s.memories(&Default::default())).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].statement.is_empty(), "{:?}", kept[0].statement);
 }
 
 // ---- Problem 2: test vocabulary baked into production ----
@@ -299,8 +392,7 @@ async fn converse(
             let data = learning_data(request);
             let mut lesson = teach(&data);
             lesson["source"] = data["turns"][0]["source"].clone();
-            let state = lesson["state"].take();
-            json!({"turns": [lesson], "state": state}).to_string()
+            json!({"turns": [lesson]}).to_string()
         }
     });
     let rt = fixture.runtime();
@@ -518,13 +610,11 @@ async fn forgetting_leaves_no_residue_in_any_derived_tier() {
     let (_f, rt) = converse(&messages, |data| {
         let turn = &data["turns"][0];
         if !turn["owner"].as_str().unwrap().contains("locker") {
-            return json!({"terms":"fitness hours"});
+            return json!({});
         }
         json!({
-            "terms":"QX7781 gym cupboard combination",
             "memories":[{"op":"remember","key":"gym.locker","quote":"My locker code is QX7781","value":"QX7781","statement":"The owner's locker code is QX7781.","when":"2027-01-01","aliases":"cupboard combination QX7781"}],
-            "tasks":[{"op":"open","text":"Renew locker QX7781"}],
-            "state":[{"kind":"reference","text":"Locker code QX7781","sources":[turn["source"]]}]
+            "tasks":[{"op":"open","text":"Renew locker QX7781"}]
         })
     })
     .await;
@@ -538,15 +628,9 @@ async fn forgetting_leaves_no_residue_in_any_derived_tier() {
                 kind: "fact".into(),
                 text: "Locker code is QX7781".into(),
                 sources: vec![1],
-                terms: "QX7781".into(),
             }],
         )?;
         assert!(derived_tiers(s).contains("QX7781"));
-        assert_eq!(
-            s.brief()?.len(),
-            1,
-            "a turn without a state keeps the brief"
-        );
         let memory = s.memories(&Default::default())?.remove(0);
         assert_eq!(memory.occurred.as_deref(), Some("2027-01-01"));
         s.forget(memory.id)?;
@@ -565,47 +649,36 @@ async fn forgetting_leaves_no_residue_in_any_derived_tier() {
     .unwrap();
 }
 #[tokio::test]
-async fn the_brief_carries_current_work_with_sources_and_rejects_inventions() {
-    let (_f, rt) = converse(
-        &["I'm drafting the Leiden scholarship essay; limit 800 words."],
-        |data| {
-            let source = &data["turns"][0]["source"];
-            json!({"state":[
-                {"kind":"focus","text":"Drafting the Leiden scholarship essay","sources":[source]},
-                {"kind":"requirement","text":"At most 800 words","sources":[source]},
-                {"kind":"reference","text":"Due 14 March","sources":[source]},
-                {"kind":"focus","text":"No source","sources":[404]},
-                {"kind":"gossip","text":"Not a kind","sources":[source]}
-            ]})
-        },
-    )
-    .await;
-    let brief = rt.read(|s| s.brief()).await.unwrap();
-    let lines: Vec<&str> = brief.iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(
-        lines,
-        ["Drafting the Leiden scholarship essay", "At most 800 words"]
-    );
-    let seen = rt.read(|s| Ok(recall(s, "continue"))).await.unwrap();
-    assert!(seen.contains("800 words"));
-    rt.db(|s| s.reset_context()).await.unwrap();
-    assert!(rt.read(|s| s.brief()).await.unwrap().is_empty());
-}
-#[tokio::test]
-async fn a_turn_is_found_by_words_it_never_used() {
-    let (_f, rt) = converse(
-        &["Tell me about the Harappan drains."],
-        |_| json!({"terms":"ancient sewage plumbing sanitation Indus"}),
-    )
-    .await;
+async fn a_failing_summary_never_touches_a_reply() {
+    let fixture = Fixture::new(|request| {
+        if request["stream"] == true {
+            "Here is your answer.".into()
+        } else {
+            "this is not json".into()
+        }
+    });
+    let rt = fixture.runtime();
     rt.db(|s| {
-        bury(s);
-        let seen = recall(s, "What did I ask about old sanitation?");
-        assert!(seen.contains("Harappan"), "{seen}");
-        Ok(())
+        s.set("input_tokens", 8000)?;
+        for i in 0..40 {
+            user(s, &format!("Note {i} about the garden."));
+        }
+        s.set("episode_tokens", 99_999)
     })
     .await
     .unwrap();
+    for _ in 0..4 {
+        rt.maintain_now().await.ok();
+    }
+    let episodes = rt.read(|s| s.episodes()).await.unwrap();
+    assert!(!episodes.is_empty(), "compaction ran");
+    assert!(
+        episodes.iter().all(|e| !e.summarised),
+        "plain extracts stay"
+    );
+    assert!(episodes[0].items.iter().all(|i| i.text.starts_with("Note")));
+    let reply = rt.send(say("What should I plant?")).await.unwrap();
+    assert_eq!(reply.assistant.content, "Here is your answer.");
 }
 
 // ---- The owner decides what free models may read ----

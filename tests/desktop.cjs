@@ -17,6 +17,10 @@ async function launch() {
   page = await app.firstWindow();
   page.on("pageerror", (e) => log.push({ uiError: e.message }));
   await page.locator("html[data-theme]").waitFor();
+  // A fresh install learns only once the owner says their keys are free accounts.
+  await page.evaluate(() =>
+    window.oscar.credentialAction({ id: "environment", free_account: true }),
+  );
 }
 async function ask(text, retryId) {
   await page.locator("[data-page=conversation]").click();

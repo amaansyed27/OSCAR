@@ -4,19 +4,47 @@
 
 ## Measured recall, 2026-11-26
 
-Fictional data, questions worded differently from the original statements, 24 facts used while building and 16 held out. The measure is whether the needed words reached the context, not whether a model answered correctly. Learning ran live on Groq `gpt-oss-120b`; run it with `cargo run -p oscar-core --example recall_eval`.
+### 300-turn history, v0.3 against v0.4
 
-| Situation | Tuned (24) | Held out (16) |
-| --- | --- | --- |
-| Compacted, nothing learned | 5 | 0 |
-| All turns learned, 8,000 tokens, before the research changes | 23 | 16 (newest in the data) |
-| All turns learned, 3,000 tokens, before the research changes | 14 | 16 (newest in the data) |
-| 66 of 80 turns learned, sets mixed, 8,000 tokens | 17 | 14 |
-| Same, 3,000 tokens | 16 | 13 |
-| Same, with 300 newer unrelated memories, either budget | 11 | 7 |
+A fictional owner's 300 turns over work, health logistics, travel, a hardware purchase and a project with open tasks ([persona.json](../tests/data/persona.json)). 24 questions, each kind asked twice, once in different words. A question passes when the needed words reach the model's context and forbidden ones do not (a forgotten fact must not come back; a corrected one must not appear as current). This measures retrieval, not the final answer. Both versions learned through their own code, live, on Groq `gpt-oss-120b`. Compaction ran through its real trigger, with the threshold lowered; it produced 3 episodes, all summarised by the model.
 
-In the full run 39 of 40 facts were learned; an insurance renewal was missed. In the partial run the last 14 turns were never read, so their facts could not be found. Word matching with learned synonyms is not enough once memory holds hundreds of facts. That is the main open problem in LRA.
+| Question kind | v0.3 before | v0.3 after | v0.4 before | v0.4 after | v0.4 after, 3,000 tokens |
+| --- | --- | --- | --- | --- | --- |
+| Exact identifier | 2/4 | 2/4 | 4/4 | 4/4 | 4/4 |
+| Open task | 3/4 | 3/4 | 4/4 | 4/4 | 4/4 |
+| Decision and its reason | 3/4 | 3/4 | 4/4 | 4/4 | 4/4 |
+| Fact later corrected | 1/4 | 1/4 | 4/4 | 4/4 | 4/4 |
+| Fact forgotten (must not return) | 0/2 | 0/2 | 2/2 | 2/2 | 2/2 |
+| Health, travel, hardware | 4/6 | 4/6 | 4/6 | 4/6 | 4/6 |
+| **Total** | **13/24** | **13/24** | **22/24** | **22/24** | **22/24** |
 
+v0.3 queued learning for only 34 of 300 turns, because a keyword rule decided which turns to read, and kept 6 memories. v0.4 read every turn in 31 requests and kept 24 memories and 3 tasks, with no failed requests (105,043 background tokens).
+
+v0.4's two misses were the flight seat. The learning model recorded a whole sentence as one fact; when the owner later corrected the date, hiding the old fact hid the seat with it. Two fixes followed, tested with fixtures and not yet re-measured live: a correction now hides only the words of the value it replaces when a narrower value was recorded, and a correction's restated fact may keep details from the memory it replaces (never new numbers or codes).
+
+Run it with `cargo run -p oscar-core --example persona_new` and, for v0.3, the runner in `.oscar/old-v03` described in the example's header.
+
+### Forgetting paraphrases, live
+
+`cargo test -p oscar-core --test live_memory -- --ignored`. A reply that paraphrases a forgotten fact must lose that sentence; a reply of general knowledge that shares a word must not. With attribution at learning time alone, the paraphrase was missed in 1 of 3 runs. Adding a focused check when the owner forgets removed it in 4 of 4 runs; in those runs general knowledge about the same city was also hidden once in 4. The failure leans towards hiding too much, never too little.
+
+### Earlier 40-fact run
+
+With 300 unrelated memories added, word matching found 11 of 24 and 7 of 16 facts. Large memory sets remain the open problem.
+
+## What the research changed
+
+[RESEARCH.md](RESEARCH.md) credits each source. Something was kept only if it improved the numbers above, or fixed a failure they exposed.
+
+| Idea | Source | Decision | Why |
+| --- | --- | --- | --- |
+| Short contexts, compact by the owner's context size, the full record readable on demand | Belcak et al. 2026 | Adopted | Compaction now triggers at three quarters of the owner's context size, and the archive is reachable through the `recall` tool. Recall held at 22/24 at 3,000 tokens. |
+| A running brief of current work instead of a summary | Belcak et al. 2026 | Rejected | Removing it changed nothing at either budget, and it cost a third of every learning request. |
+| Index each turn by extracted facts and synonyms | LongMemEval | Rejected for turns, kept for memories | Extra per-turn search terms changed nothing; memory aliases are what carried the reworded questions. |
+| Self-contained statements beside exact quotes | EMem, SimpleMem | Kept | No change to retrieval, but needed to carry unchanged details through a correction. |
+| When something happens, separate from when it was said | Temporal Semantic Memory | Kept | Cheap, and shown with every fact; no question here tested it. |
+| Purge every derived copy on forgetting, by provenance | Agentic Unlearning, Forgetting Residue, AfterDeleteBench | Adopted | A test checks every derived table for the forgotten value; the focused check closes paraphrases. |
+| Dense embeddings | EMem, SimpleMem | Not yet | The owner approved a small local model. It waits for a memory set large enough to show the gap, which the 300-memory run above does. |
 
 LRA is the continuity layer for OSCAR's single desktop conversation. It retains original chat and builds a bounded, source-linked context for each answer. The original expansion of “LRA” is unconfirmed.
 

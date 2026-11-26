@@ -14,7 +14,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS active_key ON memories(key) WHERE state='activ
 CREATE INDEX IF NOT EXISTS memory_state ON memories(state,id);
 
 -- The exact words that state a memory, or that repeat it in a reply. Byte offsets.
-CREATE TABLE IF NOT EXISTS spans(message INTEGER NOT NULL REFERENCES messages(id), first INTEGER NOT NULL, last INTEGER NOT NULL, memory INTEGER NOT NULL REFERENCES memories(id), PRIMARY KEY(message,first,last,memory));
+-- part: 'quote' for the whole statement, 'value' for the words a correction replaces.
+CREATE TABLE IF NOT EXISTS spans(message INTEGER NOT NULL REFERENCES messages(id), first INTEGER NOT NULL, last INTEGER NOT NULL, memory INTEGER NOT NULL REFERENCES memories(id), part TEXT NOT NULL DEFAULT 'quote', PRIMARY KEY(message,first,last,memory));
 CREATE INDEX IF NOT EXISTS span_memory ON spans(memory);
 -- Memories a reply could see. Attributed means its spans are known exactly.
 CREATE TABLE IF NOT EXISTS reply_memories(message INTEGER NOT NULL REFERENCES messages(id), memory INTEGER NOT NULL REFERENCES memories(id), attributed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(message,memory));
@@ -25,11 +26,6 @@ CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, text TEXT NOT NULL, sou
 CREATE TABLE IF NOT EXISTS episodes(id INTEGER PRIMARY KEY, first INTEGER NOT NULL, last INTEGER NOT NULL, summarised INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS episode_items(id INTEGER PRIMARY KEY, episode INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE, kind TEXT NOT NULL, text TEXT NOT NULL, sources TEXT NOT NULL, terms TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS episode_item ON episode_items(episode);
-
--- A brief for continuing the owner's current work.
-CREATE TABLE IF NOT EXISTS brief(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, sources TEXT NOT NULL);
--- Other words a finished turn can be found by.
-CREATE TABLE IF NOT EXISTS round_terms(message INTEGER PRIMARY KEY REFERENCES messages(id), terms TEXT NOT NULL);
 
 -- Turns waiting to be learned from.
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, source INTEGER UNIQUE, revision INTEGER, state TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, error TEXT);

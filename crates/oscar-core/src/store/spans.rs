@@ -29,6 +29,30 @@ impl Store {
     pub(super) fn mark_quote(&self, m: &Memory, message: i64) -> Result<()> {
         self.mark_text(message, &m.quote, m.id)
     }
+    /// Links a statement to its memory, and separately the words that carry its value,
+    /// so a correction hides only what it corrects.
+    pub fn mark_statement(
+        &self,
+        message: i64,
+        quote: &str,
+        value: &str,
+        memory: i64,
+    ) -> Result<()> {
+        let content = self.message(message)?.content;
+        let Some((first, last)) = crate::text::locate(&content, quote) else {
+            return Ok(());
+        };
+        self.mark_span(message, first, last, memory)?;
+        let narrower = !value.is_empty() && value.len() < quote.len();
+        if let (true, Some((a, b))) = (narrower, crate::text::locate(&content[first..last], value))
+        {
+            self.db.execute(
+                "INSERT OR IGNORE INTO spans(message,first,last,memory,part) VALUES(?,?,?,?,'value')",
+                params![message, (first + a) as i64, (first + b) as i64, memory],
+            )?;
+        }
+        Ok(())
+    }
     /// Links exact words in a message to a memory.
     pub fn mark_text(&self, message: i64, words: &str, memory: i64) -> Result<()> {
         let content = self.message(message)?.content;
@@ -36,6 +60,13 @@ impl Store {
             self.mark_span(message, first, last, memory)?;
         }
         Ok(())
+    }
+    /// Replies written with this memory in view, newest first.
+    pub fn replies_that_saw(&self, memory: i64, limit: i64) -> Result<Vec<Message>> {
+        self.messages_where(
+            "JOIN reply_memories r ON r.message=m.id WHERE r.memory=? ORDER BY m.id DESC LIMIT ?",
+            [memory, limit],
+        )
     }
     /// Records that a reply was written with these memories in view.
     pub fn note_memories(&self, reply: i64, memories: &[i64]) -> Result<()> {
@@ -115,7 +146,9 @@ impl Store {
     }
     fn hidden(&self, message: i64, historical: bool) -> Result<Vec<(usize, usize)>> {
         let mut spans: Vec<(usize, usize)> = self.rows(
-            "SELECT s.first,s.last FROM spans s JOIN memories m ON m.id=s.memory WHERE s.message=? AND (m.state='forgotten' OR (?=0 AND m.state='superseded')) ORDER BY s.first",
+            // Forgetting hides the whole statement. A correction hides the value it replaced,
+            // or the whole statement when no narrower value was recorded.
+            "SELECT s.first,s.last FROM spans s JOIN memories m ON m.id=s.memory WHERE s.message=?1 AND (m.state='forgotten' OR (?2=0 AND m.state='superseded' AND (s.part='value' OR NOT EXISTS(SELECT 1 FROM spans v WHERE v.memory=s.memory AND v.message=s.message AND v.part='value')))) ORDER BY s.first",
             params![message, historical],
             |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
         )?;

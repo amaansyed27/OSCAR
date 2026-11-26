@@ -136,7 +136,7 @@ pub fn rank(
         });
     }
     if models.is_empty() {
-        return Err(anyhow!(match mode{"free"=>"No verified free model with suitable capabilities is available. Free mode never uses paid inference.","super"=>"No suitable model has recorded quality evidence. Add an evaluation rating in AI Providers or choose a manual model.",_=>"No suitable model has known pricing and capabilities. Refresh AI Providers or choose a model manually."}));
+        return Err(anyhow!(match mode{"free"=>"No free model that passed a live check fits this request. Run the model check in Settings → Providers. Free mode never uses paid inference.","super"=>"No suitable model has recorded quality evidence. Add an evaluation rating in AI Providers or choose a manual model.",_=>"No suitable model has known pricing and capabilities. Refresh AI Providers or choose a model manually."}));
     }
     Ok(models)
 }
@@ -175,7 +175,28 @@ pub fn personalization(p: &Personalization) -> String {
     )
 }
 
+/// Providers that cannot charge an account without a payment method. On these, a free
+/// account is free whatever the list price says. Others can bill a key that holds credit.
+const CANNOT_BILL_FREE_ACCOUNTS: [&str; 4] = ["groq", "gemini", "nvidia", "ollama"];
+
+pub fn bills_free_accounts(provider: &str) -> bool {
+    !CANNOT_BILL_FREE_ACCOUNTS.contains(&provider)
+}
+
 impl Platform {
+    /// Whether this model costs nothing through the owner's keys.
+    pub fn free_here(&self, spec: &Spec) -> bool {
+        if spec.input_price == Some(0.) && spec.output_price == Some(0.) {
+            return true;
+        }
+        let priced = [spec.input_price, spec.output_price]
+            .iter()
+            .any(|p| p.is_some_and(|p| p > 0.));
+        let free_key = self
+            .free_credentials(&spec.provider)
+            .is_ok_and(|k| !k.is_empty());
+        free_key && !(priced && bills_free_accounts(&spec.provider))
+    }
     /// The model as it costs through a key on a free account. A model with a known price
     /// above zero is never treated as free, whatever the owner says about the account.
     fn on_account(&self, mut spec: Spec, chosen: Option<&str>) -> Result<(Spec, Option<String>)> {
@@ -187,7 +208,8 @@ impl Platform {
             .into_iter()
             .filter(|id| chosen.is_none_or(|c| c == id))
             .find(|id| self.credential(&spec.provider, Some(id)).is_ok());
-        if let (Some(key), false) = (key, priced) {
+        let charged = priced && bills_free_accounts(&spec.provider);
+        if let (Some(key), false) = (key, charged) {
             spec.input_price = Some(0.);
             spec.output_price = Some(0.);
             spec.free = true;
@@ -266,7 +288,11 @@ impl Platform {
         if let Some(mode) = automatic {
             let mut specs = vec![];
             for m in self.models(None)? {
-                if m.enabled && self.credential(&m.spec.provider, None).is_ok() {
+                // Automatic choices draw only on models that answered a live check.
+                let ready = m.enabled
+                    && self.verified(&m.spec.id)
+                    && self.credential(&m.spec.provider, None).is_ok();
+                if ready || (m.enabled && m.spec.provider == "fixture") {
                     specs.push(self.on_account(m.spec, None)?.0);
                 }
             }

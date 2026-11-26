@@ -22,7 +22,14 @@ pub struct CredentialSummary {
     pub last_error: Option<String>,
     pub duplicate: i64,
     pub free_account: bool,
+    pub last_check: Option<i64>,
+    pub last_check_status: Option<String>,
 }
+
+/// How long a rejected key waits before it is tried again on its own.
+const DEAD_FOR: i64 = 30 * 86_400;
+/// A limit not tied to one model.
+const ANY_MODEL: &str = "*";
 
 fn fingerprint(secret: &str) -> String {
     format!("{:x}", Sha256::digest(secret.as_bytes()))
@@ -65,7 +72,7 @@ impl Platform {
     }
     pub fn credentials(&self, provider: &str) -> Result<Vec<CredentialSummary>> {
         self.store().rows(
-            "SELECT c.id,c.nickname,c.source,c.enabled,c.cooldown_until,c.last_success,c.last_error,(SELECT count(*) FROM cloud_credentials d WHERE d.provider=c.provider AND d.fingerprint=c.fingerprint)>1,c.free_account FROM cloud_credentials c WHERE c.provider=? ORDER BY c.id",
+            "SELECT c.id,c.nickname,c.source,c.enabled,c.cooldown_until,c.last_success,c.last_error,(SELECT count(*) FROM cloud_credentials d WHERE d.provider=c.provider AND d.fingerprint=c.fingerprint)>1,c.free_account,c.last_check,c.last_check_status FROM cloud_credentials c WHERE c.provider=? ORDER BY c.id",
             [provider],
             |r| {
                 Ok(CredentialSummary {
@@ -78,22 +85,37 @@ impl Platform {
                     last_error: r.get(6)?,
                     duplicate: r.get(7)?,
                     free_account: r.get(8)?,
+                    last_check: r.get(9)?,
+                    last_check_status: r.get(10)?,
                 })
             },
         )
     }
     /// An enabled key that is not cooling down, with its ID.
     pub fn credential(&self, provider: &str, preferred: Option<&str>) -> Result<(String, String)> {
+        self.credential_for(provider, preferred, None)
+    }
+    /// As `credential`, skipping keys that are waiting out a limit on this model.
+    pub fn credential_for(
+        &self,
+        provider: &str,
+        preferred: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<(String, String)> {
         if self.provider(provider).is_ok_and(|p| p.auth == Auth::None) {
             return Ok(("anonymous".into(), String::new()));
         }
+        let rotate = self.store().settings().rotate_keys;
         let candidates: Vec<(String, String, Option<String>)> = self.store().rows(
-            "SELECT id,source,secret FROM cloud_credentials WHERE provider=? AND enabled=1 AND cooldown_until<=? ORDER BY last_success DESC,id",
-            params![provider, chrono::Utc::now().timestamp()],
+            "SELECT id,source,secret FROM cloud_credentials WHERE provider=?1 AND enabled=1 AND cooldown_until<=?2 ORDER BY CASE WHEN ?3 THEN coalesce(last_used,'') END, last_success DESC, id",
+            params![provider, chrono::Utc::now().timestamp(), rotate],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         for (id, source, sealed) in candidates {
             if preferred.is_some_and(|p| p != id) {
+                continue;
+            }
+            if self.limit_left(&id, model.unwrap_or(ANY_MODEL)).is_some() {
                 continue;
             }
             let secret = match source.strip_prefix("environment:") {
@@ -177,9 +199,17 @@ impl Platform {
         if change.remove && source.is_some_and(|s| !is_environment(&s)) {
             s.db.execute("DELETE FROM cloud_credentials WHERE id=?", [&change.id])?;
         } else if change.remove || change.enabled.is_some() {
+            let enabled = !change.remove && change.enabled == Some(true);
+            if enabled {
+                s.db.execute(
+                    "DELETE FROM model_cooldowns WHERE credential=?",
+                    [&change.id],
+                )?;
+            }
+            // Re-enabling is how the owner says a set-aside key is worth trying again.
             s.db.execute(
-                "UPDATE cloud_credentials SET enabled=? WHERE id=?",
-                params![!change.remove && change.enabled == Some(true), change.id],
+                "UPDATE cloud_credentials SET enabled=?1,cooldown_until=CASE WHEN ?1 THEN 0 ELSE cooldown_until END,last_error=CASE WHEN ?1 THEN NULL ELSE last_error END WHERE id=?2",
+                params![enabled, change.id],
             )?;
         }
         Ok(())
@@ -192,25 +222,91 @@ impl Platform {
             |r| r.get(0),
         )
     }
+    /// What a response says about the key that made it.
     pub fn record_status(&self, id: &str, status: u16, retry: u64) -> Result<()> {
         let s = self.store();
         let now = chrono::Utc::now().timestamp();
         match status {
-            // The limit belongs to the account. Rotating keys to evade it is not allowed.
-            429 => s.db.execute(
-                "UPDATE cloud_credentials SET cooldown_until=?,last_error='Rate limited' WHERE provider=(SELECT provider FROM cloud_credentials WHERE id=?)",
-                params![now + retry.max(1) as i64, id],
-            )?,
+            // A rate limit belongs to the account. Other accounts' keys are not used to get
+            // around it unless the owner turned that on; providers' terms often forbid it.
+            // Outside model calls (listing, search) a limit holds the whole key.
+            429 => {
+                drop(s);
+                return self.record_limit(id, ANY_MODEL, retry);
+            }
+            // A rejected key is set aside until the owner replaces or re-enables it.
             401 | 403 => s.db.execute(
-                "UPDATE cloud_credentials SET last_error='Credential rejected',cooldown_until=? WHERE id=?",
-                params![now + 300, id],
+                "UPDATE cloud_credentials SET last_error='Rejected by the provider',cooldown_until=? WHERE id=?",
+                params![now + DEAD_FOR, id],
             )?,
             200..=299 => s.db.execute(
-                "UPDATE cloud_credentials SET last_success=datetime('now'),last_error=NULL WHERE id=?",
+                "UPDATE cloud_credentials SET last_success=datetime('now'),last_used=datetime('now'),last_error=NULL WHERE id=?",
                 [id],
             )?,
-            _ => 0,
+            _ => s.db.execute(
+                "UPDATE cloud_credentials SET last_used=datetime('now') WHERE id=?",
+                [id],
+            )?,
         };
+        Ok(())
+    }
+    /// A model hit its limit on this key. A limit belongs to the account: other keys of the
+    /// provider wait too, unless the owner allowed moving to another key.
+    pub fn record_limit(&self, id: &str, model: &str, retry: u64) -> Result<()> {
+        let s = self.store();
+        let rotate = s.settings().rotate_keys;
+        let until = chrono::Utc::now().timestamp() + retry.max(1) as i64;
+        s.db.execute(
+            "INSERT OR REPLACE INTO model_cooldowns SELECT id,?2,?3 FROM cloud_credentials WHERE id=?1 OR (?4=0 AND provider=(SELECT provider FROM cloud_credentials WHERE id=?1))",
+            params![id, model, until, rotate],
+        )?;
+        Ok(())
+    }
+    /// Seconds until this model may be asked again on this key.
+    pub fn limit_left(&self, id: &str, model: &str) -> Option<u64> {
+        let until: Option<i64> = self
+            .store()
+            .row(
+                "SELECT max(until) FROM model_cooldowns WHERE credential=?1 AND model IN (?2,'*')",
+                params![id, model],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten()
+            .flatten();
+        let left = until? - chrono::Utc::now().timestamp();
+        (left > 0).then_some(left as u64)
+    }
+    /// Remembers what the provider says is left, when it says so.
+    pub fn record_quota(&self, credential: &str, model: &str, headers: &HeaderMap) -> Result<()> {
+        let number = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<i64>().ok())
+        };
+        let requests_left = number("x-ratelimit-remaining-requests");
+        let tokens_left = number("x-ratelimit-remaining-tokens");
+        if requests_left.is_none() && tokens_left.is_none() {
+            return Ok(());
+        }
+        let resets = headers
+            .get("x-ratelimit-reset-requests")
+            .and_then(|v| v.to_str().ok())
+            .map(String::from);
+        self.store().db.execute(
+            "INSERT OR REPLACE INTO quota VALUES(?,?,?,?,?,?,?,?)",
+            params![
+                credential,
+                model,
+                requests_left,
+                number("x-ratelimit-limit-requests"),
+                tokens_left,
+                number("x-ratelimit-limit-tokens"),
+                resets,
+                chrono::Utc::now().timestamp()
+            ],
+        )?;
         Ok(())
     }
     pub fn headers(&self, p: &Provider, key: &str) -> Result<HeaderMap> {

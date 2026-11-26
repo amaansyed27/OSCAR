@@ -15,8 +15,6 @@ use std::{
 pub struct Context {
     /// Source-linked facts the owner stated.
     pub memory: Vec<Recalled>,
-    /// Where the owner's current work stands.
-    pub now: Vec<Extract>,
     /// Unfinished and recently finished work.
     pub work: Vec<Work>,
     /// Points from older conversation.
@@ -113,11 +111,7 @@ impl Context {
         let history = self.history.iter().map(|t| t.id);
         let memory = self.memory.iter().map(|m| m.source);
         let work = self.work.iter().map(|w| w.source);
-        let earlier = self
-            .earlier
-            .iter()
-            .chain(&self.now)
-            .flat_map(|e| e.sources.iter().copied());
+        let earlier = self.earlier.iter().flat_map(|e| e.sources.iter().copied());
         history.chain(memory).chain(work).chain(earlier).collect()
     }
     /// Memories behind this context, including those behind the replies it quotes.
@@ -170,7 +164,6 @@ impl Store {
             }),
             budget / 3,
         );
-        let now = packer.share(self.brief()?, budget / 8);
         let work = packer.share(
             tasks.into_iter().map(|t| Work {
                 source: t.resolved_source.unwrap_or(t.source),
@@ -204,7 +197,6 @@ impl Store {
         }
         Ok(Context {
             memory,
-            now,
             work,
             earlier,
             history: history.into_values().collect(),

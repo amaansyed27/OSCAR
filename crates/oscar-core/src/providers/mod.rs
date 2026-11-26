@@ -3,12 +3,16 @@
 pub mod adapters;
 mod auth;
 mod catalog;
+pub use catalog::describe;
+pub mod checks;
 mod credentials;
 pub mod network;
 pub mod research;
 pub mod routing;
 mod search;
 mod secure;
+pub use checks::{Check, Report};
+pub mod tools;
 mod wire;
 
 use crate::store::Store;
@@ -119,6 +123,9 @@ pub struct Spec {
     pub task_quality: HashMap<String, f64>,
     #[serde(default)]
     pub task_evidence: String,
+    /// chat, embedding, audio, image or safety. Unknown until a provider or a check says.
+    #[serde(default)]
+    pub kind: Option<String>,
     pub evidence: String,
 }
 impl Spec {
@@ -144,6 +151,7 @@ impl Spec {
             quality: None,
             task_quality: HashMap::new(),
             task_evidence: String::new(),
+            kind: None,
             evidence: "manual registration; limits/capabilities unknown until supplied or tested"
                 .into(),
         }
@@ -232,6 +240,7 @@ impl Platform {
         spec.output = Some(4000);
         spec.streaming = Some(true);
         spec.structured = Some(true);
+        spec.tools = Some(true);
         spec.input_price = Some(0.);
         spec.output_price = Some(0.);
         spec.free = true;

@@ -793,6 +793,11 @@ api.onEvent((event) => {
     });
     render();
   }
+  if (event.type === "revise") {
+    streamText = "";
+    const body = document.querySelector(`[data-id="${event.id}"] .body`);
+    if (body) body.replaceChildren();
+  }
   if (event.type === "delta") {
     streamText += event.chunk;
     if (!frame)

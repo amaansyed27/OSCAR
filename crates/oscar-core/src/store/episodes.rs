@@ -23,9 +23,6 @@ pub struct Extract {
     pub kind: String,
     pub text: String,
     pub sources: Vec<i64>,
-    /// Other words this might be searched by.
-    #[serde(skip)]
-    pub terms: String,
 }
 
 #[derive(Clone, Debug)]
@@ -43,7 +40,6 @@ pub(super) fn extract(r: &Row<'_>) -> rusqlite::Result<Extract> {
         kind: r.get(0)?,
         text: r.get(1)?,
         sources: serde_json::from_str(&sources).unwrap_or_default(),
-        terms: String::new(),
     })
 }
 
@@ -194,7 +190,6 @@ impl Store {
                     kind: "said".into(),
                     text: truncate(&text, 600),
                     sources: vec![m.id],
-                    terms: String::new(),
                 });
             }
         }
@@ -211,13 +206,12 @@ impl Store {
             .execute("DELETE FROM episode_items WHERE episode=?", [episode])?;
         for item in items {
             self.db.execute(
-                "INSERT INTO episode_items(episode,kind,text,sources,terms) VALUES(?,?,?,?,?)",
+                "INSERT INTO episode_items(episode,kind,text,sources) VALUES(?,?,?,?)",
                 params![
                     episode,
                     item.kind,
                     item.text,
-                    serde_json::to_string(&item.sources)?,
-                    item.terms
+                    serde_json::to_string(&item.sources)?
                 ],
             )?;
         }

@@ -322,6 +322,26 @@ fn provider_wide_cooldowns_do_not_rotate_keys() {
     let (_d, p) = platform();
     p.record_status("groq:GROQ_API_KEY_1", 429, 30).unwrap();
     assert!(p.credential("groq", None).is_err());
+    let rotate = form!("setSettings", SetSettings, {"rotate_keys": true});
+    p.store.lock().unwrap().apply_settings(&rotate).unwrap();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"groq:GROQ_API_KEY_1","enabled":true}),
+    )
+    .unwrap();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"groq:GROQ_API_KEY_2","enabled":true}),
+    )
+    .unwrap();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"groq:GROQ_API_KEY_3","enabled":true}),
+    )
+    .unwrap();
+    p.record_status("groq:GROQ_API_KEY_1", 429, 30).unwrap();
+    let (next, _) = p.credential("groq", None).unwrap();
+    assert_ne!(
+        next, "groq:GROQ_API_KEY_1",
+        "the owner allowed moving to another key"
+    );
     let all = p.providers().unwrap();
     assert!(!json!(all).to_string().contains("test-environment-key"));
 }
@@ -471,19 +491,31 @@ fn image_translation_all_native_families() {
 }
 
 #[test]
-fn a_free_account_covers_unpriced_models_but_never_a_known_price() {
+fn a_free_account_covers_unpriced_models_and_list_prices_only_where_unbillable() {
     let (_d, p) = platform();
-    let spec = |price: Option<f64>| {
-        let mut m = Spec::manual("groq", "some-model");
+    let verify = |id: &str| {
+        p.store
+            .lock()
+            .unwrap()
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO model_checks VALUES(?,'k','chat','works','',0)",
+                [id],
+            )
+            .unwrap();
+    };
+    let spec = |provider: &str, price: Option<f64>| {
+        let mut m = Spec::manual(provider, "some-model");
         m.context = Some(32768);
         m.input_price = price;
         m.output_price = price;
         p.persist(&m, true).unwrap();
+        verify(&m.id);
         p.toggle_model("groq::openai/gpt-oss-20b", false).unwrap();
         p.toggle_model("groq::openai/gpt-oss-120b", false).unwrap();
     };
     let free = || p.targets("auto:free", "hello", false, false, None);
-    spec(None);
+    spec("groq", None);
     assert!(free().is_err(), "nothing is free until the owner says so");
     assert!(p.background_targets().is_err());
     p.change_credential(
@@ -496,10 +528,15 @@ fn a_free_account_covers_unpriced_models_but_never_a_known_price() {
     assert!(p.background_targets().unwrap()[0].private);
     // The flag leaves keys enabled and does not reach the catalogue.
     assert!(p.spec("groq::some-model").unwrap().input_price.is_none());
-    spec(Some(0.2));
+    // Groq cannot bill a free account, so its list price does not make it paid.
+    spec("groq", Some(0.2));
+    assert!(free().is_ok());
+    // Z.ai can bill a key that holds credit: a priced model is never free there.
+    p.toggle_model("groq::some-model", false).unwrap();
+    spec("zai", Some(0.2));
     assert!(free().is_err());
-    assert!(p.background_targets().is_err());
 }
+
 #[test]
 fn background_work_needs_an_approved_provider_and_the_switch() {
     let (_d, p) = platform();
@@ -554,4 +591,199 @@ fn private_work_refuses_hosts_that_collect_data() {
     let (_, body) = request_body(&t, json!([]), true, false).unwrap();
     assert_eq!(body["provider"]["data_collection"], "deny");
     assert_eq!(body["provider"]["max_price"]["prompt"], 0);
+}
+
+#[test]
+fn a_rejected_key_is_set_aside_until_the_owner_re_enables_it() {
+    let (_d, p) = platform();
+    p.record_status("groq:GROQ_API_KEY_3", 401, 0).unwrap();
+    let usable = |id: &str| p.credential("groq", Some(id)).is_ok();
+    assert!(!usable("groq:GROQ_API_KEY_3"));
+    assert!(usable("groq:GROQ_API_KEY_1"), "other keys carry on");
+    let summary = p.credentials("groq").unwrap();
+    let dead = summary
+        .iter()
+        .find(|c| c.id == "groq:GROQ_API_KEY_3")
+        .unwrap();
+    assert_eq!(dead.last_error.as_deref(), Some("Rejected by the provider"));
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"groq:GROQ_API_KEY_3","enabled":true}),
+    )
+    .unwrap();
+    assert!(usable("groq:GROQ_API_KEY_3"));
+}
+
+// ---- Discovery, billing and checks (Phase 4) ----
+
+#[test]
+fn listings_say_what_each_model_can_do() {
+    use oscar_core::providers::describe;
+    let groq = describe("groq", &json!({"active":true,"context_window":131072,"id":"openai/gpt-oss-120b","input_modalities":["text"],"max_completion_tokens":65536,"name":"GPT OSS 120B","output_modalities":["text"],"pricing":{"completion":"0.0000006","prompt":"0.00000015"},"supported_features":["tools","json_mode","structured_outputs","reasoning"]})).unwrap();
+    assert_eq!(
+        (groq.context, groq.tools, groq.vision),
+        (Some(131072), Some(true), Some(false))
+    );
+    assert_eq!(groq.kind.as_deref(), Some("chat"));
+    assert!((groq.input_price.unwrap() - 0.15).abs() < 1e-9);
+    assert_eq!(groq.reasoning, ["low", "medium", "high"]);
+    let whisper = describe("groq", &json!({"id":"whisper-large-v3","context_window":448,"input_modalities":["audio"],"output_modalities":["transcription"]})).unwrap();
+    assert_eq!(whisper.kind.as_deref(), Some("audio"));
+    assert!(describe("groq", &json!({"id":"old","active":false})).is_none());
+    let gemini = describe("gemini", &json!({"displayName":"Gemini 3.5 Flash","inputTokenLimit":1048576,"name":"models/gemini-3.5-flash","outputTokenLimit":65536,"supportedGenerationMethods":["generateContent","countTokens"]})).unwrap();
+    assert_eq!(
+        (
+            gemini.model.as_str(),
+            gemini.context,
+            gemini.kind.as_deref()
+        ),
+        ("gemini-3.5-flash", Some(1048576), Some("chat"))
+    );
+    let embed = describe("gemini", &json!({"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]})).unwrap();
+    assert_eq!(embed.kind.as_deref(), Some("embedding"));
+    let ollama = describe("ollama", &json!({"capabilities":["completion","thinking","tools","vision"],"model":"gemma4:31b","name":"gemma4:31b"})).unwrap();
+    assert_eq!(
+        (ollama.tools, ollama.vision, ollama.kind.as_deref()),
+        (Some(true), Some(true), Some("chat"))
+    );
+    let nvidia = describe(
+        "nvidia",
+        &json!({"id":"nvidia/nv-embedqa","model_type":"embedding","supports_tools":false}),
+    )
+    .unwrap();
+    assert_eq!(
+        (nvidia.kind.as_deref(), nvidia.tools),
+        (Some("embedding"), Some(false))
+    );
+    let zai = describe("zai", &json!({"id":"glm-5.3-flash","object":"model"})).unwrap();
+    assert_eq!(
+        (zai.context, zai.kind),
+        (None, None),
+        "unknown stays unknown"
+    );
+}
+
+#[test]
+fn list_prices_count_only_where_a_free_account_can_be_billed() {
+    let (_d, p) = platform();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
+    )
+    .unwrap();
+    let priced = |provider: &str| {
+        let mut m = Spec::manual(provider, "m");
+        m.input_price = Some(0.15);
+        m.output_price = Some(0.6);
+        m
+    };
+    assert!(
+        p.free_here(&priced("groq")),
+        "Groq cannot bill a free account"
+    );
+    // No OpenRouter key is free-flagged in this fixture's environment, so add one.
+    p.save_credential(&form!("saveCredential", SaveCredential, {"provider":"openrouter","secret":"test-openrouter-free-key"}))
+        .unwrap();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
+    )
+    .unwrap();
+    assert!(
+        !p.free_here(&priced("openrouter")),
+        "a key with credit could pay"
+    );
+    let mut zero = priced("openrouter");
+    zero.input_price = Some(0.);
+    zero.output_price = Some(0.);
+    assert!(p.free_here(&zero));
+}
+
+#[test]
+fn automatic_modes_use_only_models_that_passed_a_live_check() {
+    let (_d, p) = platform();
+    p.change_credential(
+        &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
+    )
+    .unwrap();
+    assert!(p.targets("auto:free", "hello", false, false, None).is_err());
+    p.store
+        .lock()
+        .unwrap()
+        .db
+        .execute(
+            "INSERT INTO model_checks VALUES('groq::openai/gpt-oss-20b','groq:GROQ_API_KEY_1','chat','works','',0)",
+            [],
+        )
+        .unwrap();
+    let (targets, _) = p.targets("auto:free", "hello", false, false, None).unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].spec.id, "groq::openai/gpt-oss-20b");
+    let listed = p.models(Some("groq")).unwrap();
+    assert!(listed.iter().any(|m| m.verified && m.free_here));
+}
+
+#[test]
+fn remaining_quota_is_kept_when_the_provider_reports_it() {
+    use reqwest::header::{HeaderMap, HeaderValue};
+    let (_d, p) = platform();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "x-ratelimit-remaining-requests",
+        HeaderValue::from_static("997"),
+    );
+    headers.insert(
+        "x-ratelimit-limit-requests",
+        HeaderValue::from_static("1000"),
+    );
+    headers.insert(
+        "x-ratelimit-remaining-tokens",
+        HeaderValue::from_static("7200"),
+    );
+    p.record_quota("groq:GROQ_API_KEY_1", "groq::openai/gpt-oss-20b", &headers)
+        .unwrap();
+    let quota = p.quota("groq::openai/gpt-oss-20b").unwrap();
+    assert_eq!(
+        (
+            quota["requests_left"].clone(),
+            quota["requests_limit"].clone()
+        ),
+        (json!(997), json!(1000))
+    );
+    p.record_quota("groq:GROQ_API_KEY_1", "groq::other", &HeaderMap::new())
+        .unwrap();
+    assert!(
+        p.quota("groq::other").is_none(),
+        "not reported means unknown"
+    );
+}
+
+#[test]
+fn check_failures_are_named_honestly() {
+    use oscar_core::providers::checks::{classify, Status};
+    let named = |text: &str| classify(&anyhow::anyhow!(text.to_owned()));
+    assert_eq!(
+        named("Z.ai returned HTTP 402. Insufficient balance"),
+        Status::Billing
+    );
+    assert_eq!(
+        named("GroqCloud returned HTTP 404. model not found"),
+        Status::Unsupported
+    );
+    assert_eq!(
+        named("NVIDIA returned HTTP 401. Check this credential"),
+        Status::AuthFailed
+    );
+    assert_eq!(named("Stream interrupted."), Status::Failed);
+}
+
+#[test]
+fn a_limit_on_one_model_leaves_the_others_usable() {
+    let (_d, p) = platform();
+    p.record_limit("groq:GROQ_API_KEY_1", "groq::openai/gpt-oss-120b", 60)
+        .unwrap();
+    let busy = p.credential_for("groq", None, Some("groq::openai/gpt-oss-120b"));
+    assert!(
+        busy.is_err(),
+        "every key of the account waits on that model"
+    );
+    let other = p.credential_for("groq", None, Some("groq::openai/gpt-oss-20b"));
+    assert!(other.is_ok(), "other models carry on");
 }

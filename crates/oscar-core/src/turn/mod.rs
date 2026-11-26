@@ -2,6 +2,7 @@
 //! intake → decide → evidence → context → generate → ground → persist → learn.
 mod evidence;
 mod generate;
+mod harness;
 mod intake;
 mod persist;
 mod prompt;
@@ -47,6 +48,10 @@ pub(crate) struct Gathered {
     pub images: Vec<crate::documents::Image>,
     pub visual: Option<evidence::Visual>,
     pub research: crate::providers::research::Research,
+    /// Steps the model took with tools.
+    pub activity: Vec<harness::Activity>,
+    pub recalled_messages: Vec<i64>,
+    pub recalled_memories: Vec<i64>,
 }
 
 /// A prompt that fits its budget, and what it was built from.
@@ -102,10 +107,18 @@ impl Runtime {
         reply: &mut Option<(i64, String)>,
     ) -> Result<Reply> {
         let mut plan = self.decide(&intake, cancel, requests).await?;
-        let gathered = self.gather(&intake, &mut plan, cancel, requests).await?;
-        let prompt = self.assemble(&intake, &plan, &gathered).await?;
+        let mut gathered = self.gather(&intake, &mut plan, cancel, requests).await?;
+        let mut prompt = self.assemble(&intake, &plan, &gathered).await?;
         let draft = self
-            .generate(&intake, &plan, &prompt, cancel, requests, reply)
+            .generate(
+                &intake,
+                &mut plan,
+                &mut prompt,
+                &mut gathered,
+                cancel,
+                requests,
+                reply,
+            )
             .await?;
         self.persist(intake, plan, gathered, prompt, draft, *requests)
             .await

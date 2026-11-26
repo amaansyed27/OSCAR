@@ -1,18 +1,29 @@
-//! Streams the reply, checkpointing as it goes.
-use super::{stopped, Draft, Intake, Plan, Prompt};
-use crate::{domain::*, event::Event, providers::adapters, runtime::Runtime};
+//! Streams the reply, letting the model use tools in a bounded loop first.
+use super::{
+    harness::{self, Found, MAX_CALLS, MAX_STEPS},
+    stopped, Draft, Gathered, Intake, Plan, Prompt,
+};
+use crate::{
+    domain::*,
+    event::Event,
+    providers::{adapters, tools},
+    runtime::Runtime,
+};
 use anyhow::Result;
+use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 const CHECKPOINT: Duration = Duration::from_millis(500);
 
 impl Runtime {
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn generate(
         &self,
         intake: &Intake,
-        plan: &Plan,
-        prompt: &Prompt,
+        plan: &mut Plan,
+        prompt: &mut Prompt,
+        gathered: &mut Gathered,
         cancel: &CancellationToken,
         requests: &mut i64,
         reply: &mut Option<(i64, String)>,
@@ -25,42 +36,121 @@ impl Runtime {
             id,
             user: intake.id,
         });
-        let revision = prompt.context.revision;
+        let search = self.web_allowed().await;
+        let offered = harness::offered(intake, plan, gathered, search);
+        let ceiling = self.settings().await?.ceiling();
+        let mut messages = prompt.messages.clone();
+        let mut found = Found::default();
         let mut first_token_ms = None;
-        let mut saved: Option<Instant> = None;
-        *requests += 1;
-        let (text, usage) = adapters::stream(
-            &self.platform,
-            &plan.targets,
-            prompt.messages.clone(),
-            cancel,
-            |chunk, content| {
-                *reply = Some((id, content.into()));
-                first_token_ms
-                    .get_or_insert_with(|| intake.started.elapsed().as_secs_f64() * 1000.);
-                if saved.is_none_or(|at| at.elapsed() > CHECKPOINT) {
-                    self.checkpoint(id, content.into(), revision, cancel.clone());
-                    saved = Some(Instant::now());
-                }
-                self.emit(Event::Delta {
+        let mut usage = json!({});
+        let mut spent = 0.;
+        let mut calls_made = 0;
+        for step in 0..=MAX_STEPS {
+            stopped(cancel)?;
+            // The last step, or a spent budget, means answering with what is known.
+            let over = ceiling.is_some_and(|c| spent >= c / 2.);
+            let offer = if step == MAX_STEPS || calls_made >= MAX_CALLS || over {
+                &[][..]
+            } else {
+                &offered[..]
+            };
+            let revision = found.revision.unwrap_or(prompt.context.revision);
+            let mut saved: Option<Instant> = None;
+            *requests += 1;
+            let done = adapters::stream_with(
+                &self.platform,
+                &plan.targets,
+                messages.clone(),
+                offer,
+                cancel,
+                |chunk, content| {
+                    *reply = Some((id, content.into()));
+                    first_token_ms
+                        .get_or_insert_with(|| intake.started.elapsed().as_secs_f64() * 1000.);
+                    if saved.is_none_or(|at| at.elapsed() > CHECKPOINT) {
+                        self.checkpoint(id, content.into(), revision, cancel.clone());
+                        saved = Some(Instant::now());
+                    }
+                    self.emit(Event::Delta {
+                        id,
+                        chunk: chunk.into(),
+                    });
+                    Ok(())
+                },
+            )
+            .await?;
+            *requests += done.usage["answer_requests"]
+                .as_i64()
+                .unwrap_or(1)
+                .saturating_sub(1);
+            spent += done.usage["estimated_cost"].as_f64().unwrap_or(0.);
+            merge(&mut usage, &done.usage);
+            // The route that answered goes first next time, so one model carries the turn.
+            if let Some(at) = plan
+                .targets
+                .iter()
+                .position(|t| t.spec.id == done.target.spec.id)
+            {
+                let answered = plan.targets.remove(at);
+                plan.targets.insert(0, answered);
+            }
+            if done.calls.is_empty() {
+                stopped(cancel)?;
+                prompt.context.revision = revision;
+                gathered.activity = found.activity;
+                gathered.recalled_messages = found.messages;
+                gathered.recalled_memories = found.memories;
+                usage["answer_requests"] = json!(*requests);
+                return Ok(Draft {
                     id,
-                    chunk: chunk.into(),
+                    text: done.text,
+                    usage,
+                    first_token_ms,
                 });
-                Ok(())
-            },
-        )
-        .await?;
-        *requests += usage["answer_requests"]
-            .as_i64()
-            .unwrap_or(1)
-            .saturating_sub(1);
-        stopped(cancel)?;
-        Ok(Draft {
-            id,
-            text,
-            usage,
-            first_token_ms,
-        })
+            }
+            // Text before a tool call was thinking aloud; the answer starts over.
+            if !done.text.is_empty() {
+                *reply = Some((id, String::new()));
+                self.emit(Event::Revise { id });
+            }
+            let calls: Vec<_> = done
+                .calls
+                .into_iter()
+                .take(MAX_CALLS - calls_made)
+                .collect();
+            messages
+                .as_array_mut()
+                .unwrap()
+                .push(tools::assistant_calls(&done.text, &calls));
+            for call in &calls {
+                stopped(cancel)?;
+                self.emit(Event::Activity {
+                    id,
+                    tool: call.name.clone(),
+                    label: None,
+                    ok: None,
+                });
+                let (result, activity) =
+                    self.call(call, intake, gathered, &mut found, cancel).await;
+                self.emit(Event::Activity {
+                    id,
+                    tool: activity.tool.clone(),
+                    label: Some(activity.label.clone()),
+                    ok: Some(activity.ok),
+                });
+                found.activity.push(activity);
+                messages
+                    .as_array_mut()
+                    .unwrap()
+                    .push(tools::tool_result(call, &result));
+                calls_made += 1;
+            }
+        }
+        unreachable!("the last step offers no tools")
+    }
+    async fn web_allowed(&self) -> bool {
+        let mode = self.settings().await.map(|s| s.search_mode);
+        mode.is_ok_and(|m| m != SearchMode::Off) && self.platform.credential("tavily", None).is_ok()
     }
     /// Saves partial text without holding up the stream. Memory changing underneath
     /// a reply makes its evidence stale, so the reply stops.
@@ -74,5 +164,22 @@ impl Runtime {
                 cancel.cancel();
             }
         });
+    }
+}
+
+/// Usage across steps: counts add up, the last route's details win.
+fn merge(total: &mut Value, step: &Value) {
+    for (k, v) in step.as_object().into_iter().flatten() {
+        let sum = |a: &Value, b: &Value| match (a.as_i64(), b.as_i64()) {
+            (Some(x), Some(y)) => json!(x + y),
+            (None, Some(y)) if a.is_null() => json!(y),
+            _ => json!(a.as_f64().unwrap_or(0.) + b.as_f64().unwrap_or(0.)),
+        };
+        total[k] = match k.as_str() {
+            "prompt_tokens" | "completion_tokens" | "estimated_cost" if v.is_number() => {
+                sum(&total[k], v)
+            }
+            _ => v.clone(),
+        };
     }
 }

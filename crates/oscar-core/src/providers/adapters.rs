@@ -1,5 +1,9 @@
 //! Speaks each provider family's protocol: requests out, text and usage back.
-use super::{auth, network, routing, wire, Platform, Protocol, Target};
+use super::{
+    auth, network, routing,
+    tools::{self, ToolCall, ToolSpec},
+    wire, Platform, Protocol, Target,
+};
 use crate::{
     documents::Image,
     text::{count, re, truncate},
@@ -8,6 +12,27 @@ use anyhow::{anyhow, Result};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
+/// A provider asked OSCAR to wait. Kept distinct so callers can wait quietly.
+#[derive(Debug)]
+pub struct RateLimited {
+    pub provider: String,
+    pub seconds: u64,
+}
+impl std::fmt::Display for RateLimited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is rate limited; retry after {} seconds.",
+            self.provider, self.seconds
+        )
+    }
+}
+impl std::error::Error for RateLimited {}
+
+pub fn rate_limited(error: &anyhow::Error) -> Option<&RateLimited> {
+    error.downcast_ref::<RateLimited>()
+}
+
 fn st<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
@@ -19,6 +44,17 @@ pub fn request_body(
     json_mode: bool,
     stream: bool,
 ) -> Result<(String, Value)> {
+    request_body_with(target, messages, json_mode, stream, &[])
+}
+
+/// As `request_body`, offering tools when the protocol can call them.
+pub fn request_body_with(
+    target: &Target,
+    messages: Value,
+    json_mode: bool,
+    stream: bool,
+    offered: &[ToolSpec],
+) -> Result<(String, Value)> {
     let spec = &target.spec;
     let p = &target.provider;
     let base = p.base.as_str();
@@ -29,6 +65,19 @@ pub fn request_body(
     }
     let protocol = p.protocol;
     let out = spec.output_limit();
+    let messages = match protocol {
+        Protocol::Anthropic => json!(tools::anthropic_messages(
+            messages.as_array().map_or(&[][..], |m| m)
+        )),
+        Protocol::Ollama => {
+            let mut messages = messages;
+            for m in messages.as_array_mut().into_iter().flatten() {
+                tools::ollama_message(m);
+            }
+            messages
+        }
+        _ => messages,
+    };
     let mut endpoint = match protocol {
         Protocol::Anthropic => format!("{base}/messages"),
         Protocol::Gemini => format!(
@@ -70,7 +119,7 @@ pub fn request_body(
                 .collect::<Vec<_>>()
                 .join("\n\n");
             body["system"] = json!(system);
-            body["messages"]=json!(messages.as_array().into_iter().flatten().filter(|m|m["role"]!="system").map(|m|{let mut m=m.clone();if let Some(parts)=m["content"].as_array(){m["content"]=json!(parts.iter().map(|p|{if p["type"]=="image_url"{let url=st(&p["image_url"],"url");let (head,data)=url.split_once(',').unwrap_or(("", ""));json!({"type":"image","source":{"type":"base64","media_type":head.trim_start_matches("data:").trim_end_matches(";base64"),"data":data}})}else{json!({"type":"text","text":p["text"]})}}).collect::<Vec<_>>());}m}).collect::<Vec<_>>());
+            body["messages"]=json!(messages.as_array().into_iter().flatten().filter(|m|m["role"]!="system").map(|m|{let mut m=m.clone();if let Some(parts)=m["content"].as_array(){m["content"]=json!(parts.iter().map(|p|{if p["type"]=="image_url"{let url=st(&p["image_url"],"url");let (head,data)=url.split_once(',').unwrap_or(("", ""));json!({"type":"image","source":{"type":"base64","media_type":head.trim_start_matches("data:").trim_end_matches(";base64"),"data":data}})}else if p["type"]=="text"{json!({"type":"text","text":p["text"]})}else{p.clone()}}).collect::<Vec<_>>());}m}).collect::<Vec<_>>());
         }
         Protocol::Gemini => {
             let system = messages
@@ -81,7 +130,7 @@ pub fn request_body(
                 .map(|m| st(m, "content"))
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            let contents:Vec<Value>=messages.as_array().into_iter().flatten().filter(|m|m["role"]!="system").map(|m|{let parts=if let Some(parts)=m["content"].as_array(){parts.iter().map(|p|if p["type"]=="image_url"{let (head,data)=st(&p["image_url"],"url").split_once(',').unwrap_or(("", ""));json!({"inlineData":{"mimeType":head.trim_start_matches("data:").trim_end_matches(";base64"),"data":data}})}else{json!({"text":p["text"]})}).collect::<Vec<_>>()}else{vec![json!({"text":m["content"]})]};json!({"role":if m["role"]=="assistant"{"model"}else{"user"},"parts":parts})}).collect();
+            let contents:Vec<Value>=messages.as_array().into_iter().flatten().filter(|m|m["role"]!="system").map(|m|{if let Some((role,parts))=tools::gemini_parts(m){return json!({"role":role,"parts":parts});}let parts=if let Some(parts)=m["content"].as_array(){parts.iter().map(|p|if p["type"]=="image_url"{let (head,data)=st(&p["image_url"],"url").split_once(',').unwrap_or(("", ""));json!({"inlineData":{"mimeType":head.trim_start_matches("data:").trim_end_matches(";base64"),"data":data}})}else{json!({"text":p["text"]})}).collect::<Vec<_>>()}else{vec![json!({"text":m["content"]})]};json!({"role":if m["role"]=="assistant"{"model"}else{"user"},"parts":parts})}).collect();
             body = json!({"systemInstruction":{"parts":[{"text":system}]},"contents":contents,"generationConfig":{"maxOutputTokens":out}});
             if json_mode {
                 body["generationConfig"]["responseMimeType"] = json!("application/json");
@@ -220,6 +269,12 @@ pub fn request_body(
     if protocol == Protocol::Gemini && !stream {
         endpoint = endpoint.trim_end_matches("?alt=sse").into();
     }
+    if !offered.is_empty() {
+        if !tools::supports_tools(protocol) {
+            return Err(anyhow!("This model's protocol cannot call tools."));
+        }
+        tools::apply(protocol, &mut body, offered);
+    }
     Ok((endpoint, body))
 }
 pub fn event_text(protocol: Protocol, event: &Value) -> Option<String> {
@@ -296,6 +351,7 @@ async fn request(
     messages: Value,
     json_mode: bool,
     stream: bool,
+    offered: &[ToolSpec],
     cancel: &CancellationToken,
 ) -> Result<(reqwest::Response, String)> {
     let ceiling = platform.store().settings().ceiling();
@@ -312,10 +368,33 @@ async fn request(
             ));
         }
     }
-    let (url, body) = request_body(target, messages, json_mode, stream)?;
+    let (url, body) = request_body_with(target, messages, json_mode, stream, offered)?;
     let safe_url = url.split('?').next().unwrap();
     let client = network::client_for(safe_url).await?;
-    let (cid, key) = platform.credential(&target.spec.provider, target.credential.as_deref())?;
+    let chosen = platform.credential_for(
+        &target.spec.provider,
+        target.credential.as_deref(),
+        Some(&target.spec.id),
+    );
+    let (cid, key) = match chosen {
+        Ok(found) => found,
+        Err(e) => {
+            // Every usable key is waiting out this model's limit: say how long, ask nobody.
+            let waiting = platform
+                .credentials(&target.spec.provider)?
+                .iter()
+                .filter_map(|c| platform.limit_left(&c.id, &target.spec.id))
+                .min();
+            return Err(match waiting {
+                Some(seconds) => RateLimited {
+                    provider: target.provider.name.clone(),
+                    seconds,
+                }
+                .into(),
+                None => e,
+            });
+        }
+    };
     let headers = auth::headers(platform, &target.provider, &key, &url, &body).await?;
     let response = tokio::select! {_=cancel.cancelled()=>return Err(anyhow!("Stopped")),r=client.post(&url).headers(headers).json(&body).send()=>r.map_err(|_|anyhow!("{} could not be reached.",target.provider.name))?};
     let status = response.status().as_u16();
@@ -325,7 +404,18 @@ async fn request(
         .and_then(|s| s.to_str().ok())
         .and_then(|s| s.parse().ok())
         .unwrap_or(60);
-    platform.record_status(&cid, status, retry)?;
+    if status != 429 {
+        platform.record_status(&cid, status, retry)?;
+    }
+    platform.record_quota(&cid, &target.spec.id, response.headers())?;
+    if status == 429 {
+        platform.record_limit(&cid, &target.spec.id, retry)?;
+        return Err(RateLimited {
+            provider: target.provider.name.clone(),
+            seconds: retry,
+        }
+        .into());
+    }
     if !(200..300).contains(&status) {
         let reason = if status == 400 || status == 404 || status == 422 {
             let raw = network::bounded(response, 16000).await.unwrap_or_default();
@@ -353,7 +443,7 @@ pub async fn complete(
     messages: Value,
     cancel: &CancellationToken,
 ) -> Result<String> {
-    let (response, _) = request(platform, target, messages, true, false, cancel).await?;
+    let (response, _) = request(platform, target, messages, true, false, &[], cancel).await?;
     let mut value: Value = serde_json::from_slice(&network::bounded(response, 2_000_000).await?)?;
     if target.provider.protocol == Protocol::Replicate {
         value = replicate_prediction(platform, target, value, cancel, |_, _| Ok(())).await?;
@@ -370,8 +460,30 @@ pub async fn stream(
     targets: &[Target],
     messages: Value,
     cancel: &CancellationToken,
-    mut delta: impl FnMut(&str, &str) -> Result<()>,
+    delta: impl FnMut(&str, &str) -> Result<()>,
 ) -> Result<(String, Value)> {
+    let done = stream_with(platform, targets, messages, &[], cancel, delta).await?;
+    Ok((done.text, done.usage))
+}
+
+/// What one streamed answer produced: text, calls, or both.
+pub struct Streamed {
+    pub text: String,
+    pub usage: Value,
+    pub calls: Vec<ToolCall>,
+    /// The route that answered, so a following step can start there.
+    pub target: Target,
+}
+
+/// Streams from the first route that works, offering tools to those that can call them.
+pub async fn stream_with(
+    platform: &Platform,
+    targets: &[Target],
+    messages: Value,
+    offered: &[ToolSpec],
+    cancel: &CancellationToken,
+    mut delta: impl FnMut(&str, &str) -> Result<()>,
+) -> Result<Streamed> {
     let mut last = anyhow!("No suitable route is available.");
     let spending_ceiling = platform.store().settings().ceiling();
     let mut reserved_cost = 0.;
@@ -427,7 +539,13 @@ pub async fn stream(
             reserved_cost += cost;
         }
         attempts += 1;
-        let response = request(platform, &target, prompt, false, true, cancel).await;
+        let offer =
+            if tools::supports_tools(target.provider.protocol) && target.spec.tools == Some(true) {
+                offered
+            } else {
+                &[]
+            };
+        let response = request(platform, &target, prompt, false, true, offer, cancel).await;
         let (response, cid) = match response {
             Ok(v) => v,
             Err(e) => {
@@ -439,15 +557,18 @@ pub async fn stream(
         if protocol == Protocol::Replicate {
             let value = serde_json::from_slice(&network::bounded(response, 2_000_000).await?)?;
             let value = replicate_prediction(platform, &target, value, cancel, &mut delta).await?;
-            return Ok((
-                replicate_output(&value)?,
-                json!({"provider":target.spec.provider,"model":target.spec.model,"credential":cid,"metrics":value["metrics"],"estimated_cost":null}),
-            ));
+            return Ok(Streamed {
+                text: replicate_output(&value)?,
+                usage: json!({"provider":target.spec.provider,"model":target.spec.model,"credential":cid,"metrics":value["metrics"],"estimated_cost":null}),
+                calls: vec![],
+                target,
+            });
         }
         let mut stream = response.bytes_stream();
         let mut decoder = wire::Decoder::new(protocol);
         let (mut content, mut done, mut usage) = (String::new(), false, json!({}));
         let mut output_limit = false;
+        let mut calls = vec![];
         loop {
             let next = tokio::select! {_=cancel.cancelled()=>return Err(anyhow!("Stopped")),b=stream.next()=>b};
             let Some(bytes) = next else { break };
@@ -465,6 +586,9 @@ pub async fn stream(
                             usage[k] = v.clone();
                         }
                     }
+                }
+                for call in event.calls {
+                    tools::assemble(&mut calls, call);
                 }
                 if !event.text.is_empty() {
                     content.push_str(&event.text);
@@ -492,7 +616,8 @@ pub async fn stream(
             }
             return Err(last);
         }
-        if !done || content.is_empty() {
+        let calls = tools::finish(calls);
+        if !done || (content.is_empty() && calls.is_empty()) {
             return Err(anyhow!(
                 "Reply ended before completion. Partial reply is saved."
             ));
@@ -511,7 +636,12 @@ pub async fn stream(
             usage["completion_tokens"].as_u64().unwrap_or(0) as usize,
         )
         .map_or(Value::Null, |n| json!(n));
-        return Ok((content, usage));
+        return Ok(Streamed {
+            text: content,
+            usage,
+            calls,
+            target,
+        });
     }
     Err(last)
 }

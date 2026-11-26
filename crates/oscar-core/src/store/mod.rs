@@ -1,5 +1,4 @@
 //! Local storage. One SQLite file holds the whole relationship.
-mod brief;
 mod episodes;
 mod memories;
 mod messages;
@@ -107,7 +106,6 @@ impl Store {
             self.set("context_start", self.next_message_id()?)?;
             self.db
                 .execute("UPDATE tasks SET state=?", [WorkState::Cleared])?;
-            self.set_brief(&[])?;
             Ok(())
         })
     }

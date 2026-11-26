@@ -20,6 +20,8 @@ pub struct ProviderSummary {
     pub model_count: i64,
     /// What the provider publishes about content sent to it.
     pub data_policy: &'static str,
+    /// Whether a priced model could be charged on a free-flagged key here.
+    pub bills_free_accounts: bool,
 }
 
 /// Read from the providers' own pages on 2026-11-26, unless marked otherwise.
@@ -42,6 +44,11 @@ pub struct CatalogModel {
     pub spec: Spec,
     pub enabled: bool,
     pub updated: String,
+    /// Costs nothing through the owner's keys.
+    pub free_here: bool,
+    pub verified: bool,
+    pub checks: Vec<super::Check>,
+    pub quota: Option<Value>,
 }
 
 const ALLOWED_HEADERS: [&str; 10] = [
@@ -84,6 +91,8 @@ impl Platform {
             m.vision = Some(false);
             m.streaming = Some(true);
             m.structured = Some(true);
+            // Documented at console.groq.com/docs/tool-use for both models.
+            m.tools = Some(true);
             m.reasoning = vec!["low".into(), "medium".into(), "high".into()];
             m.reasoning_parameter = Some("reasoning_effort".into());
             m.evidence = "https://console.groq.com/docs/reasoning; Slice 01 live verified".into();
@@ -116,6 +125,7 @@ impl Platform {
             .map(|provider| {
                 Ok(ProviderSummary {
                     data_policy: data_policy(&provider.id),
+                    bills_free_accounts: super::routing::bills_free_accounts(&provider.id),
                     credentials: self.credentials(&provider.id)?,
                     model_count: self.store().number(
                         "SELECT count(*) FROM cloud_models WHERE provider=?",
@@ -134,7 +144,8 @@ impl Platform {
         Ok(())
     }
     pub fn models(&self, provider: Option<&str>) -> Result<Vec<CatalogModel>> {
-        self.store().rows(
+        // Rows first, then the lookups that lock the store again.
+        let models: Vec<CatalogModel> = self.store().rows(
             "SELECT definition,enabled,updated FROM cloud_models WHERE ?1 IS NULL OR provider=?1 ORDER BY provider,enabled DESC,id",
             [provider],
             |r| {
@@ -142,9 +153,38 @@ impl Platform {
                     spec: decode(r)?,
                     enabled: r.get(1)?,
                     updated: r.get(2)?,
+                    free_here: false,
+                    verified: false,
+                    checks: vec![],
+                    quota: None,
                 })
             },
-        )
+        )?;
+        let mut models = models;
+        {
+            for m in &mut models {
+                m.free_here = self.free_here(&m.spec);
+                m.checks = self.checks(&m.spec.id).unwrap_or_default();
+                m.verified = m
+                    .checks
+                    .iter()
+                    .any(|c| c.probe == "chat" && c.status == "works");
+                m.quota = self.quota(&m.spec.id);
+            }
+        }
+        Ok(models)
+    }
+    /// What the provider last said was left for this model, on any key.
+    pub fn quota(&self, model: &str) -> Option<Value> {
+        self.store()
+            .row(
+                "SELECT json_object('requests_left',requests_left,'requests_limit',requests_limit,'tokens_left',tokens_left,'tokens_limit',tokens_limit,'resets',resets,'updated',updated) FROM quota WHERE model=? ORDER BY updated DESC LIMIT 1",
+                [model],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .flatten()
+            .and_then(|t| serde_json::from_str(&t).ok())
     }
     pub fn spec(&self, id: &str) -> Result<Spec> {
         let id = if id.contains("::") {
@@ -396,14 +436,41 @@ impl Platform {
             let Some(mut spec) = described(id, item, &known) else {
                 continue;
             };
+            if p.protocol == Protocol::Ollama && spec.context.is_none() {
+                spec.context = self.ollama_context(&p, &key, &spec.model).await;
+            }
             spec.evidence = format!(
                 "{url}; provider API metadata {}",
                 chrono::Utc::now().to_rfc3339()
             );
-            self.persist(&spec, id == "groq")?;
+            let chat = spec.kind.as_deref().is_none_or(|k| k == "chat");
+            self.persist(&spec, chat)?;
             count += 1;
         }
         Ok(json!({"models": count, "provider": id}))
+    }
+}
+
+impl Platform {
+    /// Ollama lists models without their context window; its show endpoint has it.
+    async fn ollama_context(&self, p: &Provider, key: &str, model: &str) -> Option<usize> {
+        let url = format!("{}/show", p.base);
+        let client = network::client_for(&url).await.ok()?;
+        let response = client
+            .post(&url)
+            .headers(self.headers(p, key).ok()?)
+            .json(&json!({"model": model}))
+            .send()
+            .await
+            .ok()?;
+        let info: Value =
+            serde_json::from_slice(&network::bounded(response, 2_000_000).await.ok()?).ok()?;
+        info["model_info"]
+            .as_object()?
+            .iter()
+            .find(|(k, _)| k.ends_with("context_length"))
+            .and_then(|(_, v)| v.as_u64())
+            .map(|n| n as usize)
     }
 }
 
@@ -453,15 +520,16 @@ fn discovery_url(p: &Provider) -> Result<String> {
 }
 
 /// What a provider's own listing says about one model.
+pub fn describe(provider: &str, item: &Value) -> Option<Spec> {
+    described(provider, item, &HashMap::new())
+}
+
 fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Option<Spec> {
     let model = ["id", "name", "model"]
         .iter()
         .find_map(|k| item[k].as_str())?
         .trim_start_matches("models/");
-    let generates = item["supportedGenerationMethods"]
-        .as_array()
-        .is_none_or(|methods| methods.iter().any(|m| m == "generateContent"));
-    if model.is_empty() || !generates {
+    if model.is_empty() || item["active"] == false {
         return None;
     }
     let mut spec = Spec::manual(provider, model);
@@ -469,36 +537,127 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
         spec = old.clone();
     }
     let size = |v: &Value| v.as_u64().map(|n| n as usize);
-    spec.name = item["name"].as_str().unwrap_or(model).to_owned();
-    spec.context = size(&item["context_length"])
+    let has = |list: &Value, name: &str| list.as_array().map(|a| a.iter().any(|v| v == name));
+    let per_million = |v: &Value| {
+        v.as_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .or(v.as_f64())
+            .map(|n| n * 1_000_000.)
+    };
+    spec.name = item["name"]
+        .as_str()
+        .or(item["displayName"].as_str())
+        .unwrap_or(model)
+        .to_owned();
+    spec.context = size(&item["context_window"])
+        .or(size(&item["context_length"]))
         .or(size(&item["inputTokenLimit"]))
         .or(spec.context);
-    spec.output = size(&item["top_provider"]["max_completion_tokens"])
+    spec.output = size(&item["max_completion_tokens"])
+        .or(size(&item["top_provider"]["max_completion_tokens"]))
         .or(size(&item["outputTokenLimit"]))
         .or(spec.output);
+
+    // Modalities say what goes in and what comes out (Groq, OpenRouter).
+    let inputs = if item["input_modalities"].is_array() {
+        &item["input_modalities"]
+    } else {
+        &item["architecture"]["input_modalities"]
+    };
+    let outputs = if item["output_modalities"].is_array() {
+        &item["output_modalities"]
+    } else {
+        &item["architecture"]["output_modalities"]
+    };
+    if inputs.is_array() {
+        spec.vision = has(inputs, "image");
+    }
+    if outputs.is_array() {
+        spec.kind = Some(if has(outputs, "text") == Some(true) {
+            "chat".into()
+        } else if has(outputs, "image") == Some(true) {
+            "image".into()
+        } else {
+            "audio".into()
+        });
+        spec.streaming = Some(true);
+    }
+    // NVIDIA states a type and some capabilities directly.
+    if let Some(kind) = item["model_type"].as_str() {
+        spec.kind = Some(if kind == "chat" { "chat" } else { kind }.into());
+    }
+    for (field, value) in [
+        (&mut spec.tools, &item["supports_tools"]),
+        (&mut spec.structured, &item["supports_structured_output"]),
+    ] {
+        if let Some(v) = value.as_bool() {
+            *field = Some(v);
+        }
+    }
+    // Gemini lists what each model can be called for.
+    if let Some(methods) = item["supportedGenerationMethods"].as_array() {
+        let generates = methods.iter().any(|m| m == "generateContent");
+        let embeds = methods.iter().any(|m| m == "embedContent");
+        spec.kind = Some(
+            if generates {
+                "chat"
+            } else if embeds {
+                "embedding"
+            } else {
+                "other"
+            }
+            .into(),
+        );
+        spec.streaming = Some(generates);
+    }
+    // Ollama lists capabilities.
+    if let Some(caps) = item["capabilities"].as_array() {
+        let can = |c: &str| Some(caps.iter().any(|v| v == c));
+        spec.tools = can("tools");
+        spec.vision = can("vision");
+        spec.kind = Some(
+            if can("completion") == Some(true) {
+                "chat"
+            } else {
+                "other"
+            }
+            .into(),
+        );
+        spec.streaming = Some(true);
+    }
+    // Groq lists features.
+    if let Some(features) = item["supported_features"].as_array() {
+        let can = |c: &str| Some(features.iter().any(|v| v == c));
+        spec.tools = can("tools");
+        spec.structured = can("structured_outputs")
+            .zip(can("json_mode"))
+            .map(|(a, b)| a || b);
+        if can("reasoning") == Some(true) && model.contains("gpt-oss") {
+            spec.reasoning = vec!["low".into(), "medium".into(), "high".into()];
+            spec.reasoning_parameter = Some("reasoning_effort".into());
+        }
+    }
+    // Prices per token, where listed (Groq, OpenRouter).
+    if item["pricing"].is_object() {
+        spec.input_price = per_million(&item["pricing"]["prompt"]);
+        spec.output_price = per_million(&item["pricing"]["completion"]);
+    }
     if provider == "openrouter" {
-        let has = |list: &Value, name: &str| list.as_array().map(|a| a.iter().any(|v| v == name));
-        let price = |k: &str| {
-            item["pricing"][k]
-                .as_str()
-                .and_then(|s| s.parse::<f64>().ok())
-                .map(|n| n * 1_000_000.)
-        };
-        spec.vision = has(&item["architecture"]["input_modalities"], "image");
-        spec.input_price = price("prompt");
-        spec.output_price = price("completion");
-        spec.free = spec.input_price == Some(0.)
-            && spec.output_price == Some(0.)
-            && model.ends_with(":free");
-        spec.free_verified_at = spec.free.then(|| chrono::Utc::now().timestamp());
         let parameters = &item["supported_parameters"];
         spec.tools = has(parameters, "tools");
         spec.structured = has(parameters, "response_format")
             .zip(has(parameters, "structured_outputs"))
             .map(|(a, b)| a || b);
-        if has(&item["architecture"]["output_modalities"], "text") == Some(true) {
-            spec.streaming = Some(true);
+        if let Some(efforts) = item["reasoning"]["supported_efforts"].as_array() {
+            spec.reasoning = efforts
+                .iter()
+                .filter_map(|e| e.as_str().map(String::from))
+                .collect();
+            spec.reasoning_parameter =
+                (!spec.reasoning.is_empty()).then(|| "reasoning.effort.openrouter".into());
         }
     }
+    spec.free = spec.input_price == Some(0.) && spec.output_price == Some(0.);
+    spec.free_verified_at = spec.free.then(|| chrono::Utc::now().timestamp());
     Some(spec)
 }

@@ -80,24 +80,11 @@ impl Store {
         if query.is_empty() {
             return Ok(vec![]);
         }
-        let ranked = |table: &str| {
-            self.rows(
-                &format!("SELECT {COLUMNS} FROM {table} f JOIN messages m ON m.id=f.rowid WHERE {table} MATCH ? AND m.status='complete' ORDER BY f.rank LIMIT ?"),
-                params![query, limit],
-                message,
-            )
-        };
-        // A turn's own words and the words it was indexed by, best of each in turn.
-        let (said, indexed) = (ranked("history_fts")?, ranked("round_search")?);
-        let mut found: Vec<Message> = vec![];
-        for place in 0..limit as usize {
-            for m in [said.get(place), indexed.get(place)].into_iter().flatten() {
-                if found.len() < limit as usize && found.iter().all(|f| f.id != m.id) {
-                    found.push(m.clone());
-                }
-            }
-        }
-        Ok(found)
+        self.rows(
+            &format!("SELECT {COLUMNS} FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND m.status='complete' ORDER BY rank LIMIT ?"),
+            params![query, limit],
+            message,
+        )
     }
     pub fn recent(&self, limit: i64) -> Result<Vec<Message>> {
         let start: i64 = self.value("context_start", 0);

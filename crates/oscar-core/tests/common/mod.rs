@@ -84,7 +84,17 @@ impl Fixture {
                 };
                 seen.lock().unwrap().push(request.clone());
                 let text = answer(&request);
-                let body = if request["stream"] == true {
+                // An answer of {"call": name, "arguments": {...}} streams as a tool call.
+                let call: Option<Value> = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .filter(|v| v["call"].is_string());
+                let body = if let (true, Some(call)) = (request["stream"] == true, &call) {
+                    format!(
+                        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                        json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":call["call"],"arguments":call["arguments"].to_string()}}]},"finish_reason":null}]}),
+                        json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":42,"completion_tokens":3}})
+                    )
+                } else if request["stream"] == true {
                     format!(
                         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
                         json!({"choices":[{"delta":{"content":text},"finish_reason":null}]}),

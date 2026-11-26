@@ -94,6 +94,9 @@ impl Runtime {
     ) -> Result<T> {
         with(self.reader.clone(), f).await
     }
+    pub(crate) fn reader_store(&self) -> Arc<Mutex<Store>> {
+        self.reader.clone()
+    }
     pub async fn settings(&self) -> Result<Settings> {
         self.read(|s| Ok(s.settings())).await
     }
@@ -222,7 +225,7 @@ impl Runtime {
             }
             Action::Forget(id) => {
                 self.interrupt();
-                self.db(move |s| s.forget(id)).await?;
+                self.forget_memory(id, &self.shutdown.child_token()).await?;
                 self.emit(Event::Memory);
                 Ok(Value::Null)
             }
@@ -276,6 +279,18 @@ impl Runtime {
             Action::RegisterModel(form) => output(self.platform.register(&form)?),
             Action::ToggleModel(t) => output(self.platform.toggle_model(&t.id, t.enabled)?),
             Action::TestConnection(test) => self.test_connection(test).await,
+            Action::CheckModels(run) => {
+                let cancel = self.shutdown.child_token();
+                let report = self
+                    .platform
+                    .check(run.provider.as_deref(), run.force, &cancel, |message| {
+                        self.emit(Event::Checking {
+                            message: message.into(),
+                        })
+                    })
+                    .await?;
+                output(report)
+            }
         }
     }
     async fn set_settings(&self, patch: SettingsPatch) -> Result<Value> {

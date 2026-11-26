@@ -11,3 +11,10 @@ CREATE TABLE IF NOT EXISTS message_attachments(message INTEGER REFERENCES messag
 CREATE TABLE IF NOT EXISTS component_state(message INTEGER REFERENCES messages(id),component TEXT,state TEXT NOT NULL,PRIMARY KEY(message,component));
 
 CREATE UNIQUE INDEX IF NOT EXISTS environment_slot ON cloud_credentials(provider,source) WHERE source LIKE 'environment:%';
+
+-- The latest live check of each model, per probe (chat, tools, vision).
+CREATE TABLE IF NOT EXISTS model_checks(model TEXT NOT NULL, credential TEXT NOT NULL, probe TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', checked INTEGER NOT NULL, PRIMARY KEY(model,probe));
+-- What a provider last said was left, per key and model.
+CREATE TABLE IF NOT EXISTS quota(credential TEXT NOT NULL, model TEXT NOT NULL, requests_left INTEGER, requests_limit INTEGER, tokens_left INTEGER, tokens_limit INTEGER, resets TEXT, updated INTEGER NOT NULL, PRIMARY KEY(credential,model));
+-- A rate limit on one model, for one key. Free tiers limit each model separately.
+CREATE TABLE IF NOT EXISTS model_cooldowns(credential TEXT NOT NULL, model TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(credential,model));
