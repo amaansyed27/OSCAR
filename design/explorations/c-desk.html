@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OSCAR · C Desk</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* C: a working desk. The one conversation by day, the chat, and where work stands now. */
+  .app { display: grid; grid-template-columns: 60px 208px minmax(0,1fr) 288px; height: 100vh; }
+  .days { border-right: 1px solid var(--rule); padding: 16px 10px; overflow: auto; font-size: 13px; }
+  .days h2, .now h2 { font-size: 12px; font-weight: 400; color: var(--ink-3); margin: 4px 8px 8px; letter-spacing: .02em; }
+  .days a { display: block; padding: 7px 8px; border-radius: 8px; color: var(--ink-2); text-decoration: none; }
+  .days a span { display: block; font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .days a[aria-current] { background: var(--sunk); color: var(--ink); }
+  .center { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
+  .bar [data-orb] { width: 24px; }
+  .bar .state { color: var(--accent); }
+  .scroll { overflow: auto; padding: 24px 24px 12px; }
+  .msg { display: grid; grid-template-columns: 44px minmax(0, 660px); gap: 0 12px; margin-bottom: 22px; }
+  .who { font-size: 12px; color: var(--ink-3); padding-top: 3px; text-align: right; }
+  .owner .text { color: var(--ink); background: var(--sunk); border-radius: 10px; padding: 10px 14px; justify-self: start; }
+  .reply .text p:last-child { margin-bottom: 0; }
+  .steps { font-size: 12.5px; color: var(--ink-2); margin: 0 0 8px; display: grid; gap: 2px; }
+  .steps .ok { color: var(--sage); }
+  .meta { font-size: 12px; color: var(--ink-3); margin-top: 6px; display: flex; gap: 12px; }
+  .foot { padding: 0 24px 18px 80px; }
+  .now { border-left: 1px solid var(--rule); padding: 16px 16px; overflow: auto; font-size: 13.5px; }
+  .now section { margin-bottom: 20px; }
+  .now .item { padding: 8px; border-radius: 8px; }
+  .now .item small { display: block; color: var(--ink-3); font-size: 12px; }
+  .now .focus { border-left: 2px solid var(--accent-fill); border-radius: 0; padding-left: 10px; }
+  .quota { display: grid; gap: 6px; padding: 0 8px; }
+  .meter { height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--sage); }
+  @media (max-width: 1180px) { .app { grid-template-columns: 60px 0 minmax(0,1fr) 260px; } .days { display: none; } }
+  @media (max-width: 900px) { .app { grid-template-columns: 60px minmax(0,1fr); } .now { display: none; } .foot { padding-left: 24px; } }
+  @media (max-width: 520px) { .app { grid-template-columns: 1fr; } .rail { display: none; } .msg { grid-template-columns: 1fr; } .who { text-align: left; } .scroll, .foot, .bar { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <div data-orb="idle" style="width:30px;margin-bottom:10px"></div>
+    <a aria-current="page" href="#" title="Conversation"><i data-icon="chat"></i></a>
+    <a href="#" title="Memories"><i data-icon="memory"></i></a>
+    <span class="spacer"></span>
+    <a href="#" title="Settings"><i data-icon="settings"></i></a>
+  </nav>
+  <nav class="days" aria-label="Days in this conversation">
+    <h2>This conversation</h2>
+    <a aria-current="true" href="#">Today<span>Kochi flight, hackathon</span></a>
+    <a href="#">Yesterday<span>Thesis related work</span></a>
+    <a href="#">Monday 24<span>Croma order, rent</span></a>
+    <a href="#">Saturday 22<span>Physio, Mum's tablets</span></a>
+    <a href="#">Last week<span>14 days</span></a>
+  </nav>
+  <main class="center">
+    <div class="bar"><div data-orb="writing"></div><span class="state busy-only">Writing</span><span class="busy-only">· from 2 memories and your open work</span><span class="idle-only">Ready</span></div>
+    <div class="scroll">
+      <div class="empty" style="padding:8vh 0 0 56px;max-width:640px">
+        <p class="greeting">Good evening.</p>
+        <p class="lede">Yesterday you were on the related-work chapter. Your open work is on the right.</p>
+        <div class="resume">
+          <button><span>Continue the related-work chapter</span><small>before the 20th</small></button>
+        </div>
+      </div>
+      <div class="conversation">
+      <div class="msg owner"><div class="who">You</div><div class="text">When's my Kochi flight again, and is anything still pending for the hackathon?</div></div>
+      <div class="msg reply"><div class="who">OSCAR</div><div class="text">
+        <div class="steps"><span class="ok">✓ Searched memory · 2 facts</span><span class="ok">✓ Checked open work</span></div>
+        <p>You fly on <strong>16 December</strong>, IndiGo <span class="mono">6E-532</span>, seat <span class="mono">21A</span> <cite class="ref">#166</cite>. You moved it from the 14th.</p>
+        <p>For the hackathon, the demo video is done. One thing is open:</p>
+        <ul class="checklist">
+          <li class="done"><span class="box"></span><span>Record the demo video</span></li>
+          <li><span class="box"></span><span>Finish the pitch slides</span></li>
+        </ul>
+        <p>Want me to block an hour tomorrow for the slides<span class="caret"></span></p>
+      </div></div>
+      </div>
+    </div>
+    <div class="foot">
+      <div class="composer">
+        <textarea rows="1" placeholder="Talk to OSCAR"></textarea>
+        <div class="tools">
+          <button class="tool" title="Attach"><i data-icon="attach"></i></button>
+          <button class="tool"><i data-icon="globe"></i>Auto</button>
+          <button class="tool"><i data-icon="dial"></i>Low</button>
+          <button class="tool model-chip"><span class="dot"></span><span class="mono">gpt-oss-120b</span></button>
+          <button class="send" title="Send"><i data-icon="up"></i></button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <aside class="now" aria-label="Where things stand">
+    <section><h2>Now</h2>
+      <div class="item focus">Drafting the related-work chapter<small>before the 20th · from 25 Nov</small></div>
+    </section>
+    <section><h2>Open</h2>
+      <div class="item">Pitch slides for the hackathon<small>since 12 Nov</small></div>
+      <div class="item">Email Prof. Rao the thesis draft<small>by Friday</small></div>
+    </section>
+    <section><h2>In this reply</h2>
+      <div class="item">Kochi flight, 16 Dec<small class="mono">#166 · corrected from 14 Dec</small></div>
+    </section>
+    <section><h2>Groq today</h2>
+      <div class="quota"><div class="mono" style="display:flex;justify-content:space-between"><span>requests</span><span>941 / 1000</span></div><div class="meter"><i style="width:94%"></i></div>
+      <div class="mono" style="display:flex;justify-content:space-between"><span>tokens</span><span>162k / 200k</span></div><div class="meter"><i style="width:81%"></i></div></div>
+    </section>
+  </aside>
+</div>
+<script src="shared.js"></script>
+</body>
+</html>
