@@ -226,9 +226,11 @@ impl Runtime {
     }
     async fn recall(&self, a: Recall, found: &mut Found) -> Result<Value> {
         let query = fts(&a.query);
+        let meaning = self.meaning(&a.query).await;
         let (memories, messages, earlier) = self
             .read(move |s| {
-                let memories = s.relevant_memories(&query, a.include_replaced, 12)?;
+                let v = meaning.as_deref();
+                let memories = s.relevant_memories_with(&query, v, a.include_replaced, 12)?;
                 let mut messages = vec![];
                 for m in s.matching(&query, 8)? {
                     let text = s.recallable(&m, a.include_replaced)?;
@@ -241,7 +243,7 @@ impl Runtime {
                         ));
                     }
                 }
-                Ok((memories, messages, s.matching_extracts(&query, 6)?))
+                Ok((memories, messages, s.matching_extracts_with(&query, v, 6)?))
             })
             .await?;
         found.memories.extend(memories.iter().map(|m| m.id));

@@ -29,6 +29,8 @@ pub struct Runtime {
     maintenance: Mutex<CancellationToken>,
     pub(crate) maintaining: AtomicBool,
     pub shutdown: CancellationToken,
+    /// Turns text into meaning for recall. None means word search alone.
+    pub(crate) embedder: Mutex<Option<crate::embed::Shared>>,
 }
 
 /// Holds the conversation while one turn is answered.
@@ -67,6 +69,7 @@ impl Runtime {
             maintenance: Mutex::new(CancellationToken::new()),
             maintaining: AtomicBool::new(false),
             shutdown: CancellationToken::new(),
+            embedder: Mutex::new(None),
         }))
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
@@ -75,6 +78,7 @@ impl Runtime {
             tokio::select! {
                 _ = self.shutdown.cancelled() => break,
                 _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                    let _ = self.index_now().await;
                     let _ = self.maintain().await;
                 }
             }

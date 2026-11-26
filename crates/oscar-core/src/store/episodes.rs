@@ -110,14 +110,37 @@ impl Store {
     }
     /// Points from older conversation that match the words, best first.
     pub fn matching_extracts(&self, query: &str, limit: i64) -> Result<Vec<Extract>> {
-        if query.is_empty() {
-            return Ok(vec![]);
+        self.matching_extracts_with(query, None, limit)
+    }
+    /// As `matching_extracts`, fusing word matches with points near in meaning.
+    pub fn matching_extracts_with(
+        &self,
+        query: &str,
+        vector: Option<&[f32]>,
+        limit: i64,
+    ) -> Result<Vec<Extract>> {
+        let words: Vec<i64> = if query.is_empty() {
+            vec![]
+        } else {
+            self.rows(
+                "SELECT f.rowid FROM episode_search f WHERE episode_search MATCH ? ORDER BY rank LIMIT ?",
+                params![query, limit],
+                |r| r.get(0),
+            )?
+        };
+        let ids = match vector {
+            Some(v) => crate::embed::fuse(&[&words, &self.similar_points(v, limit as usize)?], 60.),
+            None => words,
+        };
+        let mut out = vec![];
+        for id in ids.into_iter().take(limit as usize) {
+            out.extend(self.rows(
+                "SELECT kind,text,sources FROM episode_items WHERE id=?",
+                [id],
+                extract,
+            )?);
         }
-        self.rows(
-            "SELECT i.kind,i.text,i.sources FROM episode_search f JOIN episode_items i ON i.id=f.rowid WHERE episode_search MATCH ? ORDER BY rank LIMIT ?",
-            params![query, limit],
-            extract,
-        )
+        Ok(out)
     }
     /// The newest compacted points, so the conversation continues across the boundary.
     pub fn latest_extracts(&self, limit: i64) -> Result<Vec<Extract>> {

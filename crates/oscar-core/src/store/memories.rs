@@ -79,12 +79,23 @@ impl Store {
         historical: bool,
         limit: usize,
     ) -> Result<Vec<Memory>> {
+        self.relevant_memories_with(query, None, historical, limit)
+    }
+    /// As `relevant_memories`, with the question's meaning as a vector: word matches and
+    /// meaning matches are fused by rank. Replaced versions come only from word search.
+    pub fn relevant_memories_with(
+        &self,
+        query: &str,
+        vector: Option<&[f32]>,
+        historical: bool,
+        limit: usize,
+    ) -> Result<Vec<Memory>> {
         let states = if historical {
             "'active','superseded'"
         } else {
             "'active'"
         };
-        let mut found = if query.is_empty() {
+        let words = if query.is_empty() {
             vec![]
         } else {
             self.rows(
@@ -93,6 +104,24 @@ impl Store {
                 memory,
             )?
         };
+        let mut found = match vector {
+            Some(v) => {
+                let similar = self.similar_memories(v, limit.min(40))?;
+                let ids: Vec<i64> = words.iter().map(|m| m.id).collect();
+                let mut fused = vec![];
+                for id in crate::embed::fuse(&[&ids, &similar], 60.) {
+                    match words.iter().find(|m| m.id == id) {
+                        Some(m) => fused.push(m.clone()),
+                        None => {
+                            fused.extend(self.memories_where("m.id=? AND m.state='active'", [id])?)
+                        }
+                    }
+                }
+                fused
+            }
+            None => words,
+        };
+        found.truncate(limit);
         let rest = self.memories_where(
             &format!("m.state IN ({states}) ORDER BY m.id DESC LIMIT ?"),
             [limit as i64],

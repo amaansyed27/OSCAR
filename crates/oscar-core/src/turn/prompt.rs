@@ -49,7 +49,10 @@ impl Runtime {
             return Err(anyhow!("This message exceeds the selected context budget. Shorten it or increase the budget in Settings."));
         }
         let text = intake.text.clone();
-        let context = self.read(move |s| s.context(&text, cap - reserved)).await?;
+        let meaning = self.meaning(&text).await;
+        let context = self
+            .read(move |s| s.context_with(&text, cap - reserved, meaning.as_deref()))
+            .await?;
         let mut evidence = serde_json::to_value(&context)?;
         for (name, value) in [
             ("research", gathered.research.evidence.clone()),
