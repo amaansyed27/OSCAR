@@ -16,7 +16,14 @@ async fn live() -> (tempfile::TempDir, Arc<Runtime>) {
     rt.act(Action::decode("credentialAction", free).unwrap())
         .await
         .unwrap();
-    let model = json!({"model":"groq::openai/gpt-oss-120b","search_mode":"off"});
+    // OSCAR_LIVE_MODEL picks another free model when Groq's daily limit is spent. Its
+    // provider is approved for background work in this throwaway database only.
+    let chosen = std::env::var("OSCAR_LIVE_MODEL").unwrap_or("groq::openai/gpt-oss-120b".into());
+    let provider = chosen.split("::").next().unwrap_or("groq").to_string();
+    if provider != "groq" {
+        rt.platform.discover(&provider, None).await.unwrap();
+    }
+    let model = json!({"model":chosen,"search_mode":"off","reasoning":"auto","background_providers":[provider]});
     rt.act(Action::decode("setSettings", model).unwrap())
         .await
         .unwrap();
@@ -99,4 +106,81 @@ async fn a_live_paraphrase_of_a_forgotten_fact_is_removed() {
         "paraphrase removed: {kept}"
     );
     assert!(kept.contains("opens at 8"), "the rest stays: {kept}");
+}
+
+#[tokio::test]
+#[ignore = "live: spends free model requests"]
+async fn a_live_learner_keeps_statements_and_skips_requests() {
+    let (_dir, rt) = live().await;
+    let requests = [
+        "Explain what a mutex is in two lines.",
+        "Recommend a sci-fi book under 300 pages.",
+        "Translate 'see you tomorrow' into Marathi.",
+    ];
+    let statements = [
+        "My sister Riya starts her nursing course in Mangaluru in January.",
+        "I keep my passport in the blue folder in the study drawer.",
+        "We chose the Thursday 6 pm slot for the badminton court booking.",
+    ];
+    for text in requests
+        .iter()
+        .zip(statements.iter())
+        .flat_map(|(a, b)| [a, b])
+    {
+        send_patiently(&rt, text).await;
+    }
+    for _ in 0..6 {
+        rt.maintain_now().await.ok();
+        if rt.read(|s| s.pending_jobs()).await.unwrap() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(31)).await;
+    }
+    let kept = rt
+        .read(|s| s.memories(&MemoryQuery::default()))
+        .await
+        .unwrap();
+    let quotes: Vec<String> = kept.iter().map(|m| m.quote.clone()).collect();
+    let from_requests: Vec<&String> = quotes
+        .iter()
+        .filter(|q| {
+            requests
+                .iter()
+                .any(|r| r.contains(q.as_str()) || q.contains(&r[..12]))
+        })
+        .collect();
+    assert!(from_requests.is_empty(), "requests kept: {from_requests:?}");
+    for s in statements {
+        assert!(
+            quotes.iter().any(|q| s.contains(q.as_str())),
+            "statement kept: {s} in {quotes:?}"
+        );
+    }
+}
+
+/// Sends a message, waiting out free-tier rate limits the way the owner would.
+async fn send_patiently(rt: &Runtime, text: &str) {
+    for _ in 0..4 {
+        let send = SendMessage {
+            text: text.into(),
+            ..Default::default()
+        };
+        match rt.send(send).await {
+            Ok(_) => return,
+            // A busy provider (503) is as temporary as a limit.
+            Err(e) if e.to_string().contains("HTTP 503") => {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+            }
+            Err(e) if e.to_string().contains("rate limited") => {
+                let wait: u64 = e
+                    .to_string()
+                    .split_whitespace()
+                    .find_map(|w| w.parse().ok())
+                    .unwrap_or(60);
+                tokio::time::sleep(Duration::from_secs(wait.min(120) + 2)).await;
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("still limited or busy after four tries");
 }

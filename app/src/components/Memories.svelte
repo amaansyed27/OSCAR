@@ -187,7 +187,7 @@
                 <div class="actions">
                   <button class="ghost" onclick={() => ((draft = current!.text), (editing = true))}><Icon name="retry" size={15} />Correct</button>
                   {#if confirmForget}
-                    <span class="warn">Forget this everywhere, including old replies that used it? This can't be undone.</span>
+                    <span class="warn">OSCAR will stop using this, including where old replies repeated it. Your own messages stay readable. This can't be undone.</span>
                     <button class="danger" disabled={busy} onclick={forget}>Forget</button>
                     <button class="ghost" onclick={() => (confirmForget = false)}>Keep</button>
                   {:else}

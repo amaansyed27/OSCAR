@@ -2,6 +2,16 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-26 — 0.4.0 rebuild
+
+- Split OSCAR into a typed Rust core (`crates/oscar-core`) with no knowledge of windows, and a thin Tauri shell. One command carries typed actions; one event stream carries typed events.
+- Rebuilt memory on exact records: memories point at the owner's exact words; corrections hide only what changed; forgetting hides every copy, including paraphrases in earlier replies, found by a focused model check. A model reads every turn to learn, within checks that refuse invented numbers, misplaced quotes and questions. Compaction summarises older conversation with a model and keeps the owner's words when a summary leaves them out. Measured on a 300-turn history: 22 of 24 recall questions against 13 of 24 for 0.3 ([docs/LRA.md](docs/LRA.md)).
+- Added a tool loop: recall, memory changes, web search, documents and images as tools, bounded to 4 steps and 8 calls, with the same evidence given up front to models without tools.
+- Rebuilt providers and routing: discovery reads each provider's real listing fields, a live check confirms which models answer on the owner's keys, Auto modes use only checked models, billing is judged per provider, rate limits rest one model on one account, refused keys are set aside, and remaining quota is read from provider headers. Background memory work runs only on approved free providers, with a daily cap.
+- Replaced the interface with a Svelte 5 and TypeScript app: a reply column with a margin of what OSCAR did and remembered, the Orb narrating beside the composer, interactive views in replies, a model picker that shows price, live-check result, privacy note and quota, Memories with the owner's words and correction history, and Settings for keys, models, privacy, personalization and appearance. Every state is designed: empty, loading, streaming, error, offline, rate-limited, no key.
+- The prompt carries the local date and time. Switching to a model that lacks the chosen reasoning level resets it instead of failing.
+- Removed the 0.3 interface, its build scripts and its acceptance scripts. Desktop tests now drive the new app against a local fixture model, with a separate live run.
+
 ## 2026-11-11 — Conversation controls
 
 - Redrew navigation and composer icons, tightened the composer layout, and replaced the model list box with compact selectable rows.

@@ -111,7 +111,7 @@
           <button class="btn" onclick={() => (confirmFresh = true)}>Start fresh…</button>
         {/if}
       </td></tr>
-      <tr><th>Forget</th><td>Removes one memory everywhere, including old replies that used it. Can't be undone.</td><td class="where"><button class="btn" onclick={() => (app.page = "memories")}>Memories</button></td></tr>
+      <tr><th>Forget</th><td>OSCAR stops using one memory, including where old replies repeated it. Your own messages stay readable in the conversation. Can't be undone.</td><td class="where"><button class="btn" onclick={() => (app.page = "memories")}>Memories</button></td></tr>
     </tbody>
   </table>
 </div>

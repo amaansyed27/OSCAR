@@ -1,3 +1,5 @@
+> Historical: this evaluates version 0.3 (Slice 02). Its tests and interface were replaced in 0.4; see [ARCHITECTURE.md](ARCHITECTURE.md) and [LRA.md](LRA.md).
+
 # Slice 02 evaluation · updated 2026-11-10
 
 ## Follow-through verification — 10 November

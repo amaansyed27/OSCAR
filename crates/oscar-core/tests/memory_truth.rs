@@ -200,6 +200,21 @@ fn a_correction_hides_only_the_value_it_replaces() {
 }
 
 #[tokio::test]
+async fn a_question_is_not_kept_as_a_fact_about_the_owner() {
+    let messages = ["How many litres of water should I drink a day?"];
+    let (_f, rt) = converse(&messages, |data| {
+        let owner = &data["turns"][0]["owner"];
+        json!({"memories":[{"op":"remember","key":"health.water","quote":owner,"value":owner}]})
+    })
+    .await;
+    let kept = rt
+        .act(Action::decode("memories", json!({})).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(kept, json!([]), "{kept}");
+}
+
+#[tokio::test]
 async fn a_correction_carries_forward_the_details_it_did_not_change() {
     let messages = [
         "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",

@@ -42,3 +42,8 @@ One confident accent (terracotta) for action and focus; sage for success and ver
 - **Conversation:** the words first; then what OSCAR is doing (Orb and activity); then the composer; navigation last.
 - **Memories:** what OSCAR knows about the owner, grouped and searchable; each fact shows its source and can be corrected or forgotten in place; history search beside it.
 - **Settings:** a few clear areas: Models (what answers, what it costs, what is verified), Keys, Memory and privacy, Personalisation, Appearance. Each area shows its current state before any control.
+
+## Chosen direction (2026-11-26)
+The owner chose a mix of the three explorations in `design/explorations/`: A's reply column with a margin that annotates each reply (what OSCAR did, what it remembered, sources), B's Orb beside the composer narrating its real state, and C's open work and quota on the empty screen. The rail is flush to the window edge, floats open on hover and can be pinned. Built in `app/`; screenshots of every state come from `npm run ui:shots`.
+
+Deviations from the rules above, kept on purpose: interactive views and provider cards use a 12–14 px radius so they read as objects inside the text; `--ink-2` is 74% and `--ink-3` 62% in light, so small text keeps 4.5:1 on paper.

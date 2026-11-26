@@ -1,7 +1,7 @@
 # OSCAR — Vision Status Checklist
 
 **Repository:** [amaansyed27/OSCAR](https://github.com/amaansyed27/OSCAR)  
-**Current implementation:** version 0.3.0, Tauri 2/Rust Windows Desktop. [Slice 02 evaluation](docs/SLICE02-EVALUATION.md). Owner approval and installer acceptance remain pending.
+**Current implementation:** version 0.4.0, Tauri 2/Rust Windows Desktop with a Svelte interface, on branch `rebuild/v0.4`. See the v0.4 section at the end. Owner approval and installer acceptance remain pending.
 **Starting baseline:** Fresh repository, documentation first.  
 **Truth rule:** An unchecked broad capability box means **not yet fully implemented, verified and accepted in this new repository**. Scoped engineering results are recorded below; they do not imply acceptance of the whole capability. It does **not** imply the legacy OSCAR codebase lacked the feature. Reuse is possible after an explicit evaluation.
 
@@ -222,3 +222,12 @@ The 50 Rust checks, Clippy, desktop integration and release smoke passed. Broad 
 - [x] 54 Rust checks and Clippy passed. Native integration, Settings/motion checks and 100,001-record retrieval probe passed; details and retained failures are in the evaluation.
 
 Replicate text prediction polling and cancellation are implemented with URL/output contract checks; live Replicate, other unconfigured specialized accounts, comprehensive accessibility and owner installation/visual acceptance remain unverified. Research can still overgeneralize supported facts. No later product slice is started.
+
+## v0.4 rebuild (2026-11-26)
+
+Engineering results, not owner acceptance. Boxes above stay unchecked until the owner accepts each capability.
+
+- **Core.** Typed core crate separate from the desktop shell ([ARCHITECTURE.md](docs/ARCHITECTURE.md)). Bounded tool loop for recall, memory changes, search, documents and images.
+- **Memory / LRA.** Exact-span memory, corrections, forgetting with paraphrase removal, model-led learning and compaction, approved-provider background work. 22/24 recall on a 300-turn history against 13/24 for v0.3; live forgetting proofs pass 4 of 4 runs ([LRA.md](docs/LRA.md)). Open: word-based recall over large memory sets; a local embedding model is approved, not added.
+- **Routing.** Live model check on the owner's keys (26 models confirmed on 2026-11-26 across GroqCloud, NVIDIA, Google AI Studio and OpenRouter), per-provider billing rules, Auto modes on checked models only, quota from provider headers, opt-in key rotation.
+- **Desktop.** New Svelte/TypeScript interface: Conversation, Memories, Settings, first-run key setup, every error and limit state designed, both themes. Verified with a fixture-model desktop test and a live conversation that switched models mid-way and kept its memory.
