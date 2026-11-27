@@ -169,5 +169,83 @@ async fn a_streamable_http_server_connects_and_answers() {
     let text = oscar_core::mcp::result_text(&result);
     println!("echo: {text}");
     assert!(text.contains("over http"), "{text}");
+    // A rename keeps the owner's approval of what the server offers.
+    let first = rt.mcp.fingerprint("everything").unwrap();
+    let url = format!("http://127.0.0.1:{port}/mcp");
+    rt.act(
+        Action::decode(
+            "saveMcpServer",
+            json!({"server": {"name": "renamed", "transport": {"kind": "http", "url": url}}, "previous": "everything"}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let status = started(&rt, "renamed", 60).await;
+    let second = rt.mcp.fingerprint("renamed").unwrap_or_default();
+    assert_eq!(status["state"], "ready", "{status}");
+    assert_eq!(first, second, "the approval follows the rename");
     drop(server);
+}
+
+/// Measures what MCP tool schemas add to each request with every catalog connector plus the
+/// reference "everything" server, before and after the budget (blocked tools left out,
+/// long descriptions cut, only relevant servers above the budget).
+#[tokio::test]
+#[ignore]
+async fn tool_schema_tokens_before_and_after_the_budget() {
+    let folder = tempfile::tempdir().unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let rt = runtime(&d);
+    let path = folder.path().to_string_lossy().to_string();
+    for c in CONNECTORS {
+        rt.act(add(c.id, c.needs_folder.then_some(path.as_str())))
+            .await
+            .unwrap();
+        assert_eq!(started(&rt, c.id, 320).await["state"], "ready", "{}", c.id);
+    }
+    rt.act(
+        Action::decode(
+            "saveMcpServer",
+            json!({"server": {"name": "everything", "transport": {"kind": "stdio", "command": "npx",
+                   "args": ["-y", "@modelcontextprotocol/server-everything@2.4.0"], "env": {}}}}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(started(&rt, "everything", 320).await["state"], "ready");
+    let budget = |ask: &'static str| {
+        let rt = rt.clone();
+        async move {
+            rt.act(Action::decode("toolBudget", json!(ask)).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+    let all = budget("Summarise my notes folder").await;
+    println!("all servers, no rules: {all}");
+    rt.act(
+        Action::decode(
+            "setToolRule",
+            json!({"scope": "server:everything", "rule": "block"}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let blocked = budget("Summarise my notes folder").await;
+    println!("with everything blocked: {blocked}");
+    assert!(all["after"].as_u64() < all["before"].as_u64());
+    assert!(
+        !all["held"].to_string().contains("filesystem"),
+        "the folder's server goes out"
+    );
+    assert!(
+        !blocked["held"].to_string().contains("everything"),
+        "a blocked server is not offered at all"
+    );
+    let web = budget("Open this page and tell me what it says").await;
+    println!("a web question: {web}");
+    assert!(!web["held"].to_string().contains("fetch"));
 }

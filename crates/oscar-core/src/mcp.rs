@@ -137,6 +137,10 @@ pub struct ServerStatus {
     /// The server's own name and version, when it gave them.
     pub reports: String,
     pub problem: String,
+    /// Tools whose description or inputs differ from what the owner approved ("changed" state).
+    pub changed: Vec<String>,
+    /// What each changed tool now says, in the same order, so the owner can judge it.
+    pub now_says: Vec<String>,
 }
 
 type Client = RunningService<RoleClient, ()>;
@@ -149,6 +153,7 @@ struct Slot {
     state: String,
     reports: String,
     problem: String,
+    changed: Vec<String>,
 }
 
 /// The connected servers. Cheap to share; connections happen outside the lock.
@@ -181,6 +186,8 @@ impl Mcp {
             .lock()
             .unwrap()
             .values()
+            // A server held for review offers nothing and runs nothing.
+            .filter(|s| s.state != "changed")
             .flat_map(|s| s.tools.iter())
             .find(|t| t.name == name)
             .cloned()
@@ -200,13 +207,35 @@ impl Mcp {
                 scopes: s.tools.iter().map(|t| t.name.clone()).collect(),
                 reports: s.reports.clone(),
                 problem: s.problem.clone(),
+                changed: s.changed.clone(),
+                now_says: s
+                    .changed
+                    .iter()
+                    .map(|c| match s.tools.iter().find(|t| &t.tool == c) {
+                        Some(t) => t
+                            .description
+                            .trim_start_matches(&format!("[{} server] ", t.server))
+                            .chars()
+                            .take(400)
+                            .collect(),
+                        None => "(removed)".into(),
+                    })
+                    .collect(),
             })
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
         out
     }
     /// Starts (or restarts) a server and lists its tools. A disabled server is only stopped.
-    pub async fn connect(&self, server: Server, secrets: Vec<(String, String)>) -> Result<()> {
+    /// `pin` is what the owner approved: a server whose tools differ comes up held
+    /// ("changed") instead of ready, in one step, so no call slips in between. Returns the
+    /// fingerprint to pin when there was none yet.
+    pub async fn connect(
+        &self,
+        server: Server,
+        secrets: Vec<(String, String)>,
+        pin: Option<Pin>,
+    ) -> Result<Option<Pin>> {
         let name = server.name.clone();
         self.stop(&name).await;
         {
@@ -215,9 +244,10 @@ impl Mcp {
             slot.server = Some(server.clone());
             slot.state = if server.enabled { "connecting" } else { "off" }.into();
             slot.problem.clear();
+            slot.changed.clear();
         }
         if !server.enabled {
-            return Ok(());
+            return Ok(None);
         }
         let outcome = tokio::time::timeout(CONNECT_WAIT, open(&server, &secrets))
             .await
@@ -230,11 +260,11 @@ impl Mcp {
         let mut slots = self.slots.lock().unwrap();
         // Removed while starting: drop what came back rather than bring back an empty entry.
         let Some(slot) = slots.get_mut(&name) else {
-            return Ok(());
+            return Ok(None);
         };
         if slot.server.as_ref() != Some(&server) {
             // Changed or removed while starting; the newer request owns the slot.
-            return Ok(());
+            return Ok(None);
         }
         match outcome {
             Ok((client, tools, reports)) => {
@@ -244,9 +274,19 @@ impl Mcp {
                     .map(|t| describe(&name, t))
                     .collect();
                 slot.client = Some(Arc::new(client));
-                slot.state = "ready".into();
                 slot.reports = reports;
-                Ok(())
+                let now = fingerprint(&slot.tools);
+                let Some(pin) = pin else {
+                    slot.state = "ready".into();
+                    return Ok(Some(now));
+                };
+                let changed = differences(&pin, &now);
+                if changed.is_empty() {
+                    slot.state = "ready".into();
+                } else {
+                    hold(&name, slot, changed);
+                }
+                Ok(None)
             }
             Err(e) => {
                 let problem = redact(&e.to_string(), &secrets);
@@ -282,6 +322,23 @@ impl Mcp {
     pub async fn remove(&self, name: &str) {
         self.stop(name).await;
         self.slots.lock().unwrap().remove(name);
+    }
+    /// The fingerprint of a running or held server's tools, for the owner to trust.
+    pub fn fingerprint(&self, name: &str) -> Option<Pin> {
+        let slots = self.slots.lock().unwrap();
+        let s = slots
+            .get(name)
+            .filter(|s| s.state == "ready" || s.state == "changed")?;
+        Some(fingerprint(&s.tools))
+    }
+    /// The owner trusted the server's current tools.
+    pub fn release(&self, name: &str) {
+        let mut slots = self.slots.lock().unwrap();
+        if let Some(s) = slots.get_mut(name).filter(|s| s.state == "changed") {
+            s.state = "ready".into();
+            s.problem.clear();
+            s.changed.clear();
+        }
     }
     /// The configured server behind a stopped connection, so the caller can restart it.
     pub fn needs_restart(&self, name: &str) -> Option<Server> {
@@ -483,6 +540,56 @@ fn describe(server: &str, t: Tool) -> McpTool {
         claims_destructive: hints.and_then(|a| a.destructive_hint).unwrap_or(false),
         tool,
     }
+}
+
+/// Tool name -> a short hash of what the server says the tool does and takes.
+pub type Pin = BTreeMap<String, String>;
+
+/// What each tool looks like to the model: a short hash of its description and inputs.
+/// The owner approves this when adding a server; a later difference holds the server.
+fn fingerprint(tools: &[McpTool]) -> Pin {
+    use sha2::Digest;
+    tools
+        .iter()
+        .map(|t| {
+            let mut h = sha2::Sha256::new();
+            // What the server sent, without OSCAR's own label, which follows renames.
+            let label = format!("[{} server] ", t.server);
+            let said = t.description.strip_prefix(&label).unwrap_or(&t.description);
+            h.update(said.as_bytes());
+            h.update([0]);
+            h.update(t.parameters.to_string().as_bytes());
+            let hex: String = h.finalize()[..8]
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            (t.tool.clone(), hex)
+        })
+        .collect()
+}
+
+/// Tools added, changed or gone since the pin, sorted.
+fn differences(pin: &Pin, now: &Pin) -> Vec<String> {
+    let mut changed: Vec<String> = now
+        .iter()
+        .filter(|(t, h)| pin.get(*t) != Some(h))
+        .map(|(t, _)| t.clone())
+        .chain(pin.keys().filter(|t| !now.contains_key(*t)).cloned())
+        .collect();
+    changed.sort();
+    changed
+}
+
+fn hold(name: &str, s: &mut Slot, changed: Vec<String>) {
+    let what = match changed.len() {
+        1 => "a tool".to_string(),
+        n => format!("{n} tools"),
+    };
+    s.state = "changed".into();
+    s.problem = format!(
+        "{name} changed {what} since you added it. Its tools won't run until you trust them again."
+    );
+    s.changed = changed;
 }
 
 /// The text the model reads from a result, marked as untrusted.

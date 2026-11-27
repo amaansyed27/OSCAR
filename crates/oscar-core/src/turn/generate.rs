@@ -40,7 +40,9 @@ impl Runtime {
         let search = self.web_allowed().await;
         let mut offered = harness::offered(intake, plan, gathered, search);
         offered.extend(self.skill_specs().await);
-        offered.extend(self.mcp_specs());
+        let mcp = self.mcp_offer(&intake.text).await;
+        let mut held = mcp.held;
+        offered.extend(mcp.specs);
         let ceiling = self.settings().await?.ceiling();
         let mut messages = prompt.messages.clone();
         let mut found = Found {
@@ -52,7 +54,7 @@ impl Runtime {
         };
         // Connections are on but the chosen model can't call tools: say so in the margin, and
         // tell the model, so it never claims to have read, stored or fetched anything.
-        if !self.mcp_specs().is_empty() && !plan.targets.first().is_some_and(harness::tooled) {
+        if self.has_connections() && !plan.targets.first().is_some_and(harness::tooled) {
             let activity = harness::Activity {
                 tool: "connections".into(),
                 label: "This model can't use tools, so your connections were not used".into(),
@@ -70,7 +72,8 @@ impl Runtime {
             list.insert(at, json!({"role": "system", "content": NO_TOOLS}));
         }
         let mut first_token_ms = None;
-        let mut usage = json!({});
+        // Estimated prompt tokens of MCP tool schemas per request, as given and as sent.
+        let mut usage = json!({"tool_tokens_full": mcp.before, "tool_tokens": mcp.after});
         let mut spent = 0.;
         let mut calls_made = 0;
         for step in 0..=MAX_STEPS {
@@ -165,8 +168,23 @@ impl Runtime {
                     label: None,
                     ok: None,
                 });
-                let (result, activity) =
-                    self.call(call, intake, gathered, &mut found, cancel).await;
+                let (result, activity) = if call.name == crate::offer::MORE_TOOLS {
+                    let (ok, said) = crate::offer::load(&mut held, &mut offered, &call.arguments);
+                    let label = format!(
+                        "Loaded more tools: {}",
+                        said.split(':').next().unwrap_or("")
+                    );
+                    (
+                        said,
+                        harness::Activity {
+                            tool: call.name.clone(),
+                            label,
+                            ok,
+                        },
+                    )
+                } else {
+                    self.call(call, intake, gathered, &mut found, cancel).await
+                };
                 self.emit(Event::Activity {
                     id,
                     tool: activity.tool.clone(),

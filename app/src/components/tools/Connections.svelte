@@ -12,8 +12,11 @@
   let open = $state<string | null>(null);
   let problem = $state<string | null>(null);
   let folder = $state<Record<string, string>>({});
-  let custom = $state(false);
-  let form = $state({ name: "", kind: "stdio" as "stdio" | "http", command: "", args: "", url: "", secret: "", secretValue: "" });
+  // One form adds a server (editing === "") or edits a saved one (editing === its name).
+  type Secret = { name: string; value: string; saved: boolean };
+  const blank = () => ({ name: "", kind: "stdio" as "stdio" | "http", command: "", args: "", env: "", url: "", secrets: [{ name: "", value: "", saved: false }] as Secret[] });
+  let editing = $state<string | null>(null);
+  let form = $state(blank());
 
   async function load() {
     [overview, catalog] = await Promise.all([app.call("mcpServers", null), app.call("connectors", null)]);
@@ -21,7 +24,7 @@
   }
   $effect(() => {
     void load();
-    const t = setInterval(() => app.call("mcpServers", null).then((o) => (overview = o)).catch(() => {}), 3000);
+    const t = setInterval(() => app.call("mcpServers", null).then((o) => { overview = o; app.tools.ready = o.status.filter((s) => s.state === "ready" || s.state === "stopped").length; }).catch(() => {}), 3000);
     return () => clearInterval(t);
   });
   async function act(run: () => Promise<McpOverview>) {
@@ -49,11 +52,35 @@
   const where = (s: McpServer) => (s.transport.kind === "stdio" ? [s.transport.command, ...s.transport.args].join(" ") : s.transport.url);
   const added = (c: Connector) => overview?.servers.some((s) => s.name === c.name || s.name === c.id);
 
-  function saveCustom() {
-    const transport = form.kind === "stdio" ? { kind: "stdio" as const, command: form.command.trim(), args: form.args.trim() ? form.args.trim().split(/\s+/) : [], env: {} } : { kind: "http" as const, url: form.url.trim() };
-    const secrets: [string, string | null][] = form.secret.trim() ? [[form.secret.trim(), form.secretValue || null]] : [];
-    void act(() => app.call("saveMcpServer", { server: { name: form.name.trim(), transport, enabled: true, secrets: secrets.map(([n]) => n) }, secrets })).then(() => {
-      if (!problem) (custom = false), (form = { name: "", kind: "stdio", command: "", args: "", url: "", secret: "", secretValue: "" });
+  function edit(s: McpServer | null) {
+    problem = null;
+    if (!s) return ((form = blank()), (editing = ""));
+    const t = s.transport;
+    form = {
+      name: s.name,
+      kind: t.kind,
+      command: t.kind === "stdio" ? t.command : "",
+      args: t.kind === "stdio" ? t.args.join(NL) : "",
+      env: t.kind === "stdio" ? Object.entries(t.env).map(([k, v]) => `${k}=${v}`).join(NL) : "",
+      url: t.kind === "http" ? t.url : "",
+      secrets: [...s.secrets.map((name) => ({ name, value: "", saved: true })), { name: "", value: "", saved: false }],
+    };
+    editing = s.name;
+  }
+  const NL = "\n";
+  const lines = (text: string) => text.split(NL).map((l) => l.trim()).filter(Boolean);
+  function save() {
+    const env = Object.fromEntries(lines(form.env).map((l) => { const [k, ...v] = l.split("="); return [(k ?? "").trim(), v.join("=").trim()]; }));
+    const transport = form.kind === "stdio" ? { kind: "stdio" as const, command: form.command.trim(), args: lines(form.args), env } : { kind: "http" as const, url: form.url.trim() };
+    // A saved secret left blank keeps its sealed value; its value never comes back to this page.
+    const secrets: [string, string | null][] = form.secrets.filter((x) => x.name.trim()).map((x) => [x.name.trim(), x.value || null]);
+    const was = overview?.servers.find((x) => x.name === editing);
+    const server = { name: form.name.trim(), transport, enabled: was?.enabled ?? true, secrets: secrets.map(([n]) => n), timeoutSeconds: was?.timeoutSeconds };
+    void act(() => app.call("saveMcpServer", { server, secrets, previous: editing || null })).then(() => {
+      if (problem) return;
+      if (editing) open = server.name;
+      editing = null;
+      form = blank();
     });
   }
 </script>
@@ -90,12 +117,18 @@
       <button class="head" onclick={() => (open = open === s.name ? null : s.name)} aria-expanded={open === s.name}>
         <i class="lamp {st?.state ?? 'off'}" aria-hidden="true"></i>
         <span class="what"><b>{s.name}</b><span class="mono">{where(s)}</span></span>
-        <span class="reading">{st?.state === "ready" ? `${st.tools.length} ${st.tools.length === 1 ? "tool" : "tools"}` : st?.state === "failed" ? "failed" : st?.state === "connecting" ? "connecting…" : st?.state === "stopped" ? "stopped · restarts when used" : "off"}</span>
+        <span class="reading">{st?.state === "ready" ? `${st.tools.length} ${st.tools.length === 1 ? "tool" : "tools"}` : st?.state === "failed" ? "failed" : st?.state === "connecting" ? "connecting…" : st?.state === "stopped" ? "stopped · restarts when used" : st?.state === "changed" ? "changed · needs your OK" : "off"}</span>
       </button>
       <Switch on={s.enabled} label="Use {s.name}" change={(v) => act(() => app.call("saveMcpServer", { server: { ...s, enabled: v }, secrets: null, previous: s.name }))} />
       {#if open === s.name}
         <div class="detail">
           {#if st?.problem}<p class="bad">{st.problem}</p>{/if}
+          {#if st?.state === "changed"}
+            {#each st.changed ?? [] as tool, i}
+              <p class="changed"><span class="mono">{tool}</span> now says <q>{st.nowSays?.[i]}</q></p>
+            {/each}
+            <button class="btn primary trust" onclick={() => act(() => app.call("trustMcpServer", s.name))}>Trust the new descriptions</button>
+          {/if}
           {#if st?.reports}<p class="note mono">{st.reports}</p>{/if}
           <div class="tool all">
             <span>Every tool on {s.name}</span>
@@ -105,7 +138,14 @@
             <!-- The rule lives under the name the gate checks, which differs for dotted or long names. -->
             <div class="tool"><span class="mono">{t}</span>{@render rule(st?.scopes[i] ?? `mcp__${s.name}__${t}`)}</div>
           {/each}
-          <button class="btn" onclick={() => act(() => app.call("removeMcpServer", s.name))}>Remove</button>
+          {#if editing === s.name}
+            {@render editor()}
+          {:else}
+            <div class="row actions">
+              <button class="btn" onclick={() => edit(s)}>Edit</button>
+              <button class="btn" onclick={() => act(() => app.call("removeMcpServer", s.name))}>Remove</button>
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
@@ -135,29 +175,40 @@
       {/if}
     </div>
   {/each}
-  {#if custom}
-    <form class="custom" onsubmit={(e) => (e.preventDefault(), saveCustom())}>
-      <div class="kind" role="radiogroup" aria-label="How it runs">
-        <button type="button" role="radio" aria-checked={form.kind === "stdio"} onclick={() => (form.kind = "stdio")}>A program</button>
-        <button type="button" role="radio" aria-checked={form.kind === "http"} onclick={() => (form.kind = "http")}>A web address</button>
-      </div>
-      <input class="field" placeholder="Name" bind:value={form.name} required />
-      {#if form.kind === "stdio"}
-        <input class="field mono" placeholder="Command, e.g. npx" bind:value={form.command} required />
-        <input class="field mono" placeholder="Arguments" bind:value={form.args} />
-      {:else}
-        <input class="field mono" placeholder="https://…" bind:value={form.url} required />
-      {/if}
-      <div class="pair">
-        <input class="field mono" placeholder="Secret name (optional)" bind:value={form.secret} />
-        <input class="field" type="password" placeholder="Value, kept on this computer" bind:value={form.secretValue} disabled={!form.secret.trim()} autocomplete="off" />
-      </div>
-      <div class="row"><button class="btn primary">Save</button><button type="button" class="btn" onclick={() => (custom = false)}>Cancel</button></div>
-    </form>
+  {#if editing === ""}
+    {@render editor()}
   {:else}
-    <button class="btn more" onclick={() => (custom = true)}>Add your own server</button>
+    <button class="btn more" onclick={() => edit(null)}>Add your own server</button>
   {/if}
 </section>
+
+{#snippet editor()}
+  <form class="custom" onsubmit={(e) => (e.preventDefault(), save())}>
+    <div class="f"><span>Runs as</span><div class="kind" role="radiogroup" aria-label="How it runs">
+      <button type="button" role="radio" aria-checked={form.kind === "stdio"} onclick={() => (form.kind = "stdio")}>A program</button>
+      <button type="button" role="radio" aria-checked={form.kind === "http"} onclick={() => (form.kind = "http")}>A web address</button>
+    </div></div>
+    <label class="f"><span>Name</span><input class="field" placeholder="e.g. notes" bind:value={form.name} required /></label>
+    {#if form.kind === "stdio"}
+      <label class="f"><span>Command</span><input class="field mono" placeholder="e.g. npx" bind:value={form.command} required /></label>
+      <label class="f"><span>Arguments</span><textarea class="field mono" rows="3" placeholder="One per line" bind:value={form.args}></textarea></label>
+      <label class="f"><span>Settings</span><textarea class="field mono" rows="3" placeholder="NAME=value, one per line. Not for secrets." bind:value={form.env}></textarea></label>
+    {:else}
+      <label class="f"><span>Address</span><input class="field mono" placeholder="https://…" bind:value={form.url} required /></label>
+    {/if}
+    {#each form.secrets as x, i (i)}
+      <div class="f">
+        <span>{i === 0 ? "Secrets" : ""}</span>
+        <div class="pair">
+          <input class="field mono" placeholder="Name (optional)" aria-label="Secret name" bind:value={x.name} readonly={x.saved} />
+          <input class="field" type="password" placeholder={x.saved ? "Kept · type to replace" : "Value, kept here"} aria-label="Secret value" bind:value={x.value} disabled={!x.name.trim()} autocomplete="off" />
+          {#if x.saved}<button type="button" class="btn" aria-label="Forget {x.name}" onclick={() => form.secrets.splice(i, 1)}>Forget</button>{:else}<span></span>{/if}
+        </div>
+      </div>
+    {/each}
+    <div class="f"><span></span><span class="row"><button class="btn primary">Save</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></span></div>
+  </form>
+{/snippet}
 
 <style>
   .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -184,7 +235,7 @@
   .reading { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
   .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-4); }
   .lamp.ready { background: var(--sage); }
-  .lamp.connecting, .lamp.stopped { background: var(--warn); }
+  .lamp.connecting, .lamp.stopped, .lamp.changed { background: var(--warn); }
   .lamp.failed { background: var(--accent-fill); }
   .detail { grid-column: 1 / -1; padding: 0 0 14px 24px; display: grid; gap: 2px; }
   .tool { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
@@ -193,13 +244,22 @@
   .rule, .kind { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--sunk); }
   .rule button, .kind button { height: 24px; padding: 0 9px; border-radius: 6px; font-size: 12px; color: var(--ink-3); }
   .rule [aria-checked="true"], .kind [aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--shadow); }
-  .folder { width: 220px; padding: 6px 10px; font-size: 12.5px; }
-  .custom { display: grid; gap: 8px; max-width: 520px; padding-top: 14px; }
+  .line .folder { flex: none; width: 220px; padding: 6px 10px; font-size: 12.5px; }
+  .custom { display: grid; gap: 8px; max-width: 640px; padding-top: 14px; }
   .kind { justify-self: start; }
+  .f .kind { margin-top: 2px; }
   .kind button { height: 28px; font-size: 13px; }
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .f { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: start; }
+  .f > span { padding-top: 9px; font-size: 13px; color: var(--ink-3); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr 76px; gap: 8px; }
+  .custom textarea { resize: vertical; font-size: 12.5px; line-height: 1.5; }
+  .changed { margin: 0 0 8px; font-size: 13px; color: var(--ink-2); }
+  .changed q { color: var(--ink); }
+  .detail .trust { margin: 0 0 10px; }
+  .actions { margin-top: 10px; }
+  .detail .actions .btn { margin-top: 0; }
   .row { display: flex; gap: 8px; }
   .more { margin-top: 14px; }
-  @media (max-width: 860px) { .mode { padding: 12px 10px; } .effect { gap: 6px; font-size: 11.5px; } .folder { width: 140px; } }
+  @media (max-width: 860px) { .mode { padding: 12px 10px; } .effect { gap: 6px; font-size: 11.5px; } .line .folder { width: 140px; } }
   @media (max-width: 600px) { .modes { grid-template-columns: 1fr; } }
 </style>

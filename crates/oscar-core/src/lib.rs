@@ -12,6 +12,7 @@ pub mod event;
 mod index;
 pub mod learn;
 pub mod mcp;
+pub mod offer;
 pub mod permission;
 pub mod plugins;
 pub mod providers;

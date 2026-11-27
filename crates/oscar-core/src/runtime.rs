@@ -285,6 +285,13 @@ impl Runtime {
             }
             Action::SaveMcpServer(form) => self.save_server(form).await,
             Action::RemoveMcpServer(name) => self.remove_server(name).await,
+            Action::TrustMcpServer(name) => self.trust_server(name).await,
+            Action::ToolBudget(ask) => {
+                let o = self.mcp_offer(&ask).await;
+                Ok(
+                    json!({"before": o.before, "after": o.after, "sent": o.specs.len(), "held": o.held.keys().collect::<Vec<_>>()}),
+                )
+            }
             Action::SetToolRule(r) => {
                 self.db(move |s| s.set_tool_rule(&r.scope, r.rule.as_deref()))
                     .await?;

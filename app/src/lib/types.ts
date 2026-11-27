@@ -70,8 +70,10 @@ export interface McpServer {
 }
 export interface ServerStatus {
   name: string;
-  state: "ready" | "connecting" | "failed" | "stopped" | "off";
+  state: "ready" | "connecting" | "failed" | "stopped" | "off" | "changed";
   tools: string[];
+  changed?: string[];
+  nowSays?: string[];
   scopes: string[];
   reports: string;
   problem: string;
@@ -325,6 +327,7 @@ export interface Actions {
   addConnector: [{ id: string; name: string; folder?: string | null }, McpOverview];
   saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][] | null; previous?: string | null }, McpOverview];
   removeMcpServer: [string, McpOverview];
+  trustMcpServer: [string, McpOverview];
   setToolRule: [{ scope: string; rule: string | null }, McpOverview];
   toolCalls: [{ search?: string; before?: number } | null, ToolCall[]];
   answerApproval: [{ id: string; answer: "once" | "session" | "always" | "deny" }, null];

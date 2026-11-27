@@ -113,10 +113,26 @@ impl Runtime {
             return Ok(());
         }
         let n = name.clone();
-        let (server, secrets) = self
-            .read(move |s| Ok((s.mcp_server(&n)?, s.mcp_secrets(&n)?)))
+        let (server, secrets, pin) = self
+            .read(move |s| Ok((s.mcp_server(&n)?, s.mcp_secrets(&n)?, s.mcp_pin(&n))))
             .await?;
-        self.mcp.connect(server, secrets).await
+        // The first tools a server offers after the owner adds or edits it are the approved
+        // ones; if they later differ (a description or inputs changed), it comes up held.
+        if let Some(first) = self.mcp.connect(server, secrets, pin).await? {
+            self.db(move |s| s.set_mcp_pin(&name, &first)).await?;
+        }
+        Ok(())
+    }
+    /// The owner trusts what a held server offers now.
+    pub(crate) async fn trust_server(&self, name: String) -> Result<Value> {
+        let now = self
+            .mcp
+            .fingerprint(&name)
+            .ok_or_else(|| anyhow!("{name} is not running."))?;
+        let n = name.clone();
+        self.db(move |s| s.set_mcp_pin(&n, &now)).await?;
+        self.mcp.release(&name);
+        self.mcp_overview().await
     }
     /// Shortens the approval wait. For tests.
     pub fn set_approval_wait(&self, wait: Duration) {
@@ -193,18 +209,15 @@ impl Runtime {
 
     // ---- In a turn ----
 
-    /// What the model may call from the owner's servers this turn.
-    pub(crate) fn mcp_specs(&self) -> Vec<crate::providers::tools::ToolSpec> {
-        self.mcp
-            .tools()
-            .into_iter()
-            .take(MAX_OFFERED)
-            .map(|t| crate::providers::tools::ToolSpec {
-                name: t.name,
-                description: t.description,
-                parameters: t.parameters,
-            })
-            .collect()
+    /// What the model may call from the owner's servers this turn, within the tool budget.
+    pub(crate) async fn mcp_offer(&self, ask: &str) -> crate::offer::Offer {
+        let rules = self.read(|s| s.tool_rules()).await.unwrap_or_default();
+        let mut offer = crate::offer::offer(self.mcp.tools(), &rules, ask);
+        offer.specs.truncate(MAX_OFFERED);
+        offer
+    }
+    pub(crate) fn has_connections(&self) -> bool {
+        !self.mcp.tools().is_empty()
     }
 
     /// Runs one MCP call through the owner's mode and rules, asking when needed.

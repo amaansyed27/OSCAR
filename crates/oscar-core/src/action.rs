@@ -72,6 +72,9 @@ pub enum Action {
     AddConnector(AddConnector),
     SaveMcpServer(crate::store::ServerForm),
     RemoveMcpServer(String),
+    TrustMcpServer(String),
+    /// What a message would carry in MCP tool schemas: estimated tokens as given and as sent.
+    ToolBudget(String),
     SetToolRule(ToolRule),
     #[serde(deserialize_with = "or_default")]
     ToolCalls(ToolCallQuery),

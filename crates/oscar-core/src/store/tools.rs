@@ -37,6 +37,10 @@ pub struct ToolCallRecord {
     pub decision: String,
 }
 
+fn pin_key(server: &str) -> String {
+    format!("mcp_pin:{server}")
+}
+
 impl Store {
     pub fn mcp_servers(&self) -> Result<Vec<Server>> {
         let raw: Vec<String> =
@@ -74,7 +78,22 @@ impl Store {
         };
         server.secrets = secrets.iter().map(|(n, _)| n.clone()).collect();
         server.validate()?;
+        // An owner edit to how the server runs is a fresh approval of what it then offers.
+        let rerun = self
+            .mcp_server(&previous)
+            .map_or(true, |old| old.transport != server.transport);
         self.transaction(|| {
+            if rerun {
+                self.db.execute(
+                    "DELETE FROM settings WHERE key IN (?1, ?2)",
+                    params![pin_key(&previous), pin_key(&name)],
+                )?;
+            } else if previous != name {
+                self.db.execute(
+                    "UPDATE settings SET key=?1 WHERE key=?2",
+                    params![pin_key(&name), pin_key(&previous)],
+                )?;
+            }
             if previous != name {
                 if self.exists("SELECT 1 FROM mcp_servers WHERE name=?", [&name])? {
                     return Err(anyhow!("A server called {name} already exists."));
@@ -126,8 +145,22 @@ impl Store {
             Ok(())
         })
     }
+    /// The tool fingerprint the owner approved for a server, if any.
+    pub fn mcp_pin(&self, name: &str) -> Option<std::collections::BTreeMap<String, String>> {
+        let raw = self.get(&pin_key(name), "");
+        serde_json::from_str(&raw).ok()
+    }
+    pub fn set_mcp_pin(
+        &self,
+        name: &str,
+        pin: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        self.set(&pin_key(name), serde_json::to_string(pin)?)
+    }
     pub fn remove_mcp_server(&self, name: &str) -> Result<()> {
         self.transaction(|| {
+            self.db
+                .execute("DELETE FROM settings WHERE key=?", [pin_key(name)])?;
             self.db
                 .execute("DELETE FROM mcp_secrets WHERE server=?", [name])?;
             self.db
