@@ -265,7 +265,11 @@ async fn a_vector_made_while_its_memory_was_forgotten_is_not_stored() {
         .await
         .unwrap();
     // Embedding happens outside the lock; the owner forgets the fact meanwhile.
-    let v = Concepts.embed(std::slice::from_ref(&text)).unwrap().pop().unwrap();
+    let v = Concepts
+        .embed(std::slice::from_ref(&text))
+        .unwrap()
+        .pop()
+        .unwrap();
     rt.db(move |s| s.forget(id)).await.unwrap();
     let stored = rt
         .db(move |s| s.put_vectors("concepts-1", &[(id, text, v)], &[]))
@@ -388,4 +392,40 @@ async fn a_broken_or_slow_embedder_never_fails_a_reply() {
             .any(|r| r.to_string().contains("Zara"));
         assert!(asked);
     }
+}
+
+#[tokio::test]
+async fn settings_say_which_model_recall_uses_even_after_a_change() {
+    let d = tempfile::tempdir().unwrap();
+    let rt = runtime(&d);
+    rt.load_local_model(d.path().join("models").join("absent"))
+        .await;
+    let recall = rt.settings().await.unwrap().recall;
+    assert_eq!(recall.model, "");
+    assert_eq!(recall.problem, "Not downloaded.");
+    rt.db(|s| {
+        Ok(learn(
+            s,
+            "family.sister",
+            "My sister Zara studies architecture.",
+            "",
+        ))
+    })
+    .await
+    .unwrap();
+    indexed_into(&rt).await;
+    // Saving any setting answers with the whole picture, recall included.
+    let saved = rt
+        .act(Action::decode("setSettings", json!({"theme": "dark"})).unwrap())
+        .await
+        .unwrap();
+    let saved = serde_json::to_value(saved).unwrap();
+    let recall = &saved["recall"];
+    assert_eq!(recall["model"], "concepts-1", "{saved}");
+    assert_eq!(recall["memories_indexed"], 1);
+}
+
+async fn indexed_into(rt: &oscar_core::runtime::Runtime) {
+    rt.set_embedder(Some(Arc::new(Concepts))).await.unwrap();
+    rt.index_now().await.unwrap();
 }

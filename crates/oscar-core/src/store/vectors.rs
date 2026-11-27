@@ -8,15 +8,24 @@ use rusqlite::params;
 use std::sync::Once;
 
 /// Loads sqlite-vec into every SQLite connection this process opens.
-pub(super) fn register() {
+/// Without it the vector triggers would fail every memory write, so opening fails instead.
+pub(super) fn register() -> Result<()> {
     static ONCE: Once = Once::new();
+    static CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
     ONCE.call_once(|| unsafe {
         // sqlite-vec's documented way to load itself into rusqlite connections.
         #[allow(clippy::missing_transmute_annotations)]
-        rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
+        let code = rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
             sqlite_vec::sqlite3_vec_init as *const (),
         )));
+        CODE.store(code, std::sync::atomic::Ordering::SeqCst);
     });
+    match CODE.load(std::sync::atomic::Ordering::SeqCst) {
+        rusqlite::ffi::SQLITE_OK => Ok(()),
+        code => Err(anyhow!(
+            "SQLite could not load vector search (code {code})."
+        )),
+    }
 }
 
 /// What to embed next: (memory or point id, text).

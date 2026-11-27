@@ -180,6 +180,13 @@ class App {
         break;
       case "memory":
         void this.#api.call("status", null).then((s) => (this.status = s)).catch(() => {});
+        // Only the recall reading changes underneath; a late reply must not undo a choice.
+        void this.#api
+          .call("settings", null)
+          .then((s) => {
+            if (this.settings) this.settings = { ...this.settings, recall: s.recall };
+          })
+          .catch(() => {});
         break;
       case "maintenance-error":
         break;

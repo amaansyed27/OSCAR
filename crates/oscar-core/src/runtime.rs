@@ -31,6 +31,8 @@ pub struct Runtime {
     pub shutdown: CancellationToken,
     /// Turns text into meaning for recall. None means word search alone.
     pub(crate) embedder: Mutex<Option<crate::embed::Shared>>,
+    /// Where the local model was looked for, and why it did not load, if it did not.
+    pub(crate) model_source: Mutex<(String, f64, String)>,
 }
 
 /// Holds the conversation while one turn is answered.
@@ -70,6 +72,7 @@ impl Runtime {
             maintaining: AtomicBool::new(false),
             shutdown: CancellationToken::new(),
             embedder: Mutex::new(None),
+            model_source: Mutex::new(Default::default()),
         }))
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
@@ -102,7 +105,9 @@ impl Runtime {
         self.reader.clone()
     }
     pub async fn settings(&self) -> Result<Settings> {
-        self.read(|s| Ok(s.settings())).await
+        let mut settings = self.read(|s| Ok(s.settings())).await?;
+        settings.recall = self.recall_status().await;
+        Ok(settings)
     }
     pub(crate) fn emit(&self, event: Event) {
         (self.emitter)(event);
@@ -320,13 +325,8 @@ impl Runtime {
         if patch.learn == Some(false) || patch.background_models == Some(false) {
             self.maintenance.lock().unwrap().cancel();
         }
-        let settings = self
-            .db(move |s| {
-                s.apply_settings(&patch)?;
-                Ok(s.settings())
-            })
-            .await?;
-        output(settings)
+        self.db(move |s| s.apply_settings(&patch)).await?;
+        output(self.settings().await?)
     }
     async fn check_selection(&self, model: &str, patch: &SettingsPatch) -> Result<()> {
         if let Some(id) = model.strip_prefix("waterfall:") {

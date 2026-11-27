@@ -9,7 +9,7 @@ mod vectors;
 
 pub use episodes::{Episode, Extract};
 pub use memories::NewMemory;
-pub use settings::Settings;
+pub use settings::{Recall, Settings};
 pub use spans::REMOVED;
 pub use vectors::Unembedded;
 
@@ -40,7 +40,7 @@ impl Store {
         Ok(store)
     }
     fn connect(file: &Path) -> Result<Self> {
-        vectors::register();
+        vectors::register()?;
         let db = Connection::open(file)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(Self { db })

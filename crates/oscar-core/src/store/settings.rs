@@ -36,6 +36,20 @@ pub struct Settings {
     pub background_daily_tokens: usize,
     #[serde(rename = "inputTokens")]
     pub input_tokens: usize,
+    /// How recall finds memories: by meaning with a local model, or by words alone.
+    pub recall: Recall,
+}
+
+/// The semantic model in use, for the owner to see. Filled in by the runtime.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Recall {
+    /// The model's name and revision; empty means word search only.
+    pub model: String,
+    pub folder: String,
+    pub megabytes: f64,
+    /// Why the model is not in use, when it was looked for and could not load.
+    pub problem: String,
+    pub memories_indexed: i64,
 }
 
 impl Settings {
@@ -100,6 +114,7 @@ impl Store {
                 saved => serde_json::from_str(&saved).unwrap_or_default(),
             },
             input_tokens: self.value("input_tokens", 16000),
+            recall: Recall::default(),
         }
     }
     pub fn draft_attachments(&self) -> Vec<String> {

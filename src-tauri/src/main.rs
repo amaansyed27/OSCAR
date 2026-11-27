@@ -72,6 +72,10 @@ fn main() {
             let runtime = Runtime::open(&configuration_root(), &file, move |event| {
                 let _ = handle.emit("oscar:event", event);
             })?;
+            // Recall by meaning, from the model kept beside the data; words alone without it.
+            let model = data_root().join("models").join("potion-base-8M");
+            let loading = runtime.clone();
+            tauri::async_runtime::spawn(async move { loading.load_local_model(model).await });
             tauri::async_runtime::spawn(runtime.clone().run());
             app.manage(runtime);
             Ok(())

@@ -172,3 +172,210 @@ Done";
         assert!(count(&"🙂".repeat(100)) >= 100);
     }
 }
+
+/// The one attribute a correction changed, as exact words in each text: a date, time,
+/// weekday, or a labelled number or code ("seat 21A" to "seat 22C"). None when nothing,
+/// or more than one thing, clearly changed.
+pub fn changed_value(old: &str, new: &str) -> Option<(String, String)> {
+    // Whole month names or their abbreviations, so "30 marks" is not a date and a
+    // sentence's full stop is not part of one.
+    const MONTH: &str = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b";
+    let kinds = [
+        format!(
+            r"(?i)\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH}(?:\s+\d{{4}})?|\b{MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?\b|\b\d{{4}}-\d{{2}}-\d{{2}}\b"
+        ),
+        r"(?i)\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b|\b\d{1,2}:\d{2}\b".to_owned(),
+        r"(?i)\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b".to_owned(),
+        r"[\p{L}\p{N}]*\p{N}[\p{L}\p{N}.,/-]*[\p{L}\p{N}]|\p{N}".to_owned(),
+    ];
+    // Each kind takes its words out before the next looks, so "14 December" is one date.
+    let take = |text: &str| {
+        let mut rest = text.to_owned();
+        kinds
+            .iter()
+            .map(|k| {
+                let found: Vec<String> = re(k)
+                    .find_iter(&rest)
+                    .map(|m| m.as_str().to_owned())
+                    .collect();
+                rest = re(k).replace_all(&rest, " ").into_owned();
+                found
+            })
+            .collect::<Vec<_>>()
+    };
+    const FILLER: &[&str] = &[
+        "is", "was", "are", "now", "to", "at", "the", "a", "an", "my", "of", "it", "be",
+        "actually", "changed", "moved", "became", "instead",
+    ];
+    // The word naming a number or code: "seat" in "my seat is 21A".
+    let label = |text: &str, value: &str| {
+        // Found in the text itself: lowercasing can change byte lengths.
+        let at = re(&format!("(?i){}", regex::escape(value)))
+            .find(text)?
+            .start();
+        let words: Vec<String> = re(r"\p{L}+")
+            .find_iter(&text[..at])
+            .map(|w| w.as_str().to_lowercase())
+            .collect();
+        words
+            .into_iter()
+            .rev()
+            .take(4)
+            .find(|w| !FILLER.contains(&w.as_str()))
+    };
+    let (before, after) = (take(old), take(new));
+    let mut found = None;
+    for (kind, (b, a)) in before.iter().zip(&after).enumerate() {
+        let same = |x: &String, y: &String| x.eq_ignore_ascii_case(y);
+        let gone: Vec<&String> = b.iter().filter(|x| !a.iter().any(|y| same(x, y))).collect();
+        let came: Vec<&String> = a.iter().filter(|y| !b.iter().any(|x| same(x, y))).collect();
+        // Details the correction does not mention are unchanged.
+        if came.is_empty() {
+            continue;
+        }
+        let [now] = came.as_slice() else { return None };
+        let was: Vec<&&String> = if kind == 3 {
+            // A number or code is the same attribute only under the same label word.
+            let named = label(new, now);
+            gone.iter()
+                .filter(|g| named.is_some() && label(old, g) == named)
+                .collect()
+        } else {
+            gone.iter().collect()
+        };
+        match (was.as_slice(), &found) {
+            ([was], None) => found = Some(((**was).clone(), (*now).clone())),
+            // Two attributes changed, or a new detail has no clear counterpart.
+            _ => return None,
+        }
+    }
+    // Only that value changed: every other word the correction says was already in the
+    // old fact, or is the language of correcting. "ThinkPad with an RTX 5070" changed more.
+    let (was, now) = found?;
+    const CORRECTING: &[&str] = &[
+        "correction",
+        "sorry",
+        "same",
+        "still",
+        "just",
+        "also",
+        "not",
+        "no",
+        "new",
+        "number",
+        "update",
+        "updated",
+        "please",
+        "its",
+        "that",
+        "this",
+        "and",
+        "but",
+        "on",
+        "for",
+        "in",
+        "will",
+        "has",
+        "have",
+        "i",
+        "me",
+    ];
+    let words = |t: &str| -> Vec<String> {
+        re(r"\p{L}+")
+            .find_iter(t)
+            .map(|w| w.as_str().to_lowercase())
+            .collect()
+    };
+    let known = words(old);
+    let rest = re(&format!("(?i){}", regex::escape(&now)))
+        .replace(new, " ")
+        .into_owned();
+    let extra = words(&rest).into_iter().any(|w| {
+        !known.contains(&w) && !FILLER.contains(&w.as_str()) && !CORRECTING.contains(&w.as_str())
+    });
+    (!extra).then_some((was, now))
+}
+
+#[cfg(test)]
+mod changed_tests {
+    use super::changed_value;
+    fn pair(a: &str, b: &str) -> Option<(String, String)> {
+        changed_value(a, b)
+    }
+    #[test]
+    fn finds_the_one_attribute_a_correction_changed() {
+        let flight = "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.";
+        assert_eq!(
+            pair(flight, "It moved to 16 December, same flight."),
+            Some(("14 December".into(), "16 December".into()))
+        );
+        assert_eq!(
+            pair(flight, "Actually my seat is 22C."),
+            Some(("21A".into(), "22C".into()))
+        );
+        assert_eq!(
+            pair("Dentist on Tuesday at 4 pm.", "The dentist is at 5 pm now."),
+            Some(("4 pm".into(), "5 pm".into()))
+        );
+    }
+    #[test]
+    fn refuses_when_it_is_not_one_clear_change() {
+        let flight = "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.";
+        // A new value under a different label is a different attribute.
+        assert_eq!(
+            pair("My laptop has an RTX 4060.", "My laptop is a ThinkPad X1."),
+            None
+        );
+        // Several things changed at once.
+        assert_eq!(pair(flight, "Now AI-681 on 16 December, seat 3C."), None);
+        // Nothing typed changed.
+        assert_eq!(pair(flight, "I cancelled the Kochi flight."), None);
+        // Other words changed with the number: the whole fact changed.
+        assert_eq!(
+            pair(
+                "My laptop is an HP OMEN with an RTX 5060.",
+                "My laptop is a ThinkPad with an RTX 5070."
+            ),
+            None
+        );
+        assert_eq!(
+            pair(
+                flight,
+                "Correction: I switched to Air India, now 16 December."
+            ),
+            None
+        );
+    }
+    #[test]
+    fn words_that_start_like_months_are_not_dates() {
+        assert_eq!(
+            pair("I scored 30 marks.", "I scored 40 marks."),
+            Some(("30".into(), "40".into()))
+        );
+        assert_eq!(
+            pair("Round to 4 decimals.", "Round to 6 decimals."),
+            Some(("4".into(), "6".into()))
+        );
+    }
+    #[test]
+    fn the_owners_correction_and_sentence_ends_still_narrow() {
+        let flight = "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.";
+        assert_eq!(
+            pair(
+                flight,
+                "Correction: the Kochi flight moved to 16 December, same flight number."
+            ),
+            Some(("14 December".into(), "16 December".into()))
+        );
+        assert_eq!(
+            pair("The flight is on 14 December.", "No, it is on 16 December."),
+            Some(("14 December".into(), "16 December".into()))
+        );
+    }
+    #[test]
+    fn text_whose_case_changes_length_never_panics() {
+        assert_eq!(pair("İZMİR uçuşu koltuk 5", "Koltuk artık 7"), None);
+        let _ = pair("\u{212A}€21A seat 21A", "seat 22C");
+        let _ = pair("seat \u{212A}21A", "\u{212A} seat 22C");
+    }
+}

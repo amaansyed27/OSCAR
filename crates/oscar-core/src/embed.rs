@@ -64,6 +64,45 @@ impl HashEmbedder {
     }
 }
 
+/// A local Model2Vec static model (potion-base-8M by default) read from a folder.
+/// Pure Rust: a token lookup and a mean, so it is cheap enough to run on every save.
+pub struct Model2Vec {
+    model: model2vec_rs::model::StaticModel,
+    id: String,
+}
+
+impl Model2Vec {
+    /// Loads `tokenizer.json`, `model.safetensors` and `config.json` from `dir`.
+    /// The id names the folder and its pinned revision, so a new model rebuilds the index.
+    pub fn load(dir: &std::path::Path) -> Result<Self> {
+        let model = model2vec_rs::model::StaticModel::from_pretrained(dir, None, Some(true), None)?;
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let revision = std::fs::read_to_string(dir.join("REVISION")).unwrap_or_default();
+        let revision: String = revision.trim().chars().take(7).collect();
+        let id = if revision.is_empty() {
+            name
+        } else {
+            format!("{name}@{revision}")
+        };
+        Ok(Self { model, id })
+    }
+}
+
+impl Embedder for Model2Vec {
+    fn id(&self) -> String {
+        self.id.clone()
+    }
+    fn dims(&self) -> usize {
+        self.model.dim()
+    }
+    fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        Ok(self.model.encode(texts))
+    }
+}
+
 pub fn normalize(v: &mut [f32]) {
     let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
     if norm > 0. {
@@ -78,11 +117,15 @@ pub fn blob(v: &[f32]) -> Vec<u8> {
 
 /// Reciprocal rank fusion: items high in either list rise; items in both rise most.
 /// Returns ids best first. `k` damps the advantage of the very top ranks.
+/// How much a meaning match counts against an exact word match.
+pub const VECTOR_WEIGHT: f64 = 0.5;
+
 pub fn fuse(lists: &[&[i64]], k: f64) -> Vec<i64> {
     let mut scores: Vec<(i64, f64)> = vec![];
-    for list in lists {
+    for (n, list) in lists.iter().enumerate() {
+        let weight = if n == 0 { 1. } else { VECTOR_WEIGHT };
         for (rank, id) in list.iter().enumerate() {
-            let s = 1. / (k + rank as f64 + 1.);
+            let s = weight / (k + rank as f64 + 1.);
             match scores.iter_mut().find(|(i, _)| i == id) {
                 Some((_, total)) => *total += s,
                 None => scores.push((*id, s)),

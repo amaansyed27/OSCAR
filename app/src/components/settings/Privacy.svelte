@@ -53,6 +53,17 @@
     </div>
     <Switch on={s.background_models} label="Tidy memory in the background" change={(v) => app.choose({ background_models: v })} />
   </div>
+  <div class="line">
+    <div class="what">
+      <b>Recall by meaning</b>
+      {#if s.recall.model}
+        <span>Finds memories by what they mean as well as their words, with {s.recall.model.split("@")[0]}, a {s.recall.megabytes} MB model that runs on this computer. {s.recall.memories_indexed} memories indexed.</span>
+      {:else}
+        <span>Word search only. {s.recall.problem || "No local model."}</span>
+      {/if}
+    </div>
+    <span class="reading mono" title={s.recall.folder}>{s.recall.model ? "on this computer" : "words only"}</span>
+  </div>
 </div>
 
 <div class="group" class:muted={!s.background_models}>
@@ -118,6 +129,7 @@
 
 <style>
   .muted { opacity: .55; }
+  .reading { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
   .quiet { color: var(--ink-3); font-size: 14px; }
   em.warn { font-style: normal; font-size: 12px; color: var(--warn); margin-left: 6px; }
   .group .small { width: 90px; flex: none; text-align: right; }

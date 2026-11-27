@@ -95,6 +95,8 @@ export interface Settings {
   background_providers: string[];
   rotate_keys: boolean;
   inputTokens: number;
+  /** The local model recall uses to match meaning; empty model = word search only. */
+  recall: { model: string; folder: string; megabytes: number; problem: string; memories_indexed: number };
 }
 
 export interface Status {

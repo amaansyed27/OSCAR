@@ -208,11 +208,26 @@ fn distractor(i: usize, r: &mut Lcg) -> (String, String, String) {
     (format!("crowd.{key}_{i}"), text, aliases.into())
 }
 
-fn bury(s: &Store, count: usize) -> anyhow::Result<()> {
+/// Distractors never contain a word a question is scored on, so a pass or a leak is
+/// always about the owner's own fact, never another person's in the crowd.
+fn bury(s: &Store, count: usize, scored: &[String]) -> anyhow::Result<()> {
     let mut r = Lcg(7);
     s.transaction(|| {
         for i in 0..count {
-            let (key, text, aliases) = distractor(i, &mut r);
+            // Distractors avoid the words a question is scored on, so a pass or leak is
+            // always about the owner's own fact. This makes the crowd easier than real use.
+            let mut tries = 0;
+            let (key, text, aliases) = loop {
+                let d = distractor(i, &mut r);
+                tries += 1;
+                if !scored.iter().any(|w| d.1.contains(w.as_str())) {
+                    break d;
+                }
+                anyhow::ensure!(
+                    tries < 200,
+                    "every distractor template contains a scored word"
+                );
+            };
             let source = s.add(Role::User, &text, MessageStatus::Complete)?;
             s.save_memory(&NewMemory {
                 key,
@@ -232,6 +247,18 @@ fn embedder() -> Option<Box<dyn Embedder>> {
     match std::env::var("OSCAR_EMBEDDER").as_deref() {
         Ok("hash") | Err(_) => Some(Box::new(HashEmbedder::default())),
         Ok("none") => None,
+        Ok("model2vec") => {
+            let dir = std::env::var("OSCAR_MODEL_DIR").unwrap_or_else(|_| {
+                format!(
+                    r"{}\oscar\models\potion-base-8M",
+                    std::env::var("APPDATA").unwrap()
+                )
+            });
+            let begin = Instant::now();
+            let m = oscar_core::embed::Model2Vec::load(Path::new(&dir)).unwrap();
+            eprintln!("model load {:.0} ms", begin.elapsed().as_secs_f64() * 1000.);
+            Some(Box::new(m))
+        }
         Ok(other) => panic!("unknown embedder {other}"),
     }
 }
@@ -271,6 +298,7 @@ fn score(
 ) -> anyhow::Result<Value> {
     let mut rows = vec![];
     let mut total_ms = 0.;
+    let mut embed_ms = 0.;
     for (i, q) in questions.iter().enumerate() {
         let text = q["question"].as_str().unwrap();
         let begin = Instant::now();
@@ -278,6 +306,7 @@ fn score(
             Some(e) => Some(e.embed(&[text.into()])?.pop().unwrap()),
             None => None,
         };
+        embed_ms += begin.elapsed().as_secs_f64() * 1000.;
         let c = s.context_with(text, budget, v.as_deref())?;
         total_ms += begin.elapsed().as_secs_f64() * 1000.;
         let seen = serde_json::to_string(&c)?;
@@ -295,7 +324,9 @@ fn score(
             && !words("never").iter().any(|m| memory.contains(m.as_str()));
         rows.push(json!({"kind": q["kind"], "rephrased": i % 2 == 1, "question": text, "pass": has && !leaks, "leak": leaks, "memory_pass": in_memory}));
     }
-    Ok(json!({"rows": rows, "ms_per_question": total_ms / questions.len() as f64}))
+    Ok(
+        json!({"rows": rows, "ms_per_question": total_ms / questions.len() as f64, "embed_ms_per_question": embed_ms / questions.len() as f64}),
+    )
 }
 
 fn main() -> anyhow::Result<()> {
@@ -322,7 +353,7 @@ fn main() -> anyhow::Result<()> {
     };
     let dir = tempfile::tempdir()?;
     let e = embedder();
-    let mut out = json!({"embedder": e.as_ref().map(|e| e.id())});
+    let mut out = json!({"embedder": e.as_ref().map(|e| e.id()), "vector_weight": oscar_core::embed::VECTOR_WEIGHT});
     for n in sizes {
         let copy = dir.path().join(format!("scale-{n}.sqlite"));
         rusqlite::Connection::open(&learned)?.backup(
@@ -331,7 +362,13 @@ fn main() -> anyhow::Result<()> {
             None::<fn(rusqlite::backup::Progress)>,
         )?;
         let s = Store::open(&copy)?;
-        bury(&s, n)?;
+        let scored: Vec<String> = questions
+            .iter()
+            .flat_map(|q| ["must", "never"].map(|k| q[k].clone()))
+            .flat_map(|v| v.as_array().cloned().unwrap_or_default())
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        bury(&s, n, &scored)?;
         let words_8k = score(&s, &questions, 8000, None)?;
         let words_3k = score(&s, &questions, 3000, None)?;
         s.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;

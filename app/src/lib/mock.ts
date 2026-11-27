@@ -188,6 +188,7 @@ let settings: Settings = {
   model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall: [], waterfall_profiles: [], spending_ceiling: "",
   search_mode: "auto", search_paid_credits: "0", rich_ui: true, theme: "system", learn: true,
   background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, inputTokens: 16000,
+  recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
 };
 
