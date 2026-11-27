@@ -46,7 +46,6 @@
 
   const statusOf = (name: string) => overview?.status.find((s) => s.name === name);
   const ruleOf = (scope: string) => overview?.rules.find((r) => r.scope === scope)?.rule ?? null;
-  const toolScope = (server: string, tool: string) => `mcp__${server}__${tool}`;
   const where = (s: McpServer) => (s.transport.kind === "stdio" ? [s.transport.command, ...s.transport.args].join(" ") : s.transport.url);
   const added = (c: Connector) => overview?.servers.some((s) => s.name === c.name || s.name === c.id);
 
@@ -93,7 +92,7 @@
         <span class="what"><b>{s.name}</b><span class="mono">{where(s)}</span></span>
         <span class="reading">{st?.state === "ready" ? `${st.tools.length} ${st.tools.length === 1 ? "tool" : "tools"}` : st?.state === "failed" ? "failed" : st?.state === "connecting" ? "connecting…" : st?.state === "stopped" ? "stopped · restarts when used" : "off"}</span>
       </button>
-      <Switch on={s.enabled} label="Use {s.name}" change={(v) => act(() => app.call("saveMcpServer", { server: { ...s, enabled: v }, previous: s.name }))} />
+      <Switch on={s.enabled} label="Use {s.name}" change={(v) => act(() => app.call("saveMcpServer", { server: { ...s, enabled: v }, secrets: null, previous: s.name }))} />
       {#if open === s.name}
         <div class="detail">
           {#if st?.problem}<p class="bad">{st.problem}</p>{/if}
@@ -102,8 +101,9 @@
             <span>Every tool on {s.name}</span>
             {@render rule(`server:${s.name}`)}
           </div>
-          {#each st?.tools ?? [] as t}
-            <div class="tool"><span class="mono">{t}</span>{@render rule(toolScope(s.name, t))}</div>
+          {#each st?.tools ?? [] as t, i}
+            <!-- The rule lives under the name the gate checks, which differs for dotted or long names. -->
+            <div class="tool"><span class="mono">{t}</span>{@render rule(st?.scopes[i] ?? `mcp__${s.name}__${t}`)}</div>
           {/each}
           <button class="btn" onclick={() => act(() => app.call("removeMcpServer", s.name))}>Remove</button>
         </div>

@@ -56,6 +56,8 @@ async function launch() {
 }
 async function send(page, text) {
   await page.locator("textarea").fill(text);
+  // As a person would: send once the button says it can (right after a reload it may not yet).
+  await page.locator(".send:not([disabled])").waitFor({ timeout: 10000 });
   await page.keyboard.press("Enter");
 }
 const step = (name) => console.log(`ok - ${name}`);

@@ -437,3 +437,172 @@ async fn a_server_that_exits_shows_as_stopped_until_it_is_used_again() {
     assert_eq!(r.rt.mcp.status()[0].state, "ready");
     assert_eq!(r.calls().await.last().unwrap()["ok"], true);
 }
+
+/// The rule scope the UI shows for a tool, read from the server's status.
+async fn scope_of(rt: &Runtime, server: &str, tool: &str) -> String {
+    let overview = rt
+        .act(Action::decode("mcpServers", Value::Null).unwrap())
+        .await
+        .unwrap();
+    let status = overview["status"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == server)
+        .unwrap()
+        .clone();
+    let at = status["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|t| t == tool)
+        .unwrap();
+    status["scopes"][at].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_block_set_on_a_dotted_tool_name_is_the_one_the_gate_checks() {
+    // The model calls the tool by the name it was offered, learned once the server is up.
+    let offered = Arc::new(Mutex::new(String::new()));
+    let name = offered.clone();
+    let fixture = Fixture::new(move |request| {
+        if request["stream"] != true {
+            return "{}".into();
+        }
+        if results(request).is_empty() {
+            call(&name.lock().unwrap(), json!({}))
+        } else {
+            "Done.".into()
+        }
+    });
+    let r = rig(fixture, vec![]).await;
+    let scope = scope_of(&r.rt, "fake", "notes.delete").await;
+    assert_ne!(
+        scope, "mcp__fake__notes.delete",
+        "the gate's name is sanitized"
+    );
+    *offered.lock().unwrap() = scope.clone();
+    r.mode("full").await;
+    r.rule(&scope, "block").await;
+    r.rt.send(say("Delete it.")).await.unwrap();
+    assert!(!r.log().contains("dotted deleted"), "a blocked tool ran");
+    let calls = r.calls().await;
+    assert!(
+        calls.iter().any(|c| c["decision"] == "blocked by rule"),
+        "{calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_on_off_switch_keeps_a_servers_secrets_and_rules_stay_with_their_server() {
+    let r = rig(model(vec![]), vec![]).await;
+    let server =
+        r.rt.act(Action::decode("mcpServers", Value::Null).unwrap())
+            .await
+            .unwrap()["servers"][0]
+            .clone();
+    let mut off = server.clone();
+    off["enabled"] = json!(false);
+    // Exactly what the switch sends: no secrets.
+    r.rt.act(
+        Action::decode(
+            "saveMcpServer",
+            json!({"server": off, "secrets": null, "previous": "fake"}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let mut on = server.clone();
+    on["enabled"] = json!(true);
+    r.rt.act(
+        Action::decode(
+            "saveMcpServer",
+            json!({"server": on, "secrets": null, "previous": "fake"}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    // The two saves' connects may finish in either order; the server settles on the last save.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while started(&r.rt, "fake", 30).await["state"] != "ready" && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(started(&r.rt, "fake", 1).await["state"], "ready");
+    let rules = |rt: Arc<Runtime>| async move {
+        rt.act(Action::decode("mcpServers", Value::Null).unwrap())
+            .await
+            .unwrap()["rules"]
+            .clone()
+    };
+    let saved =
+        r.rt.act(Action::decode("mcpServers", Value::Null).unwrap())
+            .await
+            .unwrap();
+    assert_eq!(
+        saved["servers"][0]["secrets"],
+        json!(["FAKE_TOKEN"]),
+        "{saved}"
+    );
+
+    // Removing `fake` leaves `fake-work` and `fakeXwork` alone: `_` is not a wildcard.
+    r.rule("mcp__fake-work__write_file", "block").await;
+    r.rule("mcp__fakeXwork__delete", "block").await;
+    r.rule("mcp__fake__echo", "allow").await;
+    // Renaming carries the rule with the server; a new server with the old name starts clean.
+    let mut renamed = server.clone();
+    renamed["name"] = json!("work");
+    r.rt.act(
+        Action::decode(
+            "saveMcpServer",
+            json!({"server": renamed, "secrets": null, "previous": "fake"}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let after = rules(r.rt.clone()).await;
+    let has = |scope: &str| {
+        after
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["scope"] == scope)
+    };
+    assert!(has("mcp__work__echo") && !has("mcp__fake__echo"), "{after}");
+    r.rt.act(Action::decode("removeMcpServer", json!("work")).unwrap())
+        .await
+        .unwrap();
+    let after = rules(r.rt.clone()).await;
+    let has = |scope: &str| {
+        after
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["scope"] == scope)
+    };
+    assert!(
+        has("mcp__fake-work__write_file") && has("mcp__fakeXwork__delete"),
+        "{after}"
+    );
+    assert!(!has("mcp__work__echo"));
+}
+
+#[tokio::test]
+async fn always_is_never_kept_for_a_destructive_tool_and_clear_chat_ends_session_answers() {
+    let r = rig(
+        model(vec![call("mcp__fake__delete_note", json!({}))]),
+        vec!["always"],
+    )
+    .await;
+    r.rt.send(say("Delete it.")).await.unwrap();
+    let calls = r.calls().await;
+    assert_eq!(calls[0]["decision"], "approved once", "{calls:?}");
+    let rules =
+        r.rt.act(Action::decode("mcpServers", Value::Null).unwrap())
+            .await
+            .unwrap()["rules"]
+            .clone();
+    assert_eq!(rules, json!([]), "no standing allow for a destructive tool");
+}

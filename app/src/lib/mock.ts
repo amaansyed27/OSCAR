@@ -194,7 +194,7 @@ let settings: Settings = {
 
 const mcp: McpOverview = {
   servers: [{ name: "filesystem", transport: { kind: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "D:\notes"], env: {} }, enabled: true, secrets: [] }],
-  status: [{ name: "filesystem", state: "ready", tools: ["read_text_file", "write_file", "list_directory"], reports: "secure-filesystem-server 0.2.0", problem: "" }],
+  status: [{ name: "filesystem", state: "ready", tools: ["read_text_file", "write_file", "list_directory"], reports: "secure-filesystem-server 0.2.0", problem: "", scopes: ["mcp__filesystem__read_text_file", "mcp__filesystem__write_file", "mcp__filesystem__list_directory"] }],
   rules: [],
   mode: "secure",
 };

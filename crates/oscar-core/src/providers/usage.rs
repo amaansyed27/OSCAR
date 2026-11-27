@@ -195,7 +195,13 @@ impl Platform {
             )
             .ok()
             .flatten()
-            .and_then(|t| serde_json::from_str(&t).ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            // Once its window has reset the figure is history, not "what is left".
+            .filter(|q| {
+                let updated = q["updated"].as_i64().unwrap_or_default();
+                let window = q["resets"].as_str().and_then(reset_seconds).unwrap_or(86_400);
+                updated + window as i64 > chrono::Utc::now().timestamp()
+            })
     }
     /// Every provider with a key: how it reports usage, each key's use, and the last report.
     pub fn usage(&self) -> Result<Value> {

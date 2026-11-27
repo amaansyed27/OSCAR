@@ -45,7 +45,7 @@
     preview = (await act(() => app.call("inspectPlugin", folder.trim()))) ?? null;
   }
   async function install() {
-    if (await act(() => app.call("installPlugin", folder.trim()))) {
+    if (await act(() => app.call("installPlugin", { folder: folder.trim(), digest: preview?.digest ?? "" }))) {
       preview = null;
       folder = "";
       await load();

@@ -38,7 +38,8 @@
   <div class="row">
     <button class="btn primary" onclick={() => app.answer(request.id, "once")}>Allow once</button>
     {#if request.risk !== "destructive"}
-      <button class="btn" onclick={() => app.answer(request.id, "session")}>For this conversation</button>
+      <!-- Ask mode asks every time, so a conversation-long answer would do nothing there. -->
+      {#if app.settings?.permission_mode !== "ask"}<button class="btn" onclick={() => app.answer(request.id, "session")}>For this conversation</button>{/if}
       <button class="btn" onclick={() => app.answer(request.id, "always")}>Always</button>
     {/if}
     <button class="btn" onclick={() => app.answer(request.id, "deny")}>Deny</button>

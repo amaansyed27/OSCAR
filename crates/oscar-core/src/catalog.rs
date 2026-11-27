@@ -8,7 +8,6 @@ use crate::{
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Connector {
     pub id: &'static str,
     pub name: &'static str,
@@ -124,21 +123,23 @@ pub fn server(id: &str, name: &str, folder: Option<&str>) -> anyhow::Result<Serv
     })
 }
 
-/// The risk the catalog knows for a tool, if this server still runs a catalog package.
-pub fn known_risk(server: &Server, tool: &str) -> Option<Risk> {
+/// The catalog entry this server still runs exactly, if any.
+fn connector(server: &Server) -> Option<&'static Connector> {
     let Transport::Stdio { command, args, .. } = &server.transport else {
         return None;
     };
-    CONNECTORS
-        .iter()
-        .find(|c| {
-            c.command == command
-                && args.len() == c.args.len()
-                && c.args
-                    .iter()
-                    .zip(args)
-                    .all(|(t, a)| *t == "{folder}" || t == a)
-        })?
+    CONNECTORS.iter().find(|c| {
+        c.command == command
+            && args.len() == c.args.len()
+            && c.args
+                .iter()
+                .zip(args)
+                .all(|(t, a)| *t == "{folder}" || t == a)
+    })
+}
+/// The risk the catalog knows for a tool, if this server still runs a catalog package.
+pub fn known_risk(server: &Server, tool: &str) -> Option<Risk> {
+    connector(server)?
         .risks
         .iter()
         .find(|(name, _)| *name == tool)

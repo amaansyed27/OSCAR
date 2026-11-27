@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct ServerForm {
     pub server: Server,
+    /// The complete set of secrets, or None to keep what is stored (the on/off switch).
     #[serde(default)]
-    pub secrets: Vec<(String, Option<String>)>,
+    pub secrets: Option<Vec<(String, Option<String>)>>,
     /// The name it had before, when renaming.
     #[serde(default)]
     pub previous: Option<String>,
@@ -59,10 +60,20 @@ impl Store {
     /// Saves a server and its secrets. Secrets no longer named are deleted.
     pub fn save_mcp_server(&self, form: &ServerForm) -> Result<()> {
         let mut server = form.server.clone();
-        server.secrets = form.secrets.iter().map(|(n, _)| n.clone()).collect();
-        server.validate()?;
         let name = server.name.clone();
         let previous = form.previous.clone().unwrap_or_else(|| name.clone());
+        let secrets: Vec<(String, Option<String>)> = match &form.secrets {
+            Some(list) => list.clone(),
+            None => self
+                .mcp_server(&previous)
+                .map(|s| s.secrets)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|n| (n, None))
+                .collect(),
+        };
+        server.secrets = secrets.iter().map(|(n, _)| n.clone()).collect();
+        server.validate()?;
         self.transaction(|| {
             if previous != name {
                 if self.exists("SELECT 1 FROM mcp_servers WHERE name=?", [&name])? {
@@ -74,8 +85,18 @@ impl Store {
                 )?;
                 self.db
                     .execute("DELETE FROM mcp_servers WHERE name=?", [&previous])?;
+                // The owner's rules follow the server, so a new server with the old name starts clean.
+                self.db.execute(
+                    "UPDATE tool_rules SET scope=?1 WHERE scope=?2",
+                    params![format!("server:{name}"), format!("server:{previous}")],
+                )?;
+                let (old, new) = (format!("mcp__{previous}__"), format!("mcp__{name}__"));
+                self.db.execute(
+                    "UPDATE tool_rules SET scope=?2 || substr(scope, length(?1) + 1) WHERE substr(scope, 1, length(?1))=?1",
+                    params![old, new],
+                )?;
             }
-            for (secret, value) in &form.secrets {
+            for (secret, value) in &secrets {
                 match value {
                     Some(v) if !v.is_empty() => {
                         self.db.execute(
@@ -112,8 +133,9 @@ impl Store {
             self.db
                 .execute("DELETE FROM mcp_servers WHERE name=?", [name])?;
             self.db.execute(
-                "DELETE FROM tool_rules WHERE scope=?1 OR scope LIKE ?2",
-                params![format!("server:{name}"), format!("mcp__{name}__%")],
+                // A literal prefix: LIKE would read `_` as a wildcard and catch similar names.
+                "DELETE FROM tool_rules WHERE scope=?1 OR substr(scope, 1, length(?2))=?2",
+                params![format!("server:{name}"), format!("mcp__{name}__")],
             )?;
             Ok(())
         })

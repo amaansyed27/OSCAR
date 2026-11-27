@@ -13,7 +13,7 @@
   async function load(reset = true) {
     const page = await app.call("toolCalls", { search: search.trim(), before: reset ? undefined : calls.at(-1)?.id });
     calls = reset ? page : [...calls, ...page];
-    more = page.length >= 50;
+    more = page.length >= 60; // the core returns pages of 60 (runtime.rs, toolCalls)
   }
   $effect(() => {
     void search;

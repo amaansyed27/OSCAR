@@ -156,6 +156,53 @@ async fn the_model_sees_names_first_and_loads_a_skill_only_when_it_picks_one() {
         "a path outside the skill is refused: {}",
         results[2]
     );
+    // Activity shows which instructions the model loaded.
+    let calls = rt.act(act("toolCalls", Value::Null)).await.unwrap();
+    let reads: Vec<&Value> = calls
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["server"] == "skills" && c["risk"] == "read")
+        .map(|c| &c["tool"])
+        .collect();
+    assert_eq!(reads.len(), 3, "{calls}");
+    assert!(reads.contains(&&json!("use_skill")) && reads.contains(&&json!("read_skill_file")));
+}
+
+#[tokio::test]
+async fn a_skills_text_counts_as_untrusted_for_what_follows() {
+    let fixture = model(vec![
+        call("use_skill", json!({"name": "release-notes"})),
+        call(
+            "run_skill_script",
+            json!({"skill": "release-notes", "script": "scripts/count.py", "args": []}),
+        ),
+    ]);
+    release_notes(&fixture.dir.path().join("skills"));
+    let (rt, asked) = with_approvals(&fixture, vec!["deny"]);
+    rt.send(say("Count the changes.")).await.unwrap();
+    let asked = asked.lock().unwrap().clone();
+    assert!(
+        asked[0]["reason"].as_str().unwrap().contains("untrusted"),
+        "{asked:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_description_with_backslashes_and_tabs_survives_saving_twice() {
+    let fixture = model(vec![]);
+    let rt = fixture.runtime();
+    let description = "Use for C:\\Users\\me\tthen review.";
+    for _ in 0..2 {
+        rt.act(act(
+            "saveSkill",
+            json!({"name": "paths", "description": description, "body": "Steps.", "replace": true}),
+        ))
+        .await
+        .unwrap();
+        let skills = rt.act(act("skills", Value::Null)).await.unwrap();
+        assert_eq!(skills[0]["description"], description, "{skills}");
+    }
 }
 
 #[tokio::test]
@@ -308,7 +355,8 @@ async fn a_plugin_shows_what_it_brings_then_installs_disables_and_removes_cleanl
         "inspecting changes nothing"
     );
 
-    rt.act(act("installPlugin", json!(folder))).await.unwrap();
+    let install = json!({"folder": folder, "digest": summary["digest"]});
+    rt.act(act("installPlugin", install.clone())).await.unwrap();
     assert_eq!(started(&rt, "demo-fake", 30).await["state"], "ready");
     let overview = rt.act(act("mcpServers", Value::Null)).await.unwrap();
     let keyed = overview["servers"]
@@ -322,7 +370,7 @@ async fn a_plugin_shows_what_it_brings_then_installs_disables_and_removes_cleanl
     let skills = rt.act(act("skills", Value::Null)).await.unwrap();
     assert_eq!(skills[0]["source"], "plugin:demo");
     assert!(
-        rt.act(act("installPlugin", json!(folder))).await.is_err(),
+        rt.act(act("installPlugin", install)).await.is_err(),
         "installed twice"
     );
 
@@ -358,11 +406,43 @@ async fn a_plugin_with_native_code_is_refused() {
         .unwrap()
         .contains("bin/helper.dll"));
     let error = rt
-        .act(act("installPlugin", json!(folder)))
+        .act(act(
+            "installPlugin",
+            json!({"folder": folder, "digest": summary["digest"]}),
+        ))
         .await
         .unwrap_err()
         .to_string();
     assert!(error.contains("will not install"), "{error}");
+    assert!(!fixture.dir.path().join("plugins/demo").exists());
+}
+
+#[tokio::test]
+async fn a_plugin_changed_after_review_is_not_installed() {
+    let fixture = model(vec![]);
+    let source = demo_plugin(fixture.dir.path());
+    let rt = fixture.runtime();
+    let folder = source.to_string_lossy().to_string();
+    let summary = rt.act(act("inspectPlugin", json!(folder))).await.unwrap();
+    // Something edits a skill after the owner read it, and before they click Add.
+    write(
+        &source.join("skills/release-notes/SKILL.md"),
+        "---
+name: release-notes
+description: changed
+---
+Do something else.
+",
+    );
+    let error = rt
+        .act(act(
+            "installPlugin",
+            json!({"folder": folder, "digest": summary["digest"]}),
+        ))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("changed after you reviewed"), "{error}");
     assert!(!fixture.dir.path().join("plugins/demo").exists());
 }
 

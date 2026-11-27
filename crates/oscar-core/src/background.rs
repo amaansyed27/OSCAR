@@ -122,7 +122,9 @@ impl Runtime {
         let data = data.to_string();
         let mut last = anyhow!("No approved free model is available.");
         let mut limited = None;
+        let (mut tried, mut waits) = (0, vec![]);
         for mut target in self.platform.background_targets()?.into_iter().take(3) {
+            tried += 1;
             crate::turn::stopped(cancel)?;
             target.spec.output = Some(OUTPUT_TOKENS);
             let messages = json!([
@@ -137,7 +139,10 @@ impl Runtime {
                 Err(_) if rest.is_some() => 0,
                 Err(_) => count(instructions) + count(&data),
             };
-            self.note_usage(spent, rest.map(|r| r.seconds)).await?;
+            self.note_usage(spent, None).await?;
+            if let Some(r) = &rest {
+                waits.push(r.seconds);
+            }
             match answer {
                 Ok(text) => match serde_json::from_str(unfenced(&text)) {
                     Ok(value) => return Ok(value),
@@ -147,7 +152,11 @@ impl Runtime {
                 Err(e) => last = e,
             }
         }
-        // While any free model is pausing, the work waits quietly for the next round.
+        // Learning pauses only when every model it tried is limited, and only for the shortest
+        // wait among them; one resting model never stops the others.
+        if tried > 0 && waits.len() == tried {
+            self.note_usage(0, waits.iter().min().copied()).await?;
+        }
         Err(limited.unwrap_or(last))
     }
 }

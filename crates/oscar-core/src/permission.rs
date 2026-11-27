@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Known reads run; every other call asks, every time.
+    /// Known reads and look-ups run (look-ups ask once untrusted content is in the turn);
+    /// changes ask every time.
     Ask,
     /// Known reads run; writes ask unless allowed for this session; destructive calls always ask.
     #[default]
@@ -114,33 +115,63 @@ pub fn mcp_risk(known: Option<Risk>, claims_destructive: bool) -> Risk {
     }
 }
 
-/// Arguments made safe to show and store: secret-looking fields and values are hidden.
+/// Arguments made safe to show and store: secret-named fields and key-shaped values are
+/// hidden. Each long value is shortened on its own, so a path stays visible beside long content.
 pub fn redact_arguments(arguments: &str, secrets: &[String]) -> String {
     let mut value: serde_json::Value =
         serde_json::from_str(arguments).unwrap_or(serde_json::Value::String(arguments.into()));
     hide(&mut value, secrets);
-    crate::text::truncate(&value.to_string(), 600)
+    crate::text::truncate(&value.to_string(), 4000)
+}
+/// A field named for a secret: `api_key`, `x-token`, `Authorization`, `clientSecret`; not
+/// `author`, `keywords` or `monkey`.
+fn secret_name(key: &str) -> bool {
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut last_lower = false;
+    for c in key.chars() {
+        if (!c.is_ascii_alphanumeric() || (c.is_ascii_uppercase() && last_lower))
+            && !word.is_empty()
+        {
+            words.push(std::mem::take(&mut word));
+        }
+        if c.is_ascii_alphanumeric() {
+            word.push(c.to_ascii_lowercase());
+        }
+        last_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    const ALWAYS: [&str; 12] = [
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "pwd",
+        "auth",
+        "authorization",
+        "cookie",
+        "bearer",
+        "credential",
+        "credentials",
+        "apikey",
+    ];
+    words.iter().enumerate().any(|(i, w)| {
+        ALWAYS.contains(&w.as_str())
+            || (w == "key"
+                && (i == 0 && words.len() == 1
+                    || i > 0
+                        && ["api", "access", "private", "secret", "client", "auth"]
+                            .contains(&words[i - 1].as_str())))
+    })
 }
 fn hide(v: &mut serde_json::Value, secrets: &[String]) {
     use serde_json::Value;
     match v {
         Value::Object(map) => {
             for (k, item) in map.iter_mut() {
-                let key = k.to_lowercase();
-                let named = [
-                    "key",
-                    "token",
-                    "secret",
-                    "password",
-                    "passwd",
-                    "auth",
-                    "cookie",
-                    "bearer",
-                    "credential",
-                ]
-                .iter()
-                .any(|w| key.contains(w));
-                if named && !item.is_null() {
+                if secret_name(k) && !item.is_null() {
                     *item = Value::String("[redacted]".into());
                 } else {
                     hide(item, secrets);
@@ -148,9 +179,30 @@ fn hide(v: &mut serde_json::Value, secrets: &[String]) {
             }
         }
         Value::Array(items) => items.iter_mut().for_each(|i| hide(i, secrets)),
-        Value::String(s) => *s = redact_text(s, secrets),
+        Value::String(s) => {
+            let clean = redact_keys(s, secrets);
+            let total = clean.chars().count();
+            *s = if total > 400 {
+                let head: String = clean.chars().take(400).collect();
+                format!("{head}… ({} more characters)", total - 400)
+            } else {
+                clean
+            };
+        }
         _ => {}
     }
+}
+/// Known secret values and values that are unmistakably keys (a provider prefix, a bearer).
+fn redact_keys(text: &str, secrets: &[String]) -> String {
+    let mut out = text.to_owned();
+    for s in secrets.iter().filter(|s| s.len() >= 6) {
+        out = out.replace(s.as_str(), "[redacted]");
+    }
+    let keyish = regex::Regex::new(
+        r"(?i)\b(?:sk|gsk|tvly|nvapi|xai|ghp|gho|github_pat|glpat|hf|pk|rk)[-_][A-Za-z0-9_\-]{12,}|\bAIza[0-9A-Za-z_\-]{20,}|\bBearer\s+[A-Za-z0-9._\-]{12,}",
+    )
+    .unwrap();
+    keyish.replace_all(&out, "[redacted]").into_owned()
 }
 /// Hides known secret values and anything shaped like an API key.
 pub fn redact_text(text: &str, secrets: &[String]) -> String {
@@ -185,6 +237,15 @@ mod tests {
             assert_eq!(decide(at(mode, Risk::Read)), Run);
         }
         assert_eq!(decide(at(Mode::Ask, Risk::Write)), Ask);
+        // The owner's choice (B5b): look-ups run in Ask until untrusted content is in the turn.
+        assert_eq!(decide(at(Mode::Ask, Risk::Egress)), Run);
+        assert_eq!(
+            decide(Situation {
+                tainted: true,
+                ..at(Mode::Ask, Risk::Egress)
+            }),
+            Ask
+        );
         assert_eq!(decide(at(Mode::Secure, Risk::Write)), Ask);
         assert_eq!(decide(at(Mode::Full, Risk::Destructive)), Run);
         let session = Situation {
@@ -258,5 +319,32 @@ mod tests {
         for secret in ["abc\"", "\"x\"", "gsk_ABCDEF", "hunter2"] {
             assert!(!shown.contains(secret), "{secret} leaked in {shown}");
         }
+    }
+
+    #[test]
+    fn a_long_write_still_shows_where_it_goes_and_ordinary_fields_stay() {
+        let content = "word ".repeat(400);
+        let args = serde_json::json!({"content": content, "path": "C:/notes/plan.md", "author": "Amaan", "keywords": "demo", "commit": "0123456789abcdef0123456789abcdef01234567", "x-token": "t", "clientSecret": "s", "key": "k"});
+        let shown = redact_arguments(&args.to_string(), &[]);
+        for kept in [
+            "C:/notes/plan.md",
+            "word word",
+            "more characters",
+            "Amaan",
+            "demo",
+            "0123456789abcdef0123456789abcdef01234567",
+        ] {
+            assert!(shown.contains(kept), "{kept} missing from {shown}");
+        }
+        for hidden in ["\"t\"", "\"s\"", "\"k\""] {
+            assert!(!shown.contains(hidden), "{hidden} leaked in {shown}");
+        }
+        assert!(secret_name("api_key") && secret_name("Authorization") && secret_name("accessKey"));
+        assert!(
+            !secret_name("monkey")
+                && !secret_name("keywords")
+                && !secret_name("author")
+                && !secret_name("key_path")
+        );
     }
 }

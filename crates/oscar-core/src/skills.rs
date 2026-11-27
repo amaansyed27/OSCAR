@@ -117,7 +117,10 @@ pub fn parse(text: &str) -> Result<(BTreeMap<String, String>, String)> {
 fn unquote(v: &str) -> String {
     let quoted = |q: char| v.len() >= 2 && v.starts_with(q) && v.ends_with(q);
     if quoted('"') {
-        v[1..v.len() - 1].replace("\\\"", "\"").replace("\\n", "\n")
+        // A JSON-quoted value (what save_skill writes) round-trips exactly; YAML's simpler
+        // escapes fall back to the old reading.
+        serde_json::from_str::<String>(v)
+            .unwrap_or_else(|_| v[1..v.len() - 1].replace("\\\"", "\"").replace("\\n", "\n"))
     } else if quoted('\'') {
         v[1..v.len() - 1].replace("''", "'")
     } else {
@@ -354,6 +357,8 @@ impl Runtime {
     ) -> Result<(String, Value)> {
         match name {
             "use_skill" => {
+                // Skill text is someone else's writing, often a third party's: it steers what follows.
+                *tainted = true;
                 let a: UseSkill = serde_json::from_str(arguments)?;
                 let skill = self.usable(&a.name).await?;
                 let text = std::fs::read_to_string(
@@ -368,6 +373,7 @@ impl Runtime {
                 ))
             }
             "read_skill_file" => {
+                *tainted = true;
                 let a: ReadFile = serde_json::from_str(arguments)?;
                 let skill = self.usable(&a.skill).await?;
                 let path = inside(&skill.folder, &a.path)?;

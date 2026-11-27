@@ -86,7 +86,8 @@ pub enum Action {
     Plugins,
     /// What a plugin folder would bring, before installing it.
     InspectPlugin(String),
-    InstallPlugin(String),
+    /// Installs what was reviewed: the digest is the one the review showed.
+    InstallPlugin(crate::plugins::InstallForm),
     SetPluginEnabled(Toggle),
     RemovePlugin(String),
 }

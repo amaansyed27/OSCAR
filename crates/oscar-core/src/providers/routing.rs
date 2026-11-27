@@ -247,6 +247,13 @@ impl Platform {
             {
                 continue;
             }
+            // A model resting on this key would only be refused again.
+            if credential
+                .as_deref()
+                .is_some_and(|id| self.limit_left(id, &spec.model).is_some())
+            {
+                continue;
+            }
             let reasoning = spec.reasoning.iter().find(|l| *l == "low").cloned();
             targets.push(Target {
                 spec,

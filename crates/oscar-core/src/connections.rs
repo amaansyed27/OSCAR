@@ -47,6 +47,26 @@ pub struct ApprovalAnswer {
 }
 
 /// Requests waiting for the owner, and what they allowed for this session.
+/// Connect requests per server: a lock that runs them one at a time, and the newest ticket.
+#[derive(Default)]
+pub(crate) struct Connects(Mutex<HashMap<String, (Queue, u64)>>);
+type Queue = std::sync::Arc<tokio::sync::Mutex<()>>;
+impl Connects {
+    fn ticket(&self, name: &str) -> (Queue, u64) {
+        let mut all = self.0.lock().unwrap();
+        let entry = all.entry(name.to_owned()).or_default();
+        entry.1 += 1;
+        (entry.0.clone(), entry.1)
+    }
+    fn is_latest(&self, name: &str, ticket: u64) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .get(name)
+            .is_some_and(|e| e.1 == ticket)
+    }
+}
+
 pub(crate) struct Approvals {
     waiting: Mutex<HashMap<String, oneshot::Sender<Answer>>>,
     session: Mutex<HashSet<String>>,
@@ -84,8 +104,17 @@ impl Runtime {
         .await;
     }
     pub(crate) async fn connect_server(&self, name: String) -> Result<()> {
+        // Saves in quick succession (the switch flipped twice) queue up: one connect per
+        // server at a time, and one that a newer request overtook steps aside, so the last
+        // request runs last, with what is saved, and a server already up is not restarted.
+        let (queue, ticket) = self.connects.ticket(&name);
+        let _turn = queue.lock().await;
+        if !self.connects.is_latest(&name, ticket) {
+            return Ok(());
+        }
+        let n = name.clone();
         let (server, secrets) = self
-            .read(move |s| Ok((s.mcp_server(&name)?, s.mcp_secrets(&name)?)))
+            .read(move |s| Ok((s.mcp_server(&n)?, s.mcp_secrets(&n)?)))
             .await?;
         self.mcp.connect(server, secrets).await
     }
@@ -114,12 +143,18 @@ impl Runtime {
         let previous = form.previous.clone();
         let form_enabled = form.server.enabled;
         self.db(move |s| s.save_mcp_server(&form)).await?;
+        // A changed command or address is a different server: earlier "for this conversation"
+        // answers don't carry over.
+        self.forget_session(&name);
         if let Some(old) = previous.filter(|p| *p != name) {
             self.mcp.remove(&old).await;
             self.forget_session(&old);
         }
+        // The reading the owner sees right away says what the switch just did.
         if form_enabled {
             self.mcp.starting(&name);
+        } else {
+            self.mcp.stop(&name).await;
         }
         if let Some(me) = self.me.upgrade() {
             tokio::spawn(async move {
@@ -133,6 +168,10 @@ impl Runtime {
         self.forget_session(&name);
         self.db(move |s| s.remove_mcp_server(&name)).await?;
         self.mcp_overview().await
+    }
+    /// Clear Chat ends the conversation, and with it every "for this conversation" answer.
+    pub(crate) fn forget_all_session_approvals(&self) {
+        self.approvals.session.lock().unwrap().clear();
     }
     fn forget_session(&self, server: &str) {
         let prefix = format!("mcp__{server}__");
@@ -182,7 +221,11 @@ impl Runtime {
             .ok_or_else(|| anyhow!("There is no tool called {name}."))?
             .to_owned();
         if let Some(config) = self.mcp.needs_restart(&server) {
-            let _ = self.connect_server(config.name).await;
+            // Stop still works while a stopped server starts again.
+            tokio::select! {
+                _ = self.connect_server(config.name) => {}
+                _ = cancel.cancelled() => return Err(anyhow!("Stopped.")),
+            }
         }
         let tool = self
             .mcp
@@ -312,6 +355,8 @@ impl Runtime {
                             .insert(scope.to_owned());
                         "approved for this session".into()
                     }
+                    // A destructive call never earns a standing allow, whatever the surface sent.
+                    Some(Answer::Always) if risk == Risk::Destructive => "approved once".into(),
                     Some(Answer::Always) => {
                         let scope = scope.to_owned();
                         self.db(move |s| s.set_tool_rule(&scope, Some("allow")))
@@ -407,7 +452,7 @@ fn why_run(s: Situation) -> &'static str {
 }
 fn why_ask(s: Situation) -> String {
     if s.tainted && s.risk != Risk::Read {
-        "This turn already holds untrusted content (a web page or tool result) that could be steering this call.".into()
+        "This turn already holds untrusted content (a web page, a file, a skill's text or a tool result) that could be steering this call.".into()
     } else if s.rule == Some(Rule::Ask) {
         "You asked to approve this tool each time.".into()
     } else {

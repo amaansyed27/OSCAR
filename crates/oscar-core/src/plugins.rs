@@ -17,7 +17,9 @@ use std::{
 };
 
 const NATIVE: &[&str] = &[
-    "exe", "dll", "node", "so", "dylib", "bin", "com", "msi", "scr", "sys", "bat", "cmd",
+    "exe", "dll", "node", "so", "dylib", "bin", "com", "msi", "msp", "scr", "sys", "bat", "cmd",
+    "pyd", "jar", "class", "wasm", "vbs", "vbe", "wsf", "wsh", "hta", "cpl", "ocx", "lnk", "pif",
+    "ps1", "psm1", "reg", "appx", "msix",
 ];
 const MAX_FILES: usize = 2000;
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
@@ -59,6 +61,14 @@ pub struct PluginSummary {
     pub ignored: Vec<String>,
     /// Why it cannot be installed, if it cannot.
     pub refused: Option<String>,
+    /// A hash of every file reviewed; install refuses a folder that has changed since.
+    pub digest: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InstallForm {
+    pub folder: String,
+    pub digest: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -169,7 +179,39 @@ pub fn inspect(folder: &Path, root: Option<&Path>) -> Result<PluginSummary> {
         servers,
         ignored,
         refused,
+        digest: digest(folder)?,
     })
+}
+
+/// Every file's path and bytes, in order, hashed: what the owner reviewed, exactly.
+fn digest(folder: &Path) -> Result<String> {
+    use sha2::Digest;
+    let mut files = vec![];
+    let mut stack = vec![folder.to_owned()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir)?.flatten() {
+            let meta = std::fs::symlink_metadata(e.path())?;
+            if meta.is_dir() && e.file_name() != ".git" {
+                stack.push(e.path());
+            } else if meta.is_file() {
+                files.push(e.path());
+            }
+        }
+    }
+    files.sort();
+    let mut hash = sha2::Sha256::new();
+    for f in files {
+        let rel = f
+            .strip_prefix(folder)
+            .unwrap_or(&f)
+            .to_string_lossy()
+            .replace('\\', "/");
+        hash.update(rel.as_bytes());
+        hash.update([0]);
+        hash.update(std::fs::read(&f)?);
+        hash.update([0]);
+    }
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// One declared server as OSCAR would save it. `${VAR}` values become secrets to fill in.
@@ -229,11 +271,16 @@ fn plan(plugin: &str, key: &str, config: &Value, installed: &Path) -> Result<Pla
     })
 }
 
+/// Copies files and folders only; a link is never followed.
 fn copy(from: &Path, to: &Path) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from)?.flatten() {
         let target = to.join(e.file_name());
-        if e.file_type()?.is_dir() {
+        let kind = e.file_type()?;
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
             if e.file_name() == ".git" {
                 continue;
             }
@@ -257,10 +304,24 @@ impl Runtime {
         inspect(Path::new(folder), Some(&self.plugins_root()))
     }
     /// Installs a plugin the owner has reviewed: copies it, then adds its servers.
-    pub(crate) async fn install_plugin(&self, folder: String) -> Result<PluginSummary> {
+    pub(crate) async fn install_plugin(&self, form: InstallForm) -> Result<PluginSummary> {
+        let folder = form.folder;
         let summary = self.inspect_plugin(&folder)?;
         if let Some(why) = &summary.refused {
             return Err(anyhow!("OSCAR will not install this plugin. {why}"));
+        }
+        if summary.digest != form.digest {
+            return Err(anyhow!(
+                "The plugin folder changed after you reviewed it. Review it again."
+            ));
+        }
+        let mut names: Vec<&str> = summary.servers.iter().map(|p| p.name.as_str()).collect();
+        names.sort();
+        if let Some(pair) = names.windows(2).find(|w| w[0] == w[1]) {
+            return Err(anyhow!(
+                "Two of this plugin's servers would both be called {}.",
+                pair[0]
+            ));
         }
         if self.plugins().await?.iter().any(|p| p.name == summary.name) {
             return Err(anyhow!(
@@ -278,12 +339,19 @@ impl Runtime {
         }
         let target = self.plugins_root().join(&summary.name);
         copy(Path::new(&folder), &target)?;
+        // What landed must be what was reviewed, byte for byte.
+        if digest(&target)? != summary.digest {
+            let _ = std::fs::remove_dir_all(&target);
+            return Err(anyhow!(
+                "The plugin folder changed while it was being copied. Review it again."
+            ));
+        }
         for planned in &summary.servers {
             let server = planned.server.clone().unwrap();
             self.db(move |s| {
                 s.save_mcp_server(&ServerForm {
                     server,
-                    secrets: vec![],
+                    secrets: Some(vec![]),
                     previous: None,
                 })
             })
@@ -333,20 +401,34 @@ impl Runtime {
             else {
                 continue;
             };
-            config.enabled = enabled;
+            // A server still waiting for its secrets stays off until the owner fills them in.
+            let missing = enabled && {
+                let (server, names) = (server.clone(), config.secrets.clone());
+                self.read(move |s| {
+                    let have: Vec<String> = s
+                        .mcp_secrets(&server)?
+                        .into_iter()
+                        .map(|(n, _)| n)
+                        .collect();
+                    Ok(names.iter().any(|n| !have.contains(n)))
+                })
+                .await
+                .unwrap_or(true)
+            };
+            config.enabled = enabled && !missing;
             let secrets = config.secrets.iter().map(|n| (n.clone(), None)).collect();
             if self
                 .db(move |s| {
                     s.save_mcp_server(&ServerForm {
                         server: config,
-                        secrets,
+                        secrets: Some(secrets),
                         previous: None,
                     })
                 })
                 .await
                 .is_ok()
             {
-                if enabled {
+                if enabled && !missing {
                     let _ = self.connect_server(server).await;
                 } else {
                     self.mcp.stop(&server).await;

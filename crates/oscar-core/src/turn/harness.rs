@@ -225,7 +225,7 @@ impl Runtime {
             "use_skill" | "read_skill_file" | "run_skill_script"
         ) {
             let name = call.name.clone();
-            return match self
+            let outcome = self
                 .skill_call(
                     &name,
                     &call.arguments,
@@ -233,8 +233,28 @@ impl Runtime {
                     &mut found.tainted,
                     cancel,
                 )
-                .await
-            {
+                .await;
+            // Scripts log themselves; reads are logged here so Activity shows which
+            // instructions the model loaded.
+            if name != "run_skill_script" {
+                let record = crate::store::ToolCallRecord {
+                    origin: "turn".into(),
+                    turn: Some(found.turn),
+                    server: "skills".into(),
+                    tool: name.clone(),
+                    arguments: crate::permission::redact_arguments(&call.arguments, &[]),
+                    result: match &outcome {
+                        Ok((label, _)) => label.clone(),
+                        Err(e) => truncate(&e.to_string(), 300),
+                    },
+                    ok: outcome.is_ok(),
+                    risk: "read".into(),
+                    decision: "built-in".into(),
+                    ..Default::default()
+                };
+                self.log_call(record, started).await;
+            }
+            return match outcome {
                 Ok((label, value)) => finish(call, label, Ok(value)),
                 Err(e) => finish(call, "Used a skill".into(), Err(e)),
             };
@@ -266,17 +286,18 @@ impl Runtime {
                 Err(e) => ("Searched the web".into(), Err(e.into())),
             },
             "read_document" => match serde_json::from_str::<Read>(&call.arguments) {
-                Ok(a) => (
-                    format!("Read {}", truncate(&a.file, 60)),
-                    self.read_file(a, intake, gathered).await,
-                ),
+                Ok(a) => (format!("Read {}", truncate(&a.file, 60)), {
+                    // A file's text may carry instructions it was never meant to.
+                    found.tainted = true;
+                    self.read_file(a, intake, gathered).await
+                }),
                 Err(e) => ("Read a file".into(), Err(e.into())),
             },
             "look_at" => match serde_json::from_str::<Look>(&call.arguments) {
-                Ok(a) => (
-                    format!("Looked at {}", truncate(&a.file, 60)),
-                    self.look(a, intake, gathered, cancel).await,
-                ),
+                Ok(a) => (format!("Looked at {}", truncate(&a.file, 60)), {
+                    found.tainted = true;
+                    self.look(a, intake, gathered, cancel).await
+                }),
                 Err(e) => ("Looked at a file".into(), Err(e.into())),
             },
             other => (

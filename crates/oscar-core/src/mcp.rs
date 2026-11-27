@@ -129,9 +129,11 @@ pub struct McpTool {
 #[serde(rename_all = "camelCase")]
 pub struct ServerStatus {
     pub name: String,
-    /// ready, connecting, failed or off.
+    /// ready, connecting, failed, stopped or off.
     pub state: String,
     pub tools: Vec<String>,
+    /// Each tool's namespaced name, in the same order: the scope its rule is stored under.
+    pub scopes: Vec<String>,
     /// The server's own name and version, when it gave them.
     pub reports: String,
     pub problem: String,
@@ -195,6 +197,7 @@ impl Mcp {
                     _ => s.state.clone(),
                 },
                 tools: s.tools.iter().map(|t| t.tool.clone()).collect(),
+                scopes: s.tools.iter().map(|t| t.name.clone()).collect(),
                 reports: s.reports.clone(),
                 problem: s.problem.clone(),
             })
@@ -225,7 +228,10 @@ impl Mcp {
                 ))
             });
         let mut slots = self.slots.lock().unwrap();
-        let slot = slots.entry(name.clone()).or_default();
+        // Removed while starting: drop what came back rather than bring back an empty entry.
+        let Some(slot) = slots.get_mut(&name) else {
+            return Ok(());
+        };
         if slot.server.as_ref() != Some(&server) {
             // Changed or removed while starting; the newer request owns the slot.
             return Ok(());
@@ -348,7 +354,10 @@ async fn open(
                     reqwest::header::HeaderValue::from_str(v)?,
                 );
             }
+            // No redirects: reqwest strips only standard auth headers on a cross-host hop, so a
+            // custom secret header would follow the server wherever it pointed.
             let http = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
                 .default_headers(headers)
                 .timeout(server.call_wait())
                 .build()?;

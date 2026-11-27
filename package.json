@@ -11,6 +11,7 @@
     "ui:build": "vite build",
     "ui:dev": "vite",
     "ui:check": "svelte-check --tsconfig app/tsconfig.json",
+    "test:tools-ui": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-tools-ui.cjs",
     "test:live": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-chat.cjs",
     "ui:shots": "node tests/ui-shots.cjs",
     "test:release": "node tests/release.cjs"

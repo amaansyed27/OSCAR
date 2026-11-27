@@ -45,7 +45,9 @@ impl Runtime {
         let mut messages = prompt.messages.clone();
         let mut found = Found {
             turn: id,
-            tainted: !gathered.research.sources.is_empty(),
+            // Untrusted from the start: web pages and attached files. (A server's own tool
+            // descriptions are as trusted as the server the owner added; its results are not.)
+            tainted: !gathered.research.sources.is_empty() || !intake.attachments.is_empty(),
             ..Default::default()
         };
         // Connections are on but the chosen model can't call tools: say so in the margin, and

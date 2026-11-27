@@ -36,6 +36,7 @@ pub struct Runtime {
     /// The owner's MCP servers and their tools.
     pub mcp: crate::mcp::Mcp,
     pub(crate) approvals: crate::connections::Approvals,
+    pub(crate) connects: crate::connections::Connects,
     /// Itself, for work that outlives the request that started it.
     pub(crate) me: std::sync::Weak<Runtime>,
     /// Skills shipped with the app, if the surface has a folder for them.
@@ -84,6 +85,7 @@ impl Runtime {
             model_source: Mutex::new(Default::default()),
             mcp: Default::default(),
             approvals: Default::default(),
+            connects: Default::default(),
             app_skills: Mutex::new(None),
         }))
     }
@@ -201,6 +203,7 @@ impl Runtime {
                 Ok(Value::Null)
             }
             Action::ClearChat => {
+                self.forget_all_session_approvals();
                 let boundary = self.db(|s| s.clear_display()).await?;
                 Ok(json!({ "boundary": boundary }))
             }
@@ -275,7 +278,7 @@ impl Runtime {
                 let server = crate::catalog::server(&c.id, &c.name, c.folder.as_deref())?;
                 self.save_server(crate::store::ServerForm {
                     server,
-                    secrets: vec![],
+                    secrets: Some(vec![]),
                     previous: None,
                 })
                 .await

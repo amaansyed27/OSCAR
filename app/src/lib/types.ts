@@ -72,6 +72,7 @@ export interface ServerStatus {
   name: string;
   state: "ready" | "connecting" | "failed" | "stopped" | "off";
   tools: string[];
+  scopes: string[];
   reports: string;
   problem: string;
 }
@@ -129,6 +130,7 @@ export interface PluginSummary {
   servers: { name: string; runs: string; needs: string[] }[];
   ignored: string[];
   refused: string | null;
+  digest: string;
 }
 export interface ModelUsage {
   model: string;
@@ -321,7 +323,7 @@ export interface Actions {
   mcpServers: [null, McpOverview];
   connectors: [null, { connectors: Connector[]; runtimes: Record<string, boolean> }];
   addConnector: [{ id: string; name: string; folder?: string | null }, McpOverview];
-  saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][]; previous?: string | null }, McpOverview];
+  saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][] | null; previous?: string | null }, McpOverview];
   removeMcpServer: [string, McpOverview];
   setToolRule: [{ scope: string; rule: string | null }, McpOverview];
   toolCalls: [{ search?: string; before?: number } | null, ToolCall[]];
@@ -332,7 +334,7 @@ export interface Actions {
   saveSkill: [{ name: string; description: string; body: string; replace?: boolean }, Skill[]];
   plugins: [null, PluginRecord[]];
   inspectPlugin: [string, PluginSummary];
-  installPlugin: [string, PluginSummary];
+  installPlugin: [{ folder: string; digest: string }, PluginSummary];
   setPluginEnabled: [{ name: string; enabled: boolean }, PluginRecord[]];
   removePlugin: [string, PluginRecord[]];
   usage: [null, ProviderUsage[]];
