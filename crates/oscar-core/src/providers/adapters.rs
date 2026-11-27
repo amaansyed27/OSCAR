@@ -29,6 +29,10 @@ impl std::fmt::Display for RateLimited {
 }
 impl std::error::Error for RateLimited {}
 
+/// Longest provider-requested pause a reply waits out instead of failing: one per-minute
+/// window. A turn may already hold work the owner approved, so a minute beats losing it.
+const SHORT_WAIT: u64 = 60;
+
 pub fn rate_limited(error: &anyhow::Error) -> Option<&RateLimited> {
     error.downcast_ref::<RateLimited>()
 }
@@ -353,7 +357,7 @@ async fn request(
     stream: bool,
     offered: &[ToolSpec],
     cancel: &CancellationToken,
-) -> Result<(reqwest::Response, String)> {
+) -> Result<(reqwest::Response, String, i64)> {
     let ceiling = platform.store().settings().ceiling();
     if let Some(ceiling) = ceiling {
         if !routing::estimate(
@@ -368,6 +372,7 @@ async fn request(
             ));
         }
     }
+    let input_estimate = input_tokens(&messages, &target.spec.model);
     let (url, body) = request_body_with(target, messages, json_mode, stream, offered)?;
     let safe_url = url.split('?').next().unwrap();
     let client = network::client_for(safe_url).await?;
@@ -408,6 +413,22 @@ async fn request(
         platform.record_status(&cid, status, retry)?;
     }
     platform.record_quota(&cid, &target.spec.id, response.headers())?;
+    let row = platform.ledger_open(
+        &target.spec.provider,
+        &cid,
+        &target.spec.id,
+        status,
+        input_estimate,
+        (status == 429).then_some(retry),
+    )?;
+    if (200..300).contains(&status) {
+        platform.hold_if_spent(
+            &cid,
+            &target.spec.provider,
+            &target.spec.id,
+            response.headers(),
+        )?;
+    }
     if status == 429 {
         platform.record_limit(&cid, &target.spec.id, retry)?;
         return Err(RateLimited {
@@ -435,7 +456,7 @@ async fn request(
             target.provider.name
         ));
     }
-    Ok((response, cid))
+    Ok((response, cid, row))
 }
 pub async fn complete(
     platform: &Platform,
@@ -443,8 +464,15 @@ pub async fn complete(
     messages: Value,
     cancel: &CancellationToken,
 ) -> Result<String> {
-    let (response, _) = request(platform, target, messages, true, false, &[], cancel).await?;
+    let (response, _, row) = request(platform, target, messages, true, false, &[], cancel).await?;
     let mut value: Value = serde_json::from_slice(&network::bounded(response, 2_000_000).await?)?;
+    let reported = [&value["usage"], &value["usageMetadata"], &value]
+        .into_iter()
+        .find(|u| super::usage::reported_tokens(u).is_some())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let estimate = completion_text(target.provider.protocol, &value).len() / 4;
+    platform.ledger_close(row, &reported, estimate)?;
     if target.provider.protocol == Protocol::Replicate {
         value = replicate_prediction(platform, target, value, cancel, |_, _| Ok(())).await?;
         return replicate_output(&value);
@@ -490,12 +518,34 @@ pub async fn stream_with(
 
     let mut attempts = 0;
     let mut recovered = false;
-    let mut routes: std::collections::VecDeque<_> = targets
-        .iter()
-        .cloned()
-        .map(|target| (target, false))
-        .collect();
-    while let Some((mut target, concise)) = routes.pop_front() {
+    let mut waited = false;
+    let mut restarted = false;
+    let all = || -> std::collections::VecDeque<_> {
+        targets
+            .iter()
+            .cloned()
+            .map(|target| (target, false))
+            .collect()
+    };
+    let mut routes = all();
+    'routes: loop {
+        let Some((mut target, concise)) = routes.pop_front() else {
+            // Every route is briefly limited: wait once rather than lose the turn, which may
+            // already hold work the owner approved.
+            match rate_limited(&last) {
+                Some(limit) if !waited && limit.seconds <= SHORT_WAIT => {
+                    waited = true;
+                    let pause = std::time::Duration::from_secs(limit.seconds + 1);
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(anyhow!("Stopped")),
+                        _ = tokio::time::sleep(pause) => {}
+                    }
+                    routes = all();
+                    continue;
+                }
+                _ => return Err(last),
+            }
+        };
         let mut prompt = messages.clone();
         if concise {
             if let Some(system) = prompt
@@ -546,7 +596,7 @@ pub async fn stream_with(
                 &[]
             };
         let response = request(platform, &target, prompt, false, true, offer, cancel).await;
-        let (response, cid) = match response {
+        let (response, cid, row) = match response {
             Ok(v) => v,
             Err(e) => {
                 last = e;
@@ -577,7 +627,18 @@ pub async fn stream_with(
                     "Stream interrupted. Partial reply is saved; no other model was mixed into it."
                 )
             })?;
-            for event in decoder.push(&bytes)? {
+            let events = match decoder.push(&bytes) {
+                Ok(events) => events,
+                // Nothing reached the owner yet: one more try costs only a moment.
+                Err(e) if content.is_empty() && calls.is_empty() && !restarted => {
+                    restarted = true;
+                    routes.push_front((target.clone(), concise));
+                    last = e;
+                    continue 'routes;
+                }
+                Err(e) => return Err(e),
+            };
+            for event in events {
                 done |= event.done;
                 output_limit |= event.output_limit;
                 if let Some(values) = event.usage.as_object() {
@@ -625,6 +686,7 @@ pub async fn stream_with(
         if !usage.is_object() {
             usage = json!({});
         }
+        platform.ledger_close(row, &usage, content.len() / 4)?;
         usage["answer_requests"] = json!(attempts);
         usage["output_limit_recovery"] = json!(concise);
         usage["provider"] = json!(target.spec.provider);
@@ -643,7 +705,6 @@ pub async fn stream_with(
             target,
         });
     }
-    Err(last)
 }
 
 pub async fn inspect_visuals(

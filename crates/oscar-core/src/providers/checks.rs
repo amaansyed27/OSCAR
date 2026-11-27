@@ -364,8 +364,8 @@ impl Platform {
     }
     async fn probe_tools(&self, target: &Target, cancel: &CancellationToken) -> Result<()> {
         let tool = ToolSpec {
-            name: "get_time",
-            description: "Returns the current time.",
+            name: "get_time".into(),
+            description: "Returns the current time.".into(),
             parameters: object(&[], &[]),
         };
         let messages = json!([{"role": "user", "content": "Call the get_time tool now. Do not answer in text."}]);

@@ -142,8 +142,21 @@ impl Decoder {
         }
         let v: Value = serde_json::from_str(data)?;
         if !v["error"].is_null() || v["type"] == "error" {
+            let said = v["error"]["message"]
+                .as_str()
+                .or(v["error"].as_str())
+                .or(v["message"].as_str())
+                .unwrap_or_default();
+            let said = crate::text::re(r"(?i)(?:sk-|gsk_|bearer )[a-z0-9_-]{8,}")
+                .replace_all(&crate::text::truncate(said, 200), "[credential]")
+                .into_owned();
             return Err(anyhow!(
-                "Provider interrupted its response. Partial reply is saved."
+                "Provider interrupted its response. Partial reply is saved.{}",
+                if said.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({said})")
+                }
             ));
         }
         let output_limit = v["choices"][0]["finish_reason"] == "length"
