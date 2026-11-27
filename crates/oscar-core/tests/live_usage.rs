@@ -248,3 +248,132 @@ async fn what_each_provider_reports_about_usage() {
         println!("\n## {what}\nHTTP {status}\nheaders: {headers:#?}\nfields: {fields:#?}");
     }
 }
+
+#[tokio::test]
+#[ignore = "live: one free OpenRouter request per key slot"]
+async fn which_openrouter_slot_answers() {
+    use oscar_core::providers::{adapters, checks, Target};
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let rt = Runtime::open(repo, &dir.path().join("oscar.sqlite"), |_| {}).unwrap();
+    let provider = rt.platform.provider("openrouter").unwrap();
+    // Listing models is free and does not check the key.
+    rt.platform.discover("openrouter", None).await.unwrap();
+    let free: Vec<String> = rt
+        .platform
+        .models(Some("openrouter"))
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.spec.id.ends_with(":free"))
+        .map(|m| format!("{}{}", m.spec.id, if m.enabled { "" } else { " (off)" }))
+        .collect();
+    println!("free models: {}", free.join(", "));
+    let model = rt
+        .platform
+        .models(Some("openrouter"))
+        .unwrap()
+        .into_iter()
+        .find(|m| {
+            m.enabled
+                && m.spec.id.ends_with(":free")
+                && std::env::var("PROBE_MODEL").map_or(true, |p| m.spec.id.contains(&p))
+        })
+        .expect("a free OpenRouter model");
+    println!("model {}", model.spec.id);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    for key in rt.platform.credentials("openrouter").unwrap() {
+        let mut spec = model.spec.clone();
+        spec.output = Some(16);
+        let target = Target {
+            spec,
+            provider: provider.clone(),
+            credential: Some(key.id.clone()),
+            reasoning: None,
+            private: false,
+        };
+        let messages = json!([{"role": "user", "content": "Say ok."}]);
+        let outcome = adapters::complete(&rt.platform, &target, messages, &cancel).await;
+        // Slot name and status only: never the key or the provider's message.
+        let status = match &outcome {
+            Ok(_) => "works".to_string(),
+            Err(e) => {
+                let text = e.to_string();
+                let code = text
+                    .split_once("HTTP ")
+                    .map_or("no HTTP code", |(_, rest)| &rest[..3.min(rest.len())])
+                    .to_string();
+                format!("{:?} ({code})", checks::classify(e))
+            }
+        };
+        println!("slot {} -> {status}", key.nickname);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "live: one free OpenRouter conversation turn"]
+async fn which_openrouter_slot_answers_a_turn() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let rt = Runtime::open(repo, &dir.path().join("oscar.sqlite"), |_| {}).unwrap();
+    let act = |name: &str, arg: Value| Action::decode(name, arg).unwrap();
+    rt.act(act(
+        "credentialAction",
+        json!({"id": "environment", "free_account": true}),
+    ))
+    .await
+    .unwrap();
+    rt.platform.discover("openrouter", None).await.unwrap();
+    let model = std::env::var("PROBE_MODEL").expect("PROBE_MODEL=openrouter::…:free");
+    rt.act(act(
+        "setSettings",
+        json!({"model": model, "background_models": false}),
+    ))
+    .await
+    .unwrap();
+    let reply = rt
+        .send(oscar_core::action::SendMessage {
+            text: "Say ok.".into(),
+            ..Default::default()
+        })
+        .await;
+    println!("turn {}", if reply.is_ok() { "answered" } else { "failed" });
+    if let Err(e) = &reply {
+        let text = e.to_string();
+        println!(
+            "reason class {:?}",
+            oscar_core::providers::checks::classify(e)
+        );
+        let shown: String = text.chars().take(300).collect();
+        println!("reason {}", shown.replace("sk-", "[credential]"));
+        println!(
+            "http {}",
+            text.split_once("HTTP ")
+                .map_or("-", |(_, r)| &r[..3.min(r.len())])
+        );
+    }
+    let usage = rt.act(act("usage", Value::Null)).await.unwrap();
+    for p in usage.as_array().unwrap() {
+        if p["provider"] != "openrouter" {
+            continue;
+        }
+        for k in p["keys"].as_array().unwrap() {
+            let asked: i64 = k["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|m| m["day"].as_i64())
+                .sum();
+            println!(
+                "slot {} -> {asked} request(s) today",
+                k["nickname"].as_str().unwrap_or("?")
+            );
+        }
+    }
+}
