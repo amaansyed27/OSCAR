@@ -39,6 +39,23 @@ pub enum Event {
     MaintenanceError {
         message: String,
     },
+    /// A tool call waits for the owner. Silence until `seconds` pass means no.
+    Approval {
+        id: String,
+        turn: i64,
+        tool: String,
+        server: String,
+        /// Redacted.
+        arguments: String,
+        risk: String,
+        reason: String,
+        seconds: u64,
+    },
+    /// The request ended: approved, denied, expired or stopped.
+    ApprovalEnd {
+        id: String,
+        answer: String,
+    },
 }
 
 pub type Emitter = std::sync::Arc<dyn Fn(Event) + Send + Sync>;

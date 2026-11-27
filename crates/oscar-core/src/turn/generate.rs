@@ -37,10 +37,16 @@ impl Runtime {
             user: intake.id,
         });
         let search = self.web_allowed().await;
-        let offered = harness::offered(intake, plan, gathered, search);
+        let mut offered = harness::offered(intake, plan, gathered, search);
+        offered.extend(self.skill_specs().await);
+        offered.extend(self.mcp_specs());
         let ceiling = self.settings().await?.ceiling();
         let mut messages = prompt.messages.clone();
-        let mut found = Found::default();
+        let mut found = Found {
+            turn: id,
+            tainted: !gathered.research.sources.is_empty(),
+            ..Default::default()
+        };
         let mut first_token_ms = None;
         let mut usage = json!({});
         let mut spent = 0.;

@@ -5,12 +5,14 @@ mod messages;
 mod migrate;
 mod settings;
 mod spans;
+mod tools;
 mod vectors;
 
 pub use episodes::{Episode, Extract};
 pub use memories::NewMemory;
 pub use settings::{Recall, Settings};
 pub use spans::REMOVED;
+pub use tools::{ServerForm, ToolCallRecord};
 pub use vectors::Unembedded;
 
 use crate::domain::*;

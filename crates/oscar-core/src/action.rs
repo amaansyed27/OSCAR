@@ -37,6 +37,10 @@ pub enum Action {
     Maintenance,
     /// Unfinished work, newest first.
     Tasks,
+    /// Each key's use and what is left, with where every figure came from.
+    Usage,
+    /// Asks a provider with a usage endpoint for its own figures.
+    RefreshUsage(String),
     Diagnostics,
 
     // Attachments
@@ -60,6 +64,61 @@ pub enum Action {
     /// Live, free-only checks of keys and models. Slow; reports progress as events.
     #[serde(deserialize_with = "or_default")]
     CheckModels(CheckModels),
+
+    // Connections and tool permissions
+    McpServers,
+    /// The tested connectors and whether this computer can run them.
+    Connectors,
+    AddConnector(AddConnector),
+    SaveMcpServer(crate::store::ServerForm),
+    RemoveMcpServer(String),
+    SetToolRule(ToolRule),
+    #[serde(deserialize_with = "or_default")]
+    ToolCalls(ToolCallQuery),
+    AnswerApproval(crate::connections::ApprovalAnswer),
+
+    // Skills and plugins
+    Skills,
+    SetSkillEnabled(Toggle),
+    /// A draft from the recent conversation; saved only through SaveSkill.
+    DraftSkill,
+    SaveSkill(crate::skills::SkillForm),
+    Plugins,
+    /// What a plugin folder would bring, before installing it.
+    InspectPlugin(String),
+    InstallPlugin(String),
+    SetPluginEnabled(Toggle),
+    RemovePlugin(String),
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Toggle {
+    pub name: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddConnector {
+    pub id: String,
+    /// The server name to save it under.
+    pub name: String,
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+/// `scope` is a full tool name or `server:<name>`; no rule clears it.
+#[derive(Debug, Deserialize)]
+pub struct ToolRule {
+    pub scope: String,
+    #[serde(default)]
+    pub rule: Option<String>,
+}
+#[derive(Debug, Default, Deserialize)]
+pub struct ToolCallQuery {
+    #[serde(default)]
+    pub search: String,
+    #[serde(default)]
+    pub before: Option<i64>,
 }
 
 impl Action {
@@ -175,6 +234,7 @@ pub struct SettingsPatch {
     pub spending_ceiling: Option<String>,
     pub personalization: Option<Personalization>,
     pub rich_ui: Option<bool>,
+    pub permission_mode: Option<crate::permission::Mode>,
     pub theme: Option<Theme>,
     pub model: Option<String>,
     pub learn: Option<bool>,

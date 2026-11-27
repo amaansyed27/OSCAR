@@ -43,8 +43,8 @@ pub(crate) fn offered(
 ) -> Vec<ToolSpec> {
     let mut tools = vec![
         ToolSpec {
-            name: "recall",
-            description: "Search the owner's memory and the whole conversation history, including what was said long ago. Use it when the answer may depend on something said before that is not already in the evidence. Search with several different words for the same idea.",
+            name: "recall".into(),
+            description: "Search the owner's memory and the whole conversation history, including what was said long ago. Use it when the answer may depend on something said before that is not already in the evidence. Search with several different words for the same idea.".into(),
             parameters: object(
                 &[
                     ("query", "string", "words to search for, including synonyms"),
@@ -54,8 +54,8 @@ pub(crate) fn offered(
             ),
         },
         ToolSpec {
-            name: "change_memory",
-            description: "Remember, correct or forget one fact, only because the owner asked in their current message. Quote the owner's exact words.",
+            name: "change_memory".into(),
+            description: "Remember, correct or forget one fact, only because the owner asked in their current message. Quote the owner's exact words.".into(),
             parameters: object(
                 &[
                     ("op", "string", "remember, correct or forget"),
@@ -70,16 +70,16 @@ pub(crate) fn offered(
     ];
     if search {
         tools.push(ToolSpec {
-            name: "search_web",
-            description: "Search the public web for current or external information. Cite results as [W1], [W2] in the order they are returned across all searches.",
+            name: "search_web".into(),
+            description: "Search the public web for current or external information. Cite results as [W1], [W2] in the order they are returned across all searches.".into(),
             parameters: object(&[("query", "string", "a focused search query")], &["query"]),
         });
     }
     let documents = intake.attachments.len() > gathered.images.len();
     if documents {
         tools.push(ToolSpec {
-            name: "read_document",
-            description: "Read more of a file the owner attached in this message: the passages that best match a question.",
+            name: "read_document".into(),
+            description: "Read more of a file the owner attached in this message: the passages that best match a question.".into(),
             parameters: object(
                 &[
                     ("file", "string", "the file name"),
@@ -95,8 +95,8 @@ pub(crate) fn offered(
         .is_some_and(|t| t.spec.vision == Some(true));
     if !intake.attachments.is_empty() && !sees {
         tools.push(ToolSpec {
-            name: "look_at",
-            description: "Have a vision model look at an attached image, or a page of an attached PDF or Office file, and report what it sees.",
+            name: "look_at".into(),
+            description: "Have a vision model look at an attached image, or a page of an attached PDF or Office file, and report what it sees.".into(),
             parameters: object(
                 &[
                     ("file", "string", "the file name"),
@@ -108,6 +108,28 @@ pub(crate) fn offered(
         });
     }
     tools
+}
+
+/// The result the model reads, cut to fit, and the step the owner sees.
+fn finish(call: &ToolCall, label: String, outcome: Result<Value>) -> (String, Activity) {
+    let ok = outcome.is_ok();
+    let result = match outcome {
+        Ok(value) => value.to_string(),
+        Err(e) => json!({"error": e.to_string()}).to_string(),
+    };
+    let result = if count(&result) > RESULT_TOKENS {
+        format!("{} …[cut to fit]", truncate(&result, RESULT_TOKENS * 3))
+    } else {
+        result
+    };
+    (
+        result,
+        Activity {
+            tool: call.name.clone(),
+            label,
+            ok,
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -152,6 +174,10 @@ pub(crate) struct Found {
     pub memories: Vec<i64>,
     /// Memory changed at the owner's request; the turn continues on the new revision.
     pub revision: Option<i64>,
+    /// The reply being written; tool calls are logged against it.
+    pub turn: i64,
+    /// Untrusted content (a web page, a tool result) is in this turn.
+    pub tainted: bool,
 }
 
 impl Runtime {
@@ -164,6 +190,49 @@ impl Runtime {
         found: &mut Found,
         cancel: &CancellationToken,
     ) -> (String, Activity) {
+        let started = std::time::Instant::now();
+        if call.name.starts_with("mcp__") {
+            let (server, tool) = call.name[5..].split_once("__").unwrap_or(("", &call.name));
+            let label = format!("Used {tool} from {server}");
+            let outcome = self
+                .mcp_call(
+                    &call.name,
+                    &call.arguments,
+                    found.turn,
+                    &mut found.tainted,
+                    cancel,
+                )
+                .await;
+            // A refusal is not a use: say who stopped it.
+            let refused = outcome.as_ref().err().map(|e| e.to_string());
+            let label = match refused.as_deref() {
+                Some(e) if e.starts_with("The owner did not allow") => {
+                    format!("Not allowed: {tool}")
+                }
+                Some(e) if e.starts_with("The owner blocked") => format!("Blocked by rule: {tool}"),
+                _ => label,
+            };
+            return finish(call, label, outcome);
+        }
+        if matches!(
+            call.name.as_str(),
+            "use_skill" | "read_skill_file" | "run_skill_script"
+        ) {
+            let name = call.name.clone();
+            return match self
+                .skill_call(
+                    &name,
+                    &call.arguments,
+                    found.turn,
+                    &mut found.tainted,
+                    cancel,
+                )
+                .await
+            {
+                Ok((label, value)) => finish(call, label, Ok(value)),
+                Err(e) => finish(call, "Used a skill".into(), Err(e)),
+            };
+        }
         let (label, outcome) = match call.name.as_str() {
             "recall" => match serde_json::from_str::<Recall>(&call.arguments) {
                 Ok(a) => (
@@ -182,7 +251,11 @@ impl Runtime {
             "search_web" => match serde_json::from_str::<Search>(&call.arguments) {
                 Ok(a) => (
                     format!("Searched the web for “{}”", truncate(&a.query, 60)),
-                    self.web(a, gathered, cancel).await,
+                    {
+                        // Pages are untrusted from the moment they are fetched.
+                        found.tainted = true;
+                        self.web(a, gathered, cancel).await
+                    },
                 ),
                 Err(e) => ("Searched the web".into(), Err(e.into())),
             },
@@ -205,24 +278,28 @@ impl Runtime {
                 Err(anyhow!("There is no tool called {other}.")),
             ),
         };
-        let ok = outcome.is_ok();
-        let result = match outcome {
-            Ok(value) => value.to_string(),
-            Err(e) => json!({"error": e.to_string()}).to_string(),
+        let risk = match call.name.as_str() {
+            "change_memory" => "write",
+            "search_web" => "egress",
+            _ => "read",
         };
-        let result = if count(&result) > RESULT_TOKENS {
-            format!("{} …[cut to fit]", truncate(&result, RESULT_TOKENS * 3))
-        } else {
-            result
-        };
-        (
-            result,
-            Activity {
-                tool: call.name.clone(),
-                label,
-                ok,
+        let record = crate::store::ToolCallRecord {
+            origin: "turn".into(),
+            turn: Some(found.turn),
+            server: "oscar".into(),
+            tool: call.name.clone(),
+            arguments: crate::permission::redact_arguments(&call.arguments, &[]),
+            result: match &outcome {
+                Ok(_) => label.clone(),
+                Err(e) => truncate(&e.to_string(), 300),
             },
-        )
+            ok: outcome.is_ok(),
+            risk: risk.into(),
+            decision: "built-in".into(),
+            ..Default::default()
+        };
+        self.log_call(record, started).await;
+        finish(call, label, outcome)
     }
     async fn recall(&self, a: Recall, found: &mut Found) -> Result<Value> {
         let query = fts(&a.query);

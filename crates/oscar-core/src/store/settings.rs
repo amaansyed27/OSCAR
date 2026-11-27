@@ -38,6 +38,8 @@ pub struct Settings {
     pub input_tokens: usize,
     /// How recall finds memories: by meaning with a local model, or by words alone.
     pub recall: Recall,
+    /// How much tools may do without asking.
+    pub permission_mode: crate::permission::Mode,
 }
 
 /// The semantic model in use, for the owner to see. Filled in by the runtime.
@@ -115,6 +117,7 @@ impl Store {
             },
             input_tokens: self.value("input_tokens", 16000),
             recall: Recall::default(),
+            permission_mode: self.json("permission_mode"),
         }
     }
     pub fn draft_attachments(&self) -> Vec<String> {
@@ -148,6 +151,9 @@ impl Store {
             }
             if let Some(v) = &patch.personalization {
                 self.set_json("personalization", v)?;
+            }
+            if let Some(v) = patch.permission_mode {
+                self.set_json("permission_mode", &v)?;
             }
             if let Some(v) = patch.rich_ui {
                 self.set("rich_ui", v)?;

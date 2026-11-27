@@ -33,6 +33,13 @@ pub struct Runtime {
     pub(crate) embedder: Mutex<Option<crate::embed::Shared>>,
     /// Where the local model was looked for, and why it did not load, if it did not.
     pub(crate) model_source: Mutex<(String, f64, String)>,
+    /// The owner's MCP servers and their tools.
+    pub mcp: crate::mcp::Mcp,
+    pub(crate) approvals: crate::connections::Approvals,
+    /// Itself, for work that outlives the request that started it.
+    pub(crate) me: std::sync::Weak<Runtime>,
+    /// Skills shipped with the app, if the surface has a folder for them.
+    pub(crate) app_skills: Mutex<Option<PathBuf>>,
 }
 
 /// Holds the conversation while one turn is answered.
@@ -61,8 +68,10 @@ impl Runtime {
         let root = configuration(&store, root)?;
         let store = Arc::new(Mutex::new(store));
         let platform = Platform::new(&root, store.clone())?;
-        Ok(Arc::new(Self {
-            reader: Arc::new(Mutex::new(Store::reader(file)?)),
+        let reader = Arc::new(Mutex::new(Store::reader(file)?));
+        Ok(Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            reader,
             store,
             platform,
             data: file.parent().unwrap_or(Path::new(".")).to_owned(),
@@ -73,6 +82,9 @@ impl Runtime {
             shutdown: CancellationToken::new(),
             embedder: Mutex::new(None),
             model_source: Mutex::new(Default::default()),
+            mcp: Default::default(),
+            approvals: Default::default(),
+            app_skills: Mutex::new(None),
         }))
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
@@ -108,6 +120,10 @@ impl Runtime {
         let mut settings = self.read(|s| Ok(s.settings())).await?;
         settings.recall = self.recall_status().await;
         Ok(settings)
+    }
+    /// The folder beside the database: attachments, skills, plugins, models.
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data
     }
     pub(crate) fn emit(&self, event: Event) {
         (self.emitter)(event);
@@ -250,6 +266,58 @@ impl Runtime {
                 let pending = self.read(|s| s.pending_jobs()).await?;
                 Ok(json!({ "pending": pending }))
             }
+            Action::McpServers => self.mcp_overview().await,
+            Action::Connectors => Ok(json!({
+                "connectors": crate::catalog::CONNECTORS,
+                "runtimes": crate::catalog::runtimes(),
+            })),
+            Action::AddConnector(c) => {
+                let server = crate::catalog::server(&c.id, &c.name, c.folder.as_deref())?;
+                self.save_server(crate::store::ServerForm {
+                    server,
+                    secrets: vec![],
+                    previous: None,
+                })
+                .await
+            }
+            Action::SaveMcpServer(form) => self.save_server(form).await,
+            Action::RemoveMcpServer(name) => self.remove_server(name).await,
+            Action::SetToolRule(r) => {
+                self.db(move |s| s.set_tool_rule(&r.scope, r.rule.as_deref()))
+                    .await?;
+                self.mcp_overview().await
+            }
+            Action::ToolCalls(q) => output(
+                self.read(move |s| s.tool_calls(&q.search, q.before, 60))
+                    .await?,
+            ),
+            Action::AnswerApproval(a) => {
+                self.answer_approval(a)?;
+                Ok(Value::Null)
+            }
+            Action::Skills => output(self.skills().await),
+            Action::SetSkillEnabled(t) => {
+                self.set_skill_enabled(t.name, t.enabled).await?;
+                output(self.skills().await)
+            }
+            Action::DraftSkill => self.draft_skill().await,
+            Action::SaveSkill(form) => {
+                self.save_skill(form).await?;
+                output(self.skills().await)
+            }
+            Action::Plugins => output(self.plugins().await?),
+            Action::InspectPlugin(folder) => output(self.inspect_plugin(&folder)?),
+            Action::InstallPlugin(folder) => output(self.install_plugin(folder).await?),
+            Action::SetPluginEnabled(t) => {
+                self.set_plugin_enabled(t.name, t.enabled).await?;
+                output(self.plugins().await?)
+            }
+            Action::RemovePlugin(name) => {
+                self.remove_plugin(name).await?;
+                output(self.plugins().await?)
+            }
+            Action::Usage => self.platform.usage(),
+            Action::RefreshUsage(provider) => self.platform.refresh_usage(&provider).await,
             Action::Tasks => output(self.read(|s| s.tasks(true, 12)).await?),
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
 

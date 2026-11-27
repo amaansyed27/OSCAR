@@ -30,3 +30,12 @@ CREATE INDEX IF NOT EXISTS episode_item ON episode_items(episode);
 -- Turns waiting to be learned from.
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, source INTEGER UNIQUE, revision INTEGER, state TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, error TEXT);
 CREATE INDEX IF NOT EXISTS job_state ON jobs(state,id);
+
+-- MCP servers the owner added. Secret values are sealed with the user's Windows key.
+CREATE TABLE IF NOT EXISTS mcp_servers(name TEXT PRIMARY KEY, config TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS mcp_secrets(server TEXT NOT NULL, name TEXT NOT NULL, sealed TEXT NOT NULL, PRIMARY KEY(server,name));
+-- The owner's standing choices: scope is 'server:<name>' or a tool's full name; rule is allow, ask or block.
+CREATE TABLE IF NOT EXISTS tool_rules(scope TEXT PRIMARY KEY, rule TEXT NOT NULL);
+-- Every tool call, with arguments and results already redacted.
+CREATE TABLE IF NOT EXISTS tool_calls(id INTEGER PRIMARY KEY, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, origin TEXT NOT NULL, turn INTEGER, server TEXT NOT NULL DEFAULT '', tool TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, ok INTEGER NOT NULL, ms INTEGER NOT NULL, risk TEXT NOT NULL, decision TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS tool_call_time ON tool_calls(created);
