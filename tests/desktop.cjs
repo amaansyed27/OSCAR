@@ -14,6 +14,7 @@ const shots = path.join(root, ".oscar", "desktop-evidence");
 fs.mkdirSync(shots, { recursive: true });
 
 let fail = false;
+let limitOnce = false;
 const requests = [];
 const REPLY = [
   "Here is how the chapters compare.\n\n",
@@ -27,6 +28,11 @@ const server = http.createServer(async (req, res) => {
   const request = JSON.parse(body || "{}");
   requests.push(request);
   if (fail) return req.socket.destroy();
+  if (limitOnce && request.stream) {
+    limitOnce = false;
+    res.writeHead(429, { "Retry-After": "4", "Content-Type": "application/json" });
+    return res.end("{}");
+  }
   if (!request.stream) {
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ choices: [{ message: { content: "{}" }, finish_reason: "stop" }] }));
@@ -87,6 +93,22 @@ const step = (name) => console.log(`ok - ${name}`);
     const users = (await core("history", { visible: true })).filter((m) => m.role === "user");
     assert.equal(users.length, 2, "retrying after a restart does not duplicate the message");
     step("after a restart the failed message retries without a duplicate");
+
+    // Let the retried turn finish for real before the next one starts.
+    for (let i = 0; i < 60; i++) {
+      const h = await core("history", { visible: true });
+      if (h.at(-1)?.role === "assistant" && h.at(-1)?.status === "complete") break;
+      await page.waitForTimeout(250);
+    }
+    limitOnce = true;
+    await send(page, "Once more, please.");
+    await page.getByText(/Waiting for .+'s limit, ~\d+ s/).first().waitFor({ timeout: 15000 });
+    await page.screenshot({ path: path.join(shots, "limit-wait.png") });
+    await page.locator(".send.stop").waitFor({ state: "detached", timeout: 30000 });
+    assert.equal(await page.getByText(/Waiting for .+'s limit/).count(), 0, "the countdown clears once the reply resumes");
+    const last = (await core("history", { visible: true })).at(-1);
+    assert.equal(last.role === "assistant" && last.status, "complete", "the waited reply completes");
+    step("a brief provider limit shows a countdown and the reply resumes");
 
     await page.locator(".rail .item").nth(1).click();
     await page.locator(".memories h1").waitFor();

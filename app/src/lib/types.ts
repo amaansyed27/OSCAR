@@ -55,7 +55,8 @@ export type OscarEvent =
   | { type: "maintenance-error"; message: string }
   | { type: "checking"; message: string }
   | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number }
-  | { type: "approval-end"; id: string; answer: string };
+  | { type: "approval-end"; id: string; answer: string }
+  | { type: "waiting"; id: number; provider: string; seconds: number };
 
 export type Risk = "read" | "write" | "destructive" | "egress";
 export type PermissionMode = "ask" | "secure" | "full";

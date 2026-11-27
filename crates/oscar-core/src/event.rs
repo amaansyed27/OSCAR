@@ -51,6 +51,12 @@ pub enum Event {
         reason: String,
         seconds: u64,
     },
+    /// Every route is briefly rate limited; the reply resumes after `seconds`.
+    Waiting {
+        id: i64,
+        provider: String,
+        seconds: u64,
+    },
     /// The request ended: approved, denied, expired or stopped.
     ApprovalEnd {
         id: String,

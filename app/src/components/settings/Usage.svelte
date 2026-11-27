@@ -20,6 +20,9 @@
   const shown = $derived(app.usage.filter((p) => p.keys.some((k) => k.models.length || k.cooldownSeconds) || p.report));
   const left = (seconds: number | null) => (seconds ? Math.max(0, seconds - Math.floor((now - loadedAt) / 1000)) : 0);
   const clock = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} m` : s >= 60 ? `${Math.floor(s / 60)} m ${s % 60} s` : `${s} s`);
+  /** A key loaded from the environment shows as "Groq key 1", never its variable name. */
+  const keyName = (p: ProviderUsage, nickname: string, i: number) =>
+    /^[A-Z0-9_]+$/.test(nickname) ? `${p.name.replace(/\s*Cloud$/, "")} key ${nickname.match(/_(\d+)$/)?.[1] ?? i + 1}` : nickname;
   const short = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `${n}`);
 
   /** The one bar a model gets: the provider's own figure first, then a documented limit. */
@@ -80,11 +83,11 @@
         <div><dt>source</dt><dd>measured, {new Date((p.report?.fetched ?? 0) * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</dd></div>
       </dl>
     {/if}
-    {#each p.keys as k (k.id)}
+    {#each p.keys as k, i (k.id)}
       {#if k.models.length || k.cooldownSeconds}
         {#if p.keys.length > 1 || k.cooldownSeconds}
           <div class="key">
-            <span>{k.nickname}</span>
+            <span>{keyName(p, k.nickname, i)}</span>
             {#if k.rejected}<span class="bad">key refused</span>
             {:else if left(k.cooldownSeconds)}<span class="rest mono">resting {clock(left(k.cooldownSeconds))}</span>{/if}
           </div>

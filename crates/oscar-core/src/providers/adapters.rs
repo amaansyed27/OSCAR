@@ -490,7 +490,7 @@ pub async fn stream(
     cancel: &CancellationToken,
     delta: impl FnMut(&str, &str) -> Result<()>,
 ) -> Result<(String, Value)> {
-    let done = stream_with(platform, targets, messages, &[], cancel, delta).await?;
+    let done = stream_with(platform, targets, messages, &[], cancel, delta, |_, _| {}).await?;
     Ok((done.text, done.usage))
 }
 
@@ -511,6 +511,7 @@ pub async fn stream_with(
     offered: &[ToolSpec],
     cancel: &CancellationToken,
     mut delta: impl FnMut(&str, &str) -> Result<()>,
+    mut waiting: impl FnMut(&str, u64),
 ) -> Result<Streamed> {
     let mut last = anyhow!("No suitable route is available.");
     let spending_ceiling = platform.store().settings().ceiling();
@@ -535,6 +536,7 @@ pub async fn stream_with(
             match rate_limited(&last) {
                 Some(limit) if !waited && limit.seconds <= SHORT_WAIT => {
                     waited = true;
+                    waiting(&limit.provider, limit.seconds + 1);
                     let pause = std::time::Duration::from_secs(limit.seconds + 1);
                     tokio::select! {
                         _ = cancel.cancelled() => return Err(anyhow!("Stopped")),

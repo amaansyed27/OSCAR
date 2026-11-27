@@ -123,3 +123,53 @@ async fn a_stream_that_keeps_breaking_fails_with_the_providers_reason() {
         .to_string();
     assert!(error.contains("Service unavailable"), "{error}");
 }
+
+#[tokio::test]
+async fn background_learning_waits_quietly_while_the_free_model_pauses() {
+    // Conversation streams; learning and compaction ask without streaming.
+    let fixture = Fixture::new(|r| {
+        if r["stream"] == true {
+            "Noted.".into()
+        } else {
+            "LIMIT 30".into()
+        }
+    });
+    let complaints = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let seen = complaints.clone();
+    let rt = oscar_core::runtime::Runtime::open(
+        fixture.dir.path(),
+        &fixture.dir.path().join("oscar.sqlite"),
+        move |e| {
+            if matches!(e, oscar_core::event::Event::MaintenanceError { .. }) {
+                *seen.lock().unwrap() += 1;
+            }
+        },
+    )
+    .unwrap();
+    rt.send(SendMessage {
+        text: "My sister lives in Nagpur.".into(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    for _ in 0..3 {
+        rt.maintain_now().await.unwrap();
+    }
+    assert_eq!(*complaints.lock().unwrap(), 0, "no warning for a pause");
+    let asked = fixture
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r["stream"] != true)
+        .count();
+    assert_eq!(asked, 1, "a held model is not asked again during its pause");
+    let spent: i64 = rt
+        .read(|s| {
+            let usage: Value = s.json("background_usage");
+            Ok(usage["tokens"].as_i64().unwrap_or(0))
+        })
+        .await
+        .unwrap();
+    assert_eq!(spent, 0, "a refused request does not use the daily budget");
+}

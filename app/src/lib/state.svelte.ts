@@ -37,7 +37,10 @@ class App {
   tasks = $state<Task[]>([]);
   rows = $state<Message[]>([]);
   details = $state<Record<number, ReplyDetails>>({});
-  streaming = $state<{ id: number; user: number; text: string; steps: LiveStep[] } | null>(null);
+  streaming = $state<{ id: number; user: number; text: string; steps: LiveStep[]; wait?: { provider: string; until: number } } | null>(null);
+  /** Ticks once a second while a reply waits out a provider's limit, so the countdown moves. */
+  clock = $state(Date.now());
+  #ticker: ReturnType<typeof setInterval> | null = null;
   typing = $state(false);
   notice = $state<Notice | null>(null);
   systemDark = $state(matchMedia("(prefers-color-scheme: dark)").matches);
@@ -61,6 +64,7 @@ class App {
   }
   get orb(): OrbState {
     if (this.approvals.length) return "waiting";
+    if (this.limitLeft) return "waiting";
     if (this.notice?.kind === "limit") return "waiting";
     if (this.notice?.kind === "error") return "error";
     const s = this.streaming;
@@ -69,6 +73,11 @@ class App {
       return s.text ? "writing" : "thinking";
     }
     return this.typing ? "listening" : "idle";
+  }
+  /** Seconds left in a provider's rate-limit pause, while the live reply waits it out. */
+  get limitLeft(): number {
+    const w = this.streaming?.wait;
+    return w ? Math.max(0, Math.ceil((w.until - this.clock) / 1000)) : 0;
   }
   /** What the Orb would say about itself. */
   get narration(): string {
@@ -83,7 +92,9 @@ class App {
         return used ? `Writing from ${used} memories` : "Writing";
       }
       case "waiting":
-        return this.approvals.length ? "Waiting for your answer" : "Waiting for the free limit";
+        if (this.approvals.length) return "Waiting for your answer";
+        if (this.limitLeft) return `Waiting for ${this.streaming!.wait!.provider.replace(/\s*Cloud$/, "")}'s limit, ~${this.limitLeft} s`;
+        return "Waiting for the free limit";
       case "error":
         return "Something went wrong";
       case "listening":
@@ -195,6 +206,12 @@ class App {
     localWrite("oscar.rail", this.railPinned ? "pinned" : "");
   }
 
+  #endWait() {
+    if (this.streaming) this.streaming.wait = undefined;
+    if (this.#ticker) clearInterval(this.#ticker);
+    this.#ticker = null;
+  }
+
   #on(e: OscarEvent) {
     switch (e.type) {
       case "submitted":
@@ -204,7 +221,19 @@ class App {
         this.streaming = { id: e.id, user: e.user, text: "", steps: [] };
         break;
       case "delta":
-        if (this.streaming?.id === e.id) this.streaming.text += e.chunk;
+        if (this.streaming?.id === e.id) {
+          this.streaming.text += e.chunk;
+          this.#endWait();
+        }
+        break;
+      case "waiting":
+        if (this.streaming?.id !== e.id) break;
+        this.streaming.wait = { provider: e.provider, until: Date.now() + e.seconds * 1000 };
+        this.clock = Date.now();
+        this.#ticker ??= setInterval(() => {
+          this.clock = Date.now();
+          if (!this.limitLeft) this.#endWait();
+        }, 1000);
         break;
       case "revise":
         if (this.streaming?.id === e.id) this.streaming.text = "";
@@ -219,6 +248,7 @@ class App {
         break;
       }
       case "complete":
+        this.#endWait();
         this.rows = [...this.rows.filter((r) => r.id !== e.user.id && r.id !== e.assistant.id), e.user, e.assistant];
         this.streaming = null;
         void this.loadDetails(e.assistant.id);

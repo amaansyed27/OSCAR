@@ -83,6 +83,13 @@ impl Runtime {
                     });
                     Ok(())
                 },
+                |provider, seconds| {
+                    self.emit(Event::Waiting {
+                        id,
+                        provider: provider.into(),
+                        seconds,
+                    })
+                },
             )
             .await?;
             *requests += done.usage["answer_requests"]
