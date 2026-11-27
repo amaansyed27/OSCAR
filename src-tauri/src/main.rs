@@ -76,6 +76,12 @@ fn main() {
             let model = data_root().join("models").join("potion-base-8M");
             let loading = runtime.clone();
             tauri::async_runtime::spawn(async move { loading.load_local_model(model).await });
+            // Skills shipped with the app, if a build includes any.
+            if let Ok(dir) = app.path().resource_dir() {
+                runtime.set_app_skills(dir.join("skills"));
+            }
+            let connecting = runtime.clone();
+            tauri::async_runtime::spawn(async move { connecting.start_mcp().await });
             tauri::async_runtime::spawn(runtime.clone().run());
             app.manage(runtime);
             Ok(())

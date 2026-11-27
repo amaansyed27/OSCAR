@@ -1,14 +1,25 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Activity, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Activity, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
-export type Page = "conversation" | "memories" | "settings";
+export type Page = "conversation" | "memories" | "tools" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
 
 export interface LiveStep {
   tool: string;
   label: string | null;
   ok: boolean | null;
+}
+export interface Approval {
+  id: string;
+  turn: number;
+  tool: string;
+  server: string;
+  arguments: string;
+  risk: Risk;
+  reason: string;
+  /** When the request lapses, in ms since the epoch. */
+  until: number;
 }
 export interface Notice {
   kind: "error" | "limit" | "info";
@@ -34,6 +45,11 @@ class App {
   ready = $state(false);
   /** The model check's latest progress line, while it runs. */
   checking = $state<string | null>(null);
+  /** Tool calls waiting for the owner, keyed by request id. */
+  approvals = $state<Approval[]>([]);
+  usage = $state<ProviderUsage[]>([]);
+  /** Live readings for the Tools rail item and its sections. */
+  tools = $state({ ready: 0, skills: 0, calls: 0 });
   #api!: Bridge;
 
   get theme(): "light" | "dark" {
@@ -44,6 +60,7 @@ class App {
     return this.streaming !== null;
   }
   get orb(): OrbState {
+    if (this.approvals.length) return "waiting";
     if (this.notice?.kind === "limit") return "waiting";
     if (this.notice?.kind === "error") return "error";
     const s = this.streaming;
@@ -66,7 +83,7 @@ class App {
         return used ? `Writing from ${used} memories` : "Writing";
       }
       case "waiting":
-        return "Waiting for the free limit";
+        return this.approvals.length ? "Waiting for your answer" : "Waiting for the free limit";
       case "error":
         return "Something went wrong";
       case "listening":
@@ -99,6 +116,8 @@ class App {
       this.notice = { kind: "limit", text: "GroqCloud's free limit is used up for a moment.", retry: failed.id, seconds: 42 };
     else if (failed) this.notice = { kind: "error", text: "That reply didn't finish.", retry: failed.id };
     this.ready = true;
+    void this.loadUsage();
+    void this.loadTools();
   }
   async loadDetails(id: number) {
     const d = await this.#api.call("responseDetails", id).catch(() => null);
@@ -144,6 +163,33 @@ class App {
     ]);
     Object.assign(this, { models, providers, status, settings });
   }
+  get usageReading(): string {
+    const models = this.usage.flatMap((p) => p.keys.flatMap((k) => k.models));
+    const waiting = this.usage.flatMap((p) => p.keys).filter((k) => k.cooldownSeconds).length + models.filter((m) => m.cooldown_seconds).length;
+    if (waiting) return `${waiting} cooling down`;
+    const today = models.reduce((n, m) => n + m.day, 0);
+    return today ? `${today} today` : "";
+  }
+  async loadTools() {
+    const [mcp, skills, calls] = await Promise.all([
+      this.call("mcpServers", null).catch(() => null),
+      this.call("skills", null).catch(() => []),
+      this.call("toolCalls", {}).catch(() => []),
+    ]);
+    const today = new Date().toDateString();
+    this.tools = {
+      ready: mcp?.status.filter((s) => s.state === "ready").length ?? 0,
+      skills: skills.filter((s) => s.enabled && !s.problem).length,
+      calls: calls.filter((c) => utc(c.created).toDateString() === today).length,
+    };
+  }
+  async loadUsage() {
+    this.usage = await this.call("usage", null).catch(() => this.usage);
+  }
+  async answer(id: string, answer: "once" | "session" | "always" | "deny") {
+    this.approvals = this.approvals.filter((a) => a.id !== id);
+    await this.#api.call("answerApproval", { id, answer }).catch(() => {});
+  }
   togglePin() {
     this.railPinned = !this.railPinned;
     localWrite("oscar.rail", this.railPinned ? "pinned" : "");
@@ -177,6 +223,8 @@ class App {
         this.streaming = null;
         void this.loadDetails(e.assistant.id);
         void this.#api.call("tasks", null).then((t) => (this.tasks = t)).catch(() => {});
+        void this.loadUsage();
+        void this.loadTools();
         break;
       case "memory":
         void this.#api.call("status", null).then((s) => (this.status = s)).catch(() => {});
@@ -193,13 +241,23 @@ class App {
       case "checking":
         this.checking = e.message;
         break;
+      case "approval": {
+        const { type: _, seconds, ...rest } = e;
+        this.approvals = [...this.approvals, { ...rest, until: Date.now() + seconds * 1000 }];
+        break;
+      }
+      case "approval-end":
+        this.approvals = this.approvals.filter((a) => a.id !== e.id);
+        break;
     }
   }
 }
 
 function toolPhrase(tool: string): string {
+  const external = tool.match(/^mcp__.+?__(.+)$/);
+  if (external) return `Using ${external[1]}`;
   return (
-    { recall: "Searching memory", change_memory: "Updating memory", search_web: "Searching the web", read_document: "Reading the file", look_at: "Looking at the image" } as Record<string, string>
+    { recall: "Searching memory", change_memory: "Updating memory", search_web: "Searching the web", read_document: "Reading the file", look_at: "Looking at the image", use_skill: "Reading a skill", read_skill_file: "Reading a skill file", run_skill_script: "Running a skill script" } as Record<string, string>
   )[tool] ?? "Working";
 }
 export function stepLabel(step: LiveStep | Activity): string {
@@ -221,3 +279,7 @@ function localWrite(key: string, value: string) {
 }
 
 export const app = new App();
+/** SQLite writes times in UTC without saying so. */
+export function utc(stamp: string): Date {
+  return new Date(/[zZ+]/.test(stamp.slice(10)) ? stamp : `${stamp.replace(" ", "T")}Z`);
+}

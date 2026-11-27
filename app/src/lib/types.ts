@@ -53,7 +53,101 @@ export type OscarEvent =
   | { type: "complete"; user: Message; assistant: Message }
   | { type: "memory" }
   | { type: "maintenance-error"; message: string }
-  | { type: "checking"; message: string };
+  | { type: "checking"; message: string }
+  | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number }
+  | { type: "approval-end"; id: string; answer: string };
+
+export type Risk = "read" | "write" | "destructive" | "egress";
+export type PermissionMode = "ask" | "secure" | "full";
+export type Transport = { kind: "stdio"; command: string; args: string[]; env: Record<string, string> } | { kind: "http"; url: string };
+export interface McpServer {
+  name: string;
+  transport: Transport;
+  enabled: boolean;
+  secrets: string[];
+  timeoutSeconds?: number;
+}
+export interface ServerStatus {
+  name: string;
+  state: "ready" | "connecting" | "failed" | "off";
+  tools: string[];
+  reports: string;
+  problem: string;
+}
+export interface McpOverview {
+  servers: McpServer[];
+  status: ServerStatus[];
+  rules: { scope: string; rule: "allow" | "ask" | "block" }[];
+  mode: PermissionMode;
+}
+export interface Connector {
+  id: string;
+  name: string;
+  summary: string;
+  runtime: string;
+  command: string;
+  args: string[];
+  needs_folder: boolean;
+  license: string;
+}
+export interface ToolCall {
+  id: number;
+  created: string;
+  origin: string;
+  turn: number | null;
+  server: string;
+  tool: string;
+  arguments: string;
+  result: string;
+  ok: boolean;
+  ms: number;
+  risk: Risk;
+  decision: string;
+}
+export interface Skill {
+  name: string;
+  description: string;
+  source: string;
+  enabled: boolean;
+  scripts: string[];
+  license: string | null;
+  problem: string | null;
+}
+export interface PluginRecord {
+  name: string;
+  version: string;
+  description: string;
+  servers: string[];
+  enabled: boolean;
+}
+export interface PluginSummary {
+  name: string;
+  version: string;
+  description: string;
+  skills: { name: string; description: string; scripts: string[]; problem: string | null }[];
+  servers: { name: string; runs: string; needs: string[] }[];
+  ignored: string[];
+  refused: string | null;
+}
+export interface ModelUsage {
+  model: string;
+  minute: number;
+  minute_limit: number | null;
+  day: number;
+  limited_today: number;
+  tokens_in_today: number;
+  tokens_out_today: number;
+  tokens_measured: boolean;
+  reported: { requests_left: number | null; requests_limit: number | null; tokens_left: number | null; tokens_limit: number | null; resets: string | null; updated: number } | null;
+  cooldown_seconds: number | null;
+}
+export interface ProviderUsage {
+  provider: string;
+  name: string;
+  mechanism: string;
+  keys: { id: string; nickname: string; enabled: boolean; freeAccount?: boolean; rejected?: boolean; cooldownSeconds: number | null; models: ModelUsage[] }[];
+  report: Record<string, any> | null;
+}
 
 export type SearchMode = "auto" | "on" | "off";
 export type Theme = "system" | "light" | "dark";
@@ -94,6 +188,7 @@ export interface Settings {
   background_models: boolean;
   background_providers: string[];
   rotate_keys: boolean;
+  permission_mode: PermissionMode;
   inputTokens: number;
   /** The local model recall uses to match meaning; empty model = word search only. */
   recall: { model: string; folder: string; megabytes: number; problem: string; memories_indexed: number };
@@ -222,5 +317,24 @@ export interface Actions {
   credentialAction: [{ id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }, null];
   toggleModel: [{ id: string; enabled: boolean }, null];
   checkModels: [{ provider?: string; force?: boolean } | null, unknown];
+  mcpServers: [null, McpOverview];
+  connectors: [null, { connectors: Connector[]; runtimes: Record<string, boolean> }];
+  addConnector: [{ id: string; name: string; folder?: string | null }, McpOverview];
+  saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][]; previous?: string | null }, McpOverview];
+  removeMcpServer: [string, McpOverview];
+  setToolRule: [{ scope: string; rule: string | null }, McpOverview];
+  toolCalls: [{ search?: string; before?: number } | null, ToolCall[]];
+  answerApproval: [{ id: string; answer: "once" | "session" | "always" | "deny" }, null];
+  skills: [null, Skill[]];
+  setSkillEnabled: [{ name: string; enabled: boolean }, Skill[]];
+  draftSkill: [null, { name: string; description: string; body: string }];
+  saveSkill: [{ name: string; description: string; body: string; replace?: boolean }, Skill[]];
+  plugins: [null, PluginRecord[]];
+  inspectPlugin: [string, PluginSummary];
+  installPlugin: [string, PluginSummary];
+  setPluginEnabled: [{ name: string; enabled: boolean }, PluginRecord[]];
+  removePlugin: [string, PluginRecord[]];
+  usage: [null, ProviderUsage[]];
+  refreshUsage: [string, Record<string, any>];
 }
 export type ActionName = keyof Actions;

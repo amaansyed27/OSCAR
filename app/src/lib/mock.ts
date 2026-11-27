@@ -2,7 +2,7 @@
 // into any state with ?scene= so every state can be seen and screenshotted.
 // The people, places and numbers are fictional fixtures, not the owner's data.
 import type { Bridge } from "./bridge";
-import type { Actions, CatalogModel, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
+import type { Actions, CatalogModel, McpOverview, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
 
 const scene = new URLSearchParams(location.search).get("scene") ?? "chat";
 const day = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString();
@@ -187,9 +187,16 @@ const providers: Provider[] = [
 let settings: Settings = {
   model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall: [], waterfall_profiles: [], spending_ceiling: "",
   search_mode: "auto", search_paid_credits: "0", rich_ui: true, theme: "system", learn: true,
-  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, inputTokens: 16000,
+  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
+};
+
+const mcp: McpOverview = {
+  servers: [{ name: "filesystem", transport: { kind: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "D:\notes"], env: {} }, enabled: true, secrets: [] }],
+  status: [{ name: "filesystem", state: "ready", tools: ["read_text_file", "write_file", "list_directory"], reports: "secure-filesystem-server 0.2.0", problem: "" }],
+  rules: [],
+  mode: "secure",
 };
 
 const listeners = new Set<(e: OscarEvent) => void>();
@@ -298,6 +305,19 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     const assistant = await reply(user);
     return { user, assistant };
   },
+  // Tools, for layout only: the desktop tests and screenshots use the real core.
+  mcpServers: () => mcp,
+  connectors: () => ({ connectors: [
+    { id: "filesystem", name: "Files", summary: "Read and change files in one folder you choose.", runtime: "node", command: "npx", args: [], needs_folder: true, license: "MIT" },
+    { id: "memory", name: "Knowledge graph", summary: "A separate notebook of entities and relations.", runtime: "node", command: "npx", args: [], needs_folder: false, license: "MIT" },
+    { id: "fetch", name: "Fetch", summary: "Read a web page as text.", runtime: "python", command: "uvx", args: [], needs_folder: false, license: "MIT" },
+  ], runtimes: { node: true, python: false } }),
+  setToolRule: (r) => ((mcp.rules = [...mcp.rules.filter((x) => x.scope !== r.scope), ...(r.rule ? [{ scope: r.scope, rule: r.rule as "allow" }] : [])]), mcp),
+  toolCalls: () => [],
+  skills: () => [],
+  plugins: () => [],
+  usage: () => [],
+  answerApproval: () => null,
   importAttachment: (f) => ({ id: crypto.randomUUID(), name: f.name, mime: "application/octet-stream", bytes: Math.round(f.data.length * 0.75), chunks: 1 }),
 };
 

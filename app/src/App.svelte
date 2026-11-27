@@ -4,6 +4,7 @@
   import Conversation from "./components/Conversation.svelte";
   import Memories from "./components/Memories.svelte";
   import Settings from "./components/Settings.svelte";
+  import Tools from "./components/Tools.svelte";
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
@@ -16,6 +17,8 @@
     <Conversation />
   {:else if app.page === "memories"}
     <Memories />
+  {:else if app.page === "tools"}
+    <Tools />
   {:else}
     <Settings />
   {/if}

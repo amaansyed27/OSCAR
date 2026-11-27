@@ -6,6 +6,7 @@
   import Icon from "./Icon.svelte";
   import Margin from "./Margin.svelte";
   import Reply from "./Reply.svelte";
+  import Approval from "./Approval.svelte";
 
   let { user, reply, live }: { user: Message; reply?: Message; live?: { id: number; text: string; steps: LiveStep[] } } = $props();
   const details = $derived(reply ? app.details[reply.id] : live ? app.details[live.id] : undefined);
@@ -32,9 +33,12 @@
 
   <div class="body">
     {#if live}
+      {#each app.approvals.filter((a) => a.turn === live.id) as request (request.id)}
+        <Approval {request} />
+      {/each}
       {#if live.text}
         <Reply id={live.id} text={live.text} streaming {details} />
-      {:else}
+      {:else if !app.approvals.some((a) => a.turn === live.id)}
         <p class="thinking">{app.narration}<span class="dots"><i></i><i></i><i></i></span></p>
       {/if}
     {:else if reply}

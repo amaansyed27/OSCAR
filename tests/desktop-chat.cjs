@@ -68,7 +68,7 @@ const questions = [
     await page.locator(".rail .item").nth(1).click();
     await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(out, "memories-light.png") });
-    await page.locator(".rail .item").nth(2).click();
+    await page.locator(".rail .item").nth(3).click();
     await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(out, "settings-providers-light.png") });
     await page.locator(".sections button").nth(1).click();

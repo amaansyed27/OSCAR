@@ -91,11 +91,16 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.locator(".rail .item").nth(1).click();
     await page.locator(".memories h1").waitFor();
     await page.locator(".rail .item").nth(2).click();
-    for (const [i, title] of ["Providers and keys", "Models", "Memory and privacy", "About you", "Appearance"].entries()) {
+    for (const [i, title] of ["Connections", "Skills and plugins", "Activity"].entries()) {
       await page.locator(".sections button").nth(i).click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }
-    step("Memories and every Settings section open");
+    await page.locator(".rail .item").nth(3).click();
+    for (const [i, title] of ["Providers and keys", "Models", "Usage", "Memory and privacy", "About you", "Appearance"].entries()) {
+      await page.locator(".sections button").nth(i).click();
+      await page.locator(".inner h2", { hasText: title }).waitFor();
+    }
+    step("Memories, every Tools section and every Settings section open");
 
     await page.locator(".themes button", { hasText: "Dark" }).click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
