@@ -26,6 +26,12 @@ exports.launch = async ({ env, executablePath }) => {
   let output = "";
   child.stdout.on("data", (b) => (output += b));
   child.stderr.on("data", (b) => (output += b));
+  let closing = false;
+  // An app that exits on its own says why: its last output, never hidden behind a page error.
+  child.on("exit", (code) => {
+    if (!closing) console.error(`oscar-desktop exited (code ${code}). Last output:
+${output.slice(-3000)}`);
+  });
   let browser;
   const until = Date.now() + 30000;
   while (Date.now() < until) {
@@ -50,6 +56,7 @@ exports.launch = async ({ env, executablePath }) => {
   return {
     firstWindow: async () => page,
     close: async () => {
+      closing = true;
       await page
         .evaluate(() => window.__TAURI__.window.getCurrentWindow().close())
         .catch(() => {});

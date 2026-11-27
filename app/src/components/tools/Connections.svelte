@@ -91,7 +91,7 @@
       <button class="head" onclick={() => (open = open === s.name ? null : s.name)} aria-expanded={open === s.name}>
         <i class="lamp {st?.state ?? 'off'}" aria-hidden="true"></i>
         <span class="what"><b>{s.name}</b><span class="mono">{where(s)}</span></span>
-        <span class="reading">{st?.state === "ready" ? `${st.tools.length} tools` : st?.state === "failed" ? "failed" : st?.state === "connecting" ? "connecting…" : "off"}</span>
+        <span class="reading">{st?.state === "ready" ? `${st.tools.length} tools` : st?.state === "failed" ? "failed" : st?.state === "connecting" ? "connecting…" : st?.state === "stopped" ? "stopped · restarts when used" : "off"}</span>
       </button>
       <Switch on={s.enabled} label="Use {s.name}" change={(v) => act(() => app.call("saveMcpServer", { server: { ...s, enabled: v }, previous: s.name }))} />
       {#if open === s.name}
@@ -184,7 +184,7 @@
   .reading { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
   .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-4); }
   .lamp.ready { background: var(--sage); }
-  .lamp.connecting { background: var(--warn); }
+  .lamp.connecting, .lamp.stopped { background: var(--warn); }
   .lamp.failed { background: var(--accent-fill); }
   .detail { grid-column: 1 / -1; padding: 0 0 14px 24px; display: grid; gap: 2px; }
   .tool { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }

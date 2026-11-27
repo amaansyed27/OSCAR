@@ -26,6 +26,12 @@ pub fn public_ip(ip: IpAddr) -> bool {
                 return public_ip(IpAddr::V4(ip));
             }
             let s = v.segments();
+            // NAT64's well-known prefix (RFC 6052) carries an IPv4 address; judge that one.
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                let [a, b] = s[6].to_be_bytes();
+                let [c, d] = s[7].to_be_bytes();
+                return public_ip(IpAddr::V4(std::net::Ipv4Addr::new(a, b, c, d)));
+            }
             !v.is_unspecified()
                 && !v.is_loopback()
                 && (s[0] & 0xe000) == 0x2000
@@ -180,8 +186,17 @@ mod tests {
             "fc00::1",
             "fe80::1",
             "2001:db8::1",
+            "64:ff9b::c0a8:101",
+            "64:ff9b::7f00:1",
+            "64:ff9b:1::6353:8867",
         ] {
-            assert!(!public_ip(ip.parse().unwrap()));
+            assert!(!public_ip(ip.parse().unwrap()), "{ip}");
+        }
+    }
+    #[test]
+    fn a_nat64_address_is_judged_by_the_ipv4_inside_it() {
+        for ip in ["64:ff9b::6353:8867", "99.83.136.103", "2606:4700::1111"] {
+            assert!(public_ip(ip.parse().unwrap()), "{ip}");
         }
     }
 }

@@ -34,6 +34,12 @@ pub struct Activity {
     pub ok: bool,
 }
 
+/// Whether this route can call tools: the protocol carries them and the model passed the check.
+pub(crate) fn tooled(target: &crate::providers::Target) -> bool {
+    target.spec.tools == Some(true)
+        && crate::providers::tools::supports_tools(target.provider.protocol)
+}
+
 /// Which tools this turn may offer.
 pub(crate) fn offered(
     intake: &Intake,

@@ -173,3 +173,32 @@ async fn background_learning_waits_quietly_while_the_free_model_pauses() {
         .unwrap();
     assert_eq!(spent, 0, "a refused request does not use the daily budget");
 }
+
+#[tokio::test]
+async fn a_broken_stream_then_a_limit_is_still_waited_out() {
+    // Seen live on Groq: the stream broke, the retry was refused for 29 s, and the turn was lost.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let streams = std::sync::Arc::new(AtomicUsize::new(0));
+    let seen = streams.clone();
+    let fixture = Fixture::new(move |r| {
+        if r["stream"] != true {
+            return "{}".into();
+        }
+        match seen.fetch_add(1, Ordering::SeqCst) {
+            0 => "LIMIT 1".into(),
+            1 => "BREAK upstream reset".into(),
+            2 => "LIMIT 1".into(),
+            _ => "Answered in the end.".into(),
+        }
+    });
+    let rt = fixture.runtime();
+    let sent = rt
+        .send(SendMessage {
+            text: "Hi.".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(sent.assistant.content, "Answered in the end.");
+    assert_eq!(streams.load(Ordering::SeqCst), 4);
+}

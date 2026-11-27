@@ -30,7 +30,8 @@ impl std::fmt::Display for RateLimited {
 impl std::error::Error for RateLimited {}
 
 /// Longest provider-requested pause a reply waits out instead of failing: one per-minute
-/// window. A turn may already hold work the owner approved, so a minute beats losing it.
+/// window, at most twice in one request. A turn may already hold work the owner approved,
+/// so a minute or two beats losing it.
 const SHORT_WAIT: u64 = 60;
 
 pub fn rate_limited(error: &anyhow::Error) -> Option<&RateLimited> {
@@ -519,7 +520,7 @@ pub async fn stream_with(
 
     let mut attempts = 0;
     let mut recovered = false;
-    let mut waited = false;
+    let mut waited = 0;
     let mut restarted = false;
     let all = || -> std::collections::VecDeque<_> {
         targets
@@ -531,11 +532,13 @@ pub async fn stream_with(
     let mut routes = all();
     'routes: loop {
         let Some((mut target, concise)) = routes.pop_front() else {
-            // Every route is briefly limited: wait once rather than lose the turn, which may
-            // already hold work the owner approved.
+            // Every route is briefly limited: wait rather than lose the turn, which may already
+            // hold work the owner approved. At most two per-minute windows in all.
             match rate_limited(&last) {
-                Some(limit) if !waited && limit.seconds <= SHORT_WAIT => {
-                    waited = true;
+                Some(limit)
+                    if limit.seconds <= SHORT_WAIT && waited + limit.seconds <= 2 * SHORT_WAIT =>
+                {
+                    waited += limit.seconds + 1;
                     waiting(&limit.provider, limit.seconds + 1);
                     let pause = std::time::Duration::from_secs(limit.seconds + 1);
                     tokio::select! {

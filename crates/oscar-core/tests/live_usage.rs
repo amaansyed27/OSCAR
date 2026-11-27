@@ -377,3 +377,147 @@ async fn which_openrouter_slot_answers_a_turn() {
         }
     }
 }
+
+/// The numbers the Usage bars draw from, beside the provider's own numbers read straight after.
+/// PROBE_DATA names a folder to keep, so the desktop app can open the same data afterwards.
+#[tokio::test]
+#[ignore = "live: one free turn each on Groq and OpenRouter, one tiny Groq request, two key-info reads"]
+async fn usage_bars_match_what_the_providers_report() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    let data = std::path::PathBuf::from(std::env::var("PROBE_DATA").expect("PROBE_DATA folder"));
+    std::fs::create_dir_all(&data).unwrap();
+    let rt = Runtime::open(repo, &data.join("oscar.sqlite"), |_| {}).unwrap();
+    let act = |name: &str, arg: Value| Action::decode(name, arg).unwrap();
+    rt.act(act(
+        "credentialAction",
+        json!({"id": "environment", "free_account": true}),
+    ))
+    .await
+    .unwrap();
+    rt.platform.discover("openrouter", None).await.unwrap();
+    let http = reqwest::Client::new();
+    let send = |text: &'static str| {
+        rt.send(oscar_core::action::SendMessage {
+            text: text.into(),
+            ..Default::default()
+        })
+    };
+    let key_of = |usage: &Value, provider: &str| -> Value {
+        usage
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == provider)
+            .and_then(|p| {
+                p["keys"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|k| !k["models"].as_array().unwrap().is_empty())
+                    .cloned()
+            })
+            .unwrap_or(Value::Null)
+    };
+
+    // Groq: OSCAR's stored header numbers, then the same headers on the very next request.
+    rt.act(act("setSettings", json!({"model": "groq::openai/gpt-oss-20b", "reasoning": "low", "background_models": false})))
+        .await
+        .unwrap();
+    println!(
+        "groq turn {}",
+        if send("Say ok.").await.is_ok() {
+            "answered"
+        } else {
+            "failed"
+        }
+    );
+    let usage = rt.act(act("usage", Value::Null)).await.unwrap();
+    let groq = key_of(&usage, "groq");
+    let shown = groq["models"][0]["reported"].clone();
+    println!(
+        "groq {} bar: requests {}/{} left, tokens {}/{} left",
+        groq["nickname"].as_str().unwrap_or("?"),
+        shown["requests_left"],
+        shown["requests_limit"],
+        shown["tokens_left"],
+        shown["tokens_limit"]
+    );
+    let (_, k) = rt.platform.credential("groq", groq["id"].as_str()).unwrap();
+    let r = http
+        .post("https://api.groq.com/openai/v1/chat/completions")
+        .bearer_auth(&k)
+        .json(&json!({"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "Say ok."}], "max_tokens": 5}))
+        .send()
+        .await
+        .unwrap();
+    let h = |n: &str| {
+        r.headers()
+            .get(n)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-")
+            .to_string()
+    };
+    println!(
+        "groq direct next request (HTTP {}): requests {}/{} left",
+        r.status().as_u16(),
+        h("x-ratelimit-remaining-requests"),
+        h("x-ratelimit-limit-requests")
+    );
+    let left: i64 = h("x-ratelimit-remaining-requests").parse().unwrap_or(-1);
+    let stored = shown["requests_left"].as_i64().unwrap_or(-9);
+    println!(
+        "groq difference (stored - direct): {} (1 = only the direct request in between)",
+        stored - left
+    );
+
+    // OpenRouter: a turn, OSCAR's refresh of the key endpoint, then the same endpoint read directly.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    rt.act(act(
+        "setSettings",
+        json!({"model": "openrouter::nvidia/nemotron-3.5-lightning:free"}),
+    ))
+    .await
+    .unwrap();
+    println!(
+        "openrouter turn {}",
+        if send("Say ok.").await.is_ok() {
+            "answered"
+        } else {
+            "failed"
+        }
+    );
+    let report = rt
+        .act(act("refreshUsage", json!("openrouter")))
+        .await
+        .unwrap();
+    let daily = &report["key"]["data"]["free_model_daily_requests"];
+    println!(
+        "openrouter bar: free requests used {} of {}, remaining {}",
+        daily["used"], daily["limit"], daily["remaining"]
+    );
+    let (_, k) = rt.platform.credential("openrouter", None).unwrap();
+    let direct: Value = http
+        .get("https://openrouter.ai/api/v1/key")
+        .bearer_auth(&k)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let d = &direct["data"]["free_model_daily_requests"];
+    println!(
+        "openrouter direct: free requests used {} of {}, remaining {}",
+        d["used"], d["limit"], d["remaining"]
+    );
+    let usage = rt.act(act("usage", Value::Null)).await.unwrap();
+    println!(
+        "openrouter slot used: {}",
+        key_of(&usage, "openrouter")["nickname"]
+            .as_str()
+            .unwrap_or("?")
+    );
+}

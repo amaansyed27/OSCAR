@@ -375,3 +375,65 @@ async fn a_hung_call_times_out_and_stop_ends_it_sooner() {
     assert!(stopping.elapsed() < Duration::from_secs(2));
     assert!(r.calls().await.iter().any(|c| c["decision"] == "stopped"));
 }
+
+#[tokio::test]
+async fn a_model_that_cannot_call_tools_is_told_so_and_the_margin_says_connections_were_off() {
+    let r = rig(model(vec![]), vec![]).await;
+    let db = rusqlite::Connection::open(r.fixture.dir.path().join("oscar.sqlite")).unwrap();
+    db.execute(
+        "UPDATE cloud_models SET definition=json_set(definition,'$.tools',json('false')) WHERE id='fixture::fixture'",
+        [],
+    )
+    .unwrap();
+    let sent =
+        r.rt.send(say("Save a note that the demo is Friday."))
+            .await
+            .unwrap();
+    let requests = r.fixture.requests.lock().unwrap().clone();
+    let answer = requests.iter().rev().find(|q| q["stream"] == true).unwrap();
+    assert!(
+        answer["tools"].is_null(),
+        "tools offered to a model that failed the check"
+    );
+    let told = answer["messages"].as_array().unwrap().iter().any(|m| {
+        m["role"] == "system"
+            && m["content"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Never say you did")
+    });
+    assert!(told, "the model was not told it has no tools");
+    let details =
+        r.rt.act(Action::decode("responseDetails", json!(sent.assistant.id)).unwrap())
+            .await
+            .unwrap();
+    assert_eq!(details["activity"][0]["tool"], "connections", "{details}");
+    assert_eq!(details["activity"][0]["ok"], false);
+}
+
+#[tokio::test]
+async fn a_server_that_exits_shows_as_stopped_until_it_is_used_again() {
+    let r = rig(
+        model(vec![call("mcp__fake__echo", json!({"text": "back"}))]),
+        vec![],
+    )
+    .await;
+    let crash = r.rt.mcp.tool("mcp__fake__crash").unwrap();
+    let _ =
+        r.rt.mcp
+            .call(&crash, Default::default(), &Default::default())
+            .await;
+    let mut state = Value::Null;
+    for _ in 0..50 {
+        state = json!(r.rt.mcp.status()[0].state);
+        if state == "stopped" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(state, "stopped", "an exited server still reads as ready");
+    r.mode("full").await;
+    r.rt.send(say("Go.")).await.unwrap();
+    assert_eq!(r.rt.mcp.status()[0].state, "ready");
+    assert_eq!(r.calls().await.last().unwrap()["ok"], true);
+}

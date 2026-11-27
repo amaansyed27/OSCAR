@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 const CHECKPOINT: Duration = Duration::from_millis(500);
+const NO_TOOLS: &str = "You have no tools in this answer: you cannot read or write files, use connections, store memories or open web pages. Never say you did; tell the user plainly what you could not do.";
 
 impl Runtime {
     #[allow(clippy::too_many_arguments)]
@@ -47,6 +48,25 @@ impl Runtime {
             tainted: !gathered.research.sources.is_empty(),
             ..Default::default()
         };
+        // Connections are on but the chosen model can't call tools: say so in the margin, and
+        // tell the model, so it never claims to have read, stored or fetched anything.
+        if !self.mcp_specs().is_empty() && !plan.targets.first().is_some_and(harness::tooled) {
+            let activity = harness::Activity {
+                tool: "connections".into(),
+                label: "This model can't use tools, so your connections were not used".into(),
+                ok: false,
+            };
+            self.emit(Event::Activity {
+                id,
+                tool: activity.tool.clone(),
+                label: Some(activity.label.clone()),
+                ok: Some(false),
+            });
+            found.activity.push(activity);
+            let list = messages.as_array_mut().unwrap();
+            let at = list.iter().take_while(|m| m["role"] == "system").count();
+            list.insert(at, json!({"role": "system", "content": NO_TOOLS}));
+        }
         let mut first_token_ms = None;
         let mut usage = json!({});
         let mut spent = 0.;

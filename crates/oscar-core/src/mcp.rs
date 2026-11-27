@@ -156,7 +156,7 @@ pub struct Mcp {
 }
 
 impl Mcp {
-    /// The tools of every ready server.
+    /// The tools of every ready (or stopped, restartable) server.
     pub fn tools(&self) -> Vec<McpTool> {
         let slots = self.slots.lock().unwrap();
         let mut names: Vec<&String> = slots.keys().collect();
@@ -165,7 +165,8 @@ impl Mcp {
             .into_iter()
             .flat_map(|n| {
                 let s = &slots[n];
-                if s.state == "ready" {
+                // A stopped server keeps its tools: the next call starts it again.
+                if s.state == "ready" || s.state == "stopped" {
                     s.tools.clone()
                 } else {
                     vec![]
@@ -188,7 +189,11 @@ impl Mcp {
             .iter()
             .map(|(name, s)| ServerStatus {
                 name: name.clone(),
-                state: s.state.clone(),
+                // A server that exited on its own shows so; the next call starts it again.
+                state: match &s.client {
+                    Some(c) if s.state == "ready" && c.is_transport_closed() => "stopped".into(),
+                    _ => s.state.clone(),
+                },
                 tools: s.tools.iter().map(|t| t.tool.clone()).collect(),
                 reports: s.reports.clone(),
                 problem: s.problem.clone(),
@@ -312,7 +317,7 @@ impl Mcp {
                 if client.is_transport_closed() {
                     let mut slots = self.slots.lock().unwrap();
                     if let Some(s) = slots.get_mut(&tool.server) {
-                        s.state = "failed".into();
+                        s.state = "stopped".into();
                         s.problem =
                             "The server stopped. OSCAR restarts it on the next call.".into();
                     }
