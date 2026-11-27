@@ -70,7 +70,7 @@ export interface McpServer {
 }
 export interface ServerStatus {
   name: string;
-  state: "ready" | "connecting" | "failed" | "off";
+  state: "ready" | "connecting" | "failed" | "stopped" | "off";
   tools: string[];
   reports: string;
   problem: string;

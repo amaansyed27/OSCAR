@@ -189,7 +189,7 @@ class App {
     ]);
     const today = new Date().toDateString();
     this.tools = {
-      ready: mcp?.status.filter((s) => s.state === "ready").length ?? 0,
+      ready: mcp?.status.filter((s) => s.state === "ready" || s.state === "stopped").length ?? 0,
       skills: skills.filter((s) => s.enabled && !s.problem).length,
       calls: calls.filter((c) => utc(c.created).toDateString() === today).length,
     };

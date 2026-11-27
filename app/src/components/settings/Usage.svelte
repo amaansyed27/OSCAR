@@ -33,8 +33,13 @@
     if (m.minute_limit) return { used: m.minute, limit: m.minute_limit, unit: "requests this minute", source: "counted" };
     return null;
   }
+  /** A provider-wide daily allowance the provider reports itself (OpenRouter's free-model requests). */
+  function daily(report: Record<string, any> | null): { used: number; limit: number } | null {
+    const d = report?.key?.data?.free_model_daily_requests;
+    return d && typeof d.limit === "number" && typeof d.remaining === "number" ? { used: d.used ?? d.limit - d.remaining, limit: d.limit } : null;
+  }
   function figures(report: Record<string, any> | null): [string, string][] {
-    if (!report) return [];
+    if (!report || daily(report)) return [];
     const out: [string, string][] = [];
     const walk = (prefix: string, v: any) => {
       if (out.length >= 6 || v === null) return;
@@ -68,6 +73,7 @@
 {/if}
 
 {#each shown as p (p.provider)}
+  {@const day = daily(p.report)}
   <section class="group shelf">
     <header>
       <h3>{p.name}</h3>
@@ -77,7 +83,17 @@
     </header>
     <p class="how">{p.mechanism}</p>
     {#if problem[p.provider]}<p class="bad">{problem[p.provider]}</p>{/if}
-    {#if figures(p.report).length}
+    {#if day}
+      <div class="model allowance">
+        <span class="name">Free requests today</span>
+        <div class="gauge">
+          <i class="track" title="{day.used} of {day.limit} requests"><i class="fill" class:full={day.used >= day.limit} style="width: {Math.min(100, (day.used / day.limit) * 100)}%"></i></i>
+          <small><span class="mono">{day.used} / {day.limit}</span> requests · measured, {new Date((p.report?.fetched ?? 0) * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</small>
+        </div>
+        <span class="tokens"><small>shared by every :free model</small></span>
+        <span class="state"></span>
+      </div>
+    {:else if figures(p.report).length}
       <dl class="report">
         {#each figures(p.report) as [k, v]}<div><dt>{k}</dt><dd class="mono">{v}</dd></div>{/each}
         <div><dt>source</dt><dd>measured, {new Date((p.report?.fetched ?? 0) * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</dd></div>
@@ -133,6 +149,7 @@
   .model { display: grid; grid-template-columns: minmax(140px, 1.1fr) minmax(160px, 1.4fr) 150px 120px; align-items: center; gap: 18px; padding: 11px 0; border-top: 1px solid var(--rule); }
   .model:last-child { border-bottom: 1px solid var(--rule); }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .allowance .name { font-size: 13px; color: var(--ink-2); }
   .gauge { display: grid; gap: 5px; }
   .track { display: block; height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
   .fill { display: block; height: 100%; border-radius: 3px; background: var(--sage); transition: width var(--mid) var(--ease); }

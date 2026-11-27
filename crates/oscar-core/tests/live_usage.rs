@@ -498,7 +498,13 @@ async fn usage_bars_match_what_the_providers_report() {
         "openrouter bar: free requests used {} of {}, remaining {}",
         daily["used"], daily["limit"], daily["remaining"]
     );
-    let (_, k) = rt.platform.credential("openrouter", None).unwrap();
+    // The same key slot that answered the turn, read straight from the provider.
+    let usage = rt.act(act("usage", Value::Null)).await.unwrap();
+    let slot = key_of(&usage, "openrouter");
+    let (_, k) = rt
+        .platform
+        .credential("openrouter", slot["id"].as_str())
+        .unwrap();
     let direct: Value = http
         .get("https://openrouter.ai/api/v1/key")
         .bearer_auth(&k)
@@ -513,11 +519,8 @@ async fn usage_bars_match_what_the_providers_report() {
         "openrouter direct: free requests used {} of {}, remaining {}",
         d["used"], d["limit"], d["remaining"]
     );
-    let usage = rt.act(act("usage", Value::Null)).await.unwrap();
     println!(
         "openrouter slot used: {}",
-        key_of(&usage, "openrouter")["nickname"]
-            .as_str()
-            .unwrap_or("?")
+        slot["nickname"].as_str().unwrap_or("?")
     );
 }

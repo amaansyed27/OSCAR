@@ -91,7 +91,7 @@
       <button class="head" onclick={() => (open = open === s.name ? null : s.name)} aria-expanded={open === s.name}>
         <i class="lamp {st?.state ?? 'off'}" aria-hidden="true"></i>
         <span class="what"><b>{s.name}</b><span class="mono">{where(s)}</span></span>
-        <span class="reading">{st?.state === "ready" ? `${st.tools.length} tools` : st?.state === "failed" ? "failed" : st?.state === "connecting" ? "connecting…" : st?.state === "stopped" ? "stopped · restarts when used" : "off"}</span>
+        <span class="reading">{st?.state === "ready" ? `${st.tools.length} ${st.tools.length === 1 ? "tool" : "tools"}` : st?.state === "failed" ? "failed" : st?.state === "connecting" ? "connecting…" : st?.state === "stopped" ? "stopped · restarts when used" : "off"}</span>
       </button>
       <Switch on={s.enabled} label="Use {s.name}" change={(v) => act(() => app.call("saveMcpServer", { server: { ...s, enabled: v }, previous: s.name }))} />
       {#if open === s.name}

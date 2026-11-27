@@ -88,6 +88,8 @@ const shot = async (page, name) => {
     await core("discoverModels", { provider: model.split("::")[0] });
     // The chosen model may be off by default in the catalog; the owner would switch it on.
     await core("toggleModel", { id: model, enabled: true });
+    // A context size from the provider's own model card, entered as the owner would in Settings.
+    if (process.env.OSCAR_CONTEXT) await core("registerModel", { provider: model.split("::")[0], model: model.split("::")[1], context: Number(process.env.OSCAR_CONTEXT) });
     // OSCAR answers only on a checked model (it must know the context size): free probes.
     const checked = await core("checkModels", { provider: model.split("::")[0], force: false });
     say({ checked: checked.models.filter((m) => m.model === model).map((m) => m.status ?? m.chat ?? m) });
