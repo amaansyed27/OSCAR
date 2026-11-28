@@ -1,14 +1,22 @@
 # For later
 
-Ideas parked on purpose. Not scheduled, not promised.
+Ideas and deferred work, parked on purpose. Not scheduled, not promised.
+
+## Local chat models as a free fallback
+
+Any OpenAI-compatible local endpoint (Ollama, LM Studio) as a chat model and a last-resort fallback when the free cloud pool is out. Slice 14 brings local models properly; this is the small early version.
+
+## Re-run the hard recall test with hybrid retrieval
+
+The 40-fact test under 300 unrelated memories got 11/24 with words only. It hasn't been repeated since hybrid recall shipped. Run it before claiming recall at scale.
 
 ## Per-key API proxy
 
 Route each provider key through its own proxy (key 1 → proxy 1, key 2 → proxy 2), so several keys for one provider can be used side by side.
 
-- The owner will build this themselves once OSCAR is complete.
-- Until then, OSCAR is tested with key rotation (`rotate_keys`) off, one key at a time.
-- Check each provider's terms first: Groq's and OpenRouter's forbid pooling several accounts to get around limits.
+- **The owner will build this themselves** once OSCAR is complete. The agent never builds, changes or removes that code.
+- **Until then, rotation stays off.** OSCAR is tested with key rotation (`rotate_keys`) off, one key at a time.
+- **Check each provider's terms first.** Groq's and OpenRouter's forbid pooling several accounts to get around limits.
 
 ## Generated UI (like ChatGPT's "intelligent UI")
 
@@ -25,6 +33,15 @@ Older models don't produce it: it is trained into the model.
 An OSCAR version, if we do it:
 
 - **A small tag set that OSCAR owns,** with layout tags plus the existing widgets as components, and an action that runs a tool through the permission system.
-- **Parsed into a tree, never executed,** and rendered with the theme tokens, so it works in dark and light.
+- **Parsed into a tree, never executed,** and rendered with the theme tokens.
 - **It starts as a block inside a Markdown reply,** not the whole reply.
-- **First, a few throttled runs on the free models** to see how well they write it. Keep the tag set small if they are sloppy.
+- **First, a few throttled runs on the free models** to see how well they write it.
+
+## Rune and an own Rust UI framework
+
+[anomalyco/rune](https://github.com/anomalyco/rune) cut the OpenCode app from about 600 MB of RAM to 50 MB. OSCAR today measures 18 MB for the core and 188 MB for WebView2. Revisit after v1, and possibly as a side project for a Dawnlight Rust UI framework.
+
+## Open owner decisions carried over
+
+- **Audit B, finding 5:** should MCP tool descriptions and earlier history taint the turn? Today they don't.
+- **Toast clicks:** a toast clicked after Windows moved it to Action Center may not open OSCAR. Accepted for now.
