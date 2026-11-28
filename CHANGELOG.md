@@ -2,6 +2,11 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-29 — Conversation UI and docs consolidation
+
+- Conversation screen: centred column, sources lane, folded step line, permission chip in the composer.
+- Docs: reporting moves to COMPLETION-REPORT.md (rewritten each run), this changelog, and later.md. VISION-STATUS.md and the local orchestrator notes are folded in and removed; repo rules in CLAUDE.md.
+
 ## 2026-11-28 — 0.5.0 tools, automations and richer replies
 
 - Semantic recall: memories and compacted points get vectors from a local Model2Vec model in sqlite-vec; recall falls back to words when the model is missing. Corrected and forgotten facts lose their vectors in the same write.

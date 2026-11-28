@@ -1,0 +1,137 @@
+# OSCAR: completion report
+
+Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [later.md](later.md).
+
+**Updated:** 2026-11-29 · **Branch:** `feat/v0.5` (local, ahead of `main`, not pushed, not merged) · **Version:** 0.5.0
+
+Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED** (real app or core against a local fixture model), **NOT VERIFIED**.
+
+## Slices
+
+| # | Slice | Status |
+|---|---|---|
+| 01 | Desktop conversation + LRA | Built (Codex era), superseded by v0.4 |
+| 02 | Cloud intelligence: BYOK, routing, files, vision, research | Built (Codex era), superseded by v0.4 |
+| 03 | Correction & redesign (v0.4.0) | Merged to main, tagged locally |
+| 03b | Recall at scale (hybrid FTS + potion-base-8M, research in docs/LRA.md) | Built on feat/v0.5 |
+| 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Built on feat/v0.5 |
+| 05 | Automations + Usage v2 | Built on feat/v0.5; chat-created run completion and unattended write approval not seen live |
+| 05b | Rich replies v2 + personalisation | Built on feat/v0.5; UI being reworked with the owner now |
+| 06 | Workers & computer use: private container per Worker, taught routines, approval gates, audit trail | Next |
+| 07 | Ship it: Windows 0.0.1 (installer, onboarding, signed builds, auto-update, export/delete, security pass) | |
+| 08 | Voice: bake-off first (whisper.cpp, faster-whisper, sherpa-onnx, Groq Whisper, Piper, Kokoro, Silero), streaming + barge-in | |
+| 09 | OSCAR Companion: floating Orb, expressions, proactive presence | |
+| 10 | Chief of Staff: mail, calendar, commitments, briefings | |
+| 11 | Cloud Core on Oracle Always Free: one-click setup OSCAR does itself, pairing, sync, backup | |
+| 12–13 | OSCAR Mobile (Android) + Android features | |
+| 14 | ZeroBook home server + local models | Last |
+| — | Public launch (website, docs, demo, outreach) | Parked: OSCAR stays private for a while |
+| — | LRA v2, hardware | Only on measured need / deferred |
+
+## Current work (live fixes with the owner)
+
+Order agreed: Groq key rotation → fallback context-size gap → work mode (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
+
+- **Conversation UI rework** (`6a87d70`): centred column, sources lane, folded step line, permission chip.
+  - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
+  - **Sources lane: NOT VERIFIED visually.** No fixture or copied data had sources.
+  - Owner review pending.
+
+## Verified vs not (v0.5)
+
+**VERIFIED-IN-APP**
+- **Folder watch** finishes in 14 s.
+- **Tray reminder** shows its toast.
+- **Launch at login and start hidden:** both work.
+- **Next schedule after a real kill** fires 43 s after restart.
+- **MCP Apps and the HTML preview** load sandboxed.
+- **Stdio MCP servers** connect, and a killed server restarts.
+- **A hung MCP call** times out, and Stop ends a call waiting on approval.
+
+**FIXTURE-TESTED**
+- **Automations engine:** budgets, retries, missed-run policy, unattended permission.
+- **Canvas.**
+- **Message actions:** select-to-explain, edit, branch, regenerate, export.
+- **Personalisation layers.**
+- **Usage estimates for providers that report nothing.**
+- **Approve/deny of an unattended write.**
+
+**NOT VERIFIED**
+- **MCP over streamable HTTP:** a tool call over HTTP was checked in the core only.
+- **MCP first-start wait:** the 300 s wait was checked in the core only.
+- **Auto routing:** skipping capped keys or models ahead of time was not seen in the app.
+- **Tavily:** search with a spent budget was not run in the app.
+- **Chat-created automation:** a live one never finished its run (stream cut, then a provider 502).
+- **Unattended write:** approve/deny was not checked live.
+- **Sleep/wake behaviour:** not allowed to sleep the machine.
+- **Regenerate with a different model:** the fixture has one model.
+- **Reply quality beyond gpt-oss-120b:**
+  - gpt-oss-120b reached 30/30 on the 30-prompt eval;
+  - mistral-large reached 22/30, and every miss was a provider drop or the fallback;
+  - the judge rubric is sparse, because the judge was rate-limited.
+- **Recall test:** the hard test (40 facts under 300 unrelated memories) has not been re-run with hybrid recall.
+
+## Decisions (and why)
+
+- **Hybrid recall uses potion-base-8M, not bge-small.**
+  - At 1,000 memories, potion scores 22/24 and bge-small 23/24.
+  - bge-small costs about 6.7× the RAM and 5× the latency.
+- **Workers will reuse the unattended run loop.** A Worker is an automation without a trigger. It keeps the same budgets, permission decision, MCP tools, approvals and Activity log. Pages show in the MCP Apps sandbox.
+- **Computer use: adopt MCP servers, don't write drivers.** Candidates, to be checked live first:
+  - CursorTouch/Windows-MCP (MIT, UI Automation);
+  - microsoft/playwright-mcp (Apache-2.0).
+- **Key rotation (`rotate_keys`) stays off** on the owner's data and in tests.
+- **The per-key proxy idea is the owner's** (see later.md). Its code is never built, changed or removed by the agent.
+- **Generated UI (DIL-style) is parked** in later.md.
+
+## Known issues and risks
+
+- **Fallback context-size gap.**
+  - After a dropped stream, the fallback can pick a model that the context guard then refuses, so no answer comes.
+  - Models whose catalog lists no context size default to 8192, and are refused.
+  - Next on the list after rotation.
+- **Groq multi-key rotation** doesn't switch keys. The owner has 4 Groq keys. Being fixed now.
+- **MCP Apps frames receive Tauri's globals.** Calls from the frame get no answer (tested), but that depends on WebView2 behaviour.
+- **MCP tool descriptions and history don't taint the turn** (audit B, finding 5). This needs an owner decision.
+- **A toast clicked after it has moved to Action Center** may not open OSCAR.
+- **The usage guard reads the whole Auto pool** (by design).
+- **A stale Windows `OPENROUTER_API_KEY` user variable** still exists. The owner should remove it.
+- **`main` also has `docs/LATER.md`** (commit `5236d14`). Delete it when merging, because `later.md` in the root replaces it.
+
+## Try first
+
+1. The new conversation screen: ask something that triggers a web search, then look for the Sources lane on the right.
+2. Settings → Providers with several Groq keys, once the rotation fix lands.
+
+## Commands
+
+Run the app (dev):
+```powershell
+npm start
+```
+Core tests:
+```powershell
+npm test
+```
+Type check:
+```powershell
+npm run ui:check
+```
+Desktop suites, run one at a time (close OSCAR first, because of the single-instance lock):
+```powershell
+npm run test:desktop
+```
+```powershell
+npm run test:tools-ui
+```
+```powershell
+npm run test:rich-ui
+```
+```powershell
+npm run test:automations-ui
+```
+Release build and check:
+```powershell
+npm run build; npm run test:release
+```
+Evidence (screenshots, test output) goes in `.oscar/evidence/`, which is gitignored.

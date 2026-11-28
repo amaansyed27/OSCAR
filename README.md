@@ -44,6 +44,6 @@ npm run test:rich-ui # canvas, previews, message actions and personalisation aga
 npm run test:mcp-apps # a real MCP App server in the app, with a sandbox probe
 ```
 
-Run desktop tests one at a time with OSCAR closed. How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Design rules: [docs/DESIGN.md](docs/DESIGN.md). Where it's going: [VISION.md](VISION.md) and [VISION-STATUS.md](VISION-STATUS.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+Run desktop tests one at a time with OSCAR closed. How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Design rules: [docs/DESIGN.md](docs/DESIGN.md). Where it's going: [VISION.md](VISION.md); current state: [COMPLETION-REPORT.md](COMPLETION-REPORT.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 Dawnlight Labs · India
