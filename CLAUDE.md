@@ -45,5 +45,5 @@
   - what to try first;
   - commands.
 - **`CHANGELOG.md`** is the only history: one short entry per run, appended.
-- **`later.md`** is the parking lot for ideas and deferred work.
+- **`docs/LATER.md`** is the parking lot for ideas and deferred work.
 - **Nothing else.** No checklist, log, status or report files. Evidence (screenshots, test output) goes in `.oscar/evidence/` (gitignored), never committed.

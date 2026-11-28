@@ -1,6 +1,6 @@
 # OSCAR: completion report
 
-Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [later.md](later.md).
+Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
 **Updated:** 2026-11-29 · **Branch:** `feat/v0.5` (local, ahead of `main`, not pushed, not merged) · **Version:** 0.5.0
 
@@ -86,8 +86,8 @@ Order agreed: ~~Groq key rotation~~ (owner's call) → ~~fallback context-size g
   - CursorTouch/Windows-MCP (MIT, UI Automation);
   - microsoft/playwright-mcp (Apache-2.0).
 - **Key rotation (`rotate_keys`) stays off** on the owner's data and in tests.
-- **The per-key proxy idea is the owner's** (see later.md). Its code is never built, changed or removed by the agent.
-- **Generated UI (DIL-style) is parked** in later.md.
+- **The per-key proxy idea is the owner's** (see docs/LATER.md). Its code is never built, changed or removed by the agent.
+- **Generated UI (DIL-style) is parked** in docs/LATER.md.
 
 ## Known issues and risks
 
@@ -98,7 +98,6 @@ Order agreed: ~~Groq key rotation~~ (owner's call) → ~~fallback context-size g
 - **A toast clicked after it has moved to Action Center** may not open OSCAR.
 - **The usage guard reads the whole Auto pool** (by design).
 - **A stale Windows `OPENROUTER_API_KEY` user variable** still exists. The owner should remove it.
-- **`main` also has `docs/LATER.md`** (commit `5236d14`). Delete it when merging, because `later.md` in the root replaces it.
 
 ## Try first
 
