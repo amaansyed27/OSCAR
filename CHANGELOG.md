@@ -6,6 +6,7 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 
 - Conversation screen: centred column, sources lane, folded step line, permission chip in the composer.
 - Docs: reporting moves to COMPLETION-REPORT.md (rewritten each run), this changelog, and later.md. VISION-STATUS.md and the local orchestrator notes are folded in and removed; repo rules in CLAUDE.md.
+- Fallbacks: a model with a tight context answers with a smaller reply budget instead of being refused; a skipped model no longer hides a rate limit, so OSCAR waits and retries instead of losing the turn.
 
 ## 2026-11-28 — 0.5.0 tools, automations and richer replies
 

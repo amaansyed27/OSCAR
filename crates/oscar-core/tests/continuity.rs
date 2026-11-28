@@ -564,13 +564,20 @@ fn full_access_ends_when_oscar_restarts() {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("oscar.sqlite");
     let s = Store::open(&file).unwrap();
-    let mode = |m: &str| SettingsPatch { permission_mode: Some(serde_json::from_value(json!(m)).unwrap()), ..Default::default() };
+    let mode = |m: &str| SettingsPatch {
+        permission_mode: Some(serde_json::from_value(json!(m)).unwrap()),
+        ..Default::default()
+    };
     s.apply_settings(&mode("ask")).unwrap();
     s.apply_settings(&mode("full")).unwrap();
     s.apply_settings(&mode("full")).unwrap();
     assert_eq!(s.settings().permission_mode, Mode::Full);
     s.end_full_access().unwrap();
-    assert_eq!(s.settings().permission_mode, Mode::Ask, "back to the mode before Full");
+    assert_eq!(
+        s.settings().permission_mode,
+        Mode::Ask,
+        "back to the mode before Full"
+    );
     s.end_full_access().unwrap();
     assert_eq!(s.settings().permission_mode, Mode::Ask, "other modes stay");
 }

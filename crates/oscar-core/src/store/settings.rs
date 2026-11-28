@@ -1,6 +1,6 @@
 //! Owner preferences and small pieces of state.
-use crate::permission::Mode;
 use super::Store;
+use crate::permission::Mode;
 use crate::{action::SettingsPatch, domain::*};
 use anyhow::{anyhow, Result};
 use rusqlite::params;
@@ -128,7 +128,11 @@ impl Store {
     pub fn end_full_access(&self) -> Result<()> {
         if self.json::<Mode>("permission_mode") == Mode::Full {
             let before: Mode = self.json("permission_mode_before_full");
-            let before = if before == Mode::Full { Mode::Secure } else { before };
+            let before = if before == Mode::Full {
+                Mode::Secure
+            } else {
+                before
+            };
             self.set_json("permission_mode", &before)?;
         }
         Ok(())

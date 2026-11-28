@@ -30,12 +30,17 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 
 ## Current work (live fixes with the owner)
 
-Order agreed: Groq key rotation → fallback context-size gap → work mode (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
+Order agreed: ~~Groq key rotation~~ (owner's call) → ~~fallback context-size gap~~ (fixed) → work mode (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
 
 - **Conversation UI rework** (`6a87d70`): centred column, sources lane, folded step line, permission chip.
   - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
   - **Sources lane: NOT VERIFIED visually.** No fixture or copied data had sources.
   - Owner review pending.
+- **Fallback context-size gap: fixed** (FIXTURE-TESTED, `tests/fallback.rs`, 3 tests; a mutation check confirms the rate-limit test catches the old code).
+  - A fallback with a tight context now answers with a smaller reply budget (at least 1,024 tokens) instead of being refused. Evidence is never cut.
+  - A skipped model no longer hides the real error. Before, a 429 followed by a too-small fallback lost the turn, because the wait-and-retry never ran. Now OSCAR waits and retries.
+  - When nothing fits at all, the error says the conversation is too long and asks for a model that reads more.
+  - Not seen live: a real provider drop is needed to trigger it.
 
 ## Verified vs not (v0.5)
 
@@ -86,11 +91,8 @@ Order agreed: Groq key rotation → fallback context-size gap → work mode (fol
 
 ## Known issues and risks
 
-- **Fallback context-size gap.**
-  - After a dropped stream, the fallback can pick a model that the context guard then refuses, so no answer comes.
-  - Models whose catalog lists no context size default to 8192, and are refused.
-  - Next on the list after rotation.
-- **Groq multi-key rotation** doesn't switch keys. The owner has 4 Groq keys. Being fixed now.
+- **Groq multi-key rotation:** not a bug. With `rotate_keys` off (the agreed setting), a 429 holds every Groq key, because the limit is per account. With it on, the next request moves keys, but the turn that hit the limit falls back to another model instead of retrying on the next key. Pooling separate free accounts is against Groq's terms. Waiting on the owner's call.
+- **Models with no published context size** still count as 8192 (the size the live check proves), so long conversations skip them. Measuring a larger proven size is possible later.
 - **MCP Apps frames receive Tauri's globals.** Calls from the frame get no answer (tested), but that depends on WebView2 behaviour.
 - **MCP tool descriptions and history don't taint the turn** (audit B, finding 5). This needs an owner decision.
 - **A toast clicked after it has moved to Action Center** may not open OSCAR.
@@ -101,7 +103,7 @@ Order agreed: Groq key rotation → fallback context-size gap → work mode (fol
 ## Try first
 
 1. The new conversation screen: ask something that triggers a web search, then look for the Sources lane on the right.
-2. Settings → Providers with several Groq keys, once the rotation fix lands.
+2. Decide on Groq rotation (see Known issues).
 
 ## Commands
 

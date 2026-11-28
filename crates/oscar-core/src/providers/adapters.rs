@@ -504,6 +504,9 @@ pub struct Streamed {
     pub target: Target,
 }
 
+/// The least room a reply may have when a model's context is tight.
+const MIN_ANSWER: usize = 1024;
+
 /// Streams from the first route that works, offering tools to those that can call them.
 pub async fn stream_with(
     platform: &Platform,
@@ -574,21 +577,38 @@ pub async fn stream_with(
             return Err(anyhow!("Stopped"));
         }
         let input = input_tokens(&prompt, &target.spec.model);
-        if input + target.spec.output_limit() + 1024 > target.spec.context.unwrap_or(8192) {
-            last = anyhow!(
-                "Fallback model context is too small; evidence was not silently truncated."
-            );
+        // A smaller model may still answer in less room; the evidence is never cut to fit.
+        let room = target
+            .spec
+            .context
+            .unwrap_or(8192)
+            .saturating_sub(input + 1024);
+        if room < MIN_ANSWER {
+            // Keep the reason a model that was really tried gave (a limit, an outage).
+            if attempts == 0 {
+                last = anyhow!(
+                    "This conversation is too long for the remaining models; evidence was not silently truncated. Pick a model that reads more."
+                );
+            }
             continue;
+        }
+        if room < target.spec.output_limit() {
+            target.spec.output = Some(room);
         }
         if let Some(ceiling) = spending_ceiling {
             let Some(cost) = routing::estimate(&target.spec, input, target.spec.output_limit())
             else {
-                last =
-                    anyhow!("Fallback pricing is unknown; spending ceiling cannot be guaranteed.");
+                if attempts == 0 {
+                    last = anyhow!(
+                        "Fallback pricing is unknown; spending ceiling cannot be guaranteed."
+                    );
+                }
                 continue;
             };
             if reserved_cost + cost > ceiling {
-                last = anyhow!("Fallback would exceed the per-answer spending ceiling.");
+                if attempts == 0 {
+                    last = anyhow!("Fallback would exceed the per-answer spending ceiling.");
+                }
                 continue;
             }
             reserved_cost += cost;
