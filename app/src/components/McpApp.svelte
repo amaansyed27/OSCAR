@@ -9,6 +9,7 @@
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import type { AppView } from "../lib/types";
+  import Approval from "./Approval.svelte";
 
   let { reply, view }: { reply: number; view: AppView } = $props();
   let frame = $state<HTMLIFrameElement>();
@@ -17,6 +18,10 @@
   let failed = $state("");
   let link = $state<{ url: string; answer: (ok: boolean) => void } | null>(null);
   let log = $state<{ at: string; what: string; ok: boolean }[]>([]);
+  // Calls this page has waiting on the owner; a page can't queue up more than a couple.
+  let asking = $state(0);
+  const MAX_ASKING = 2;
+  let loads = 0;
   const MAX_HEIGHT = 640;
   const desktop = "__TAURI_INTERNALS__" in window;
   // WebView2 serves custom schemes as http://<scheme>.localhost.
@@ -30,7 +35,8 @@
   function post(message: object) {
     // The frame's origin is opaque ("null"), so it can only be addressed with "*"; what is sent
     // is this page's own tool data.
-    frame?.contentWindow?.postMessage({ jsonrpc: "2.0", ...message }, "*");
+    // A plain copy: reactive state can't cross into the frame.
+    frame?.contentWindow?.postMessage(JSON.parse(JSON.stringify({ jsonrpc: "2.0", ...message })), "*");
   }
   const reply_ = (id: unknown, result: unknown) => post({ id, result });
   const fail = (id: unknown, message: string) => post({ id, error: { code: -32000, message } });
@@ -52,7 +58,7 @@
           "--color-text-primary": v("--ink"),
           "--color-text-secondary": v("--ink-2"),
           "--color-border-primary": v("--rule-2"),
-          "--color-accent": v("--accent"),
+          "--color-ring-primary": v("--accent"),
           "--font-sans": v("--font") || "system-ui, sans-serif",
           "--font-mono": '"DM Mono", monospace',
           "--border-radius-md": "10px",
@@ -75,7 +81,9 @@
         return reply_(id, {});
       case "tools/call": {
         const name = String(params.name ?? "");
+        if (asking >= MAX_ASKING) return (note(`Asked to run ${name} while calls were waiting (refused)`, false), fail(id, "Too many calls are waiting."));
         note(`Asked to run ${name}`);
+        asking++;
         try {
           const result = await app.call("appCall", { reply, server: view.server, tool: name, arguments: (params.arguments as Record<string, unknown>) ?? {} });
           note(`Ran ${name}`);
@@ -83,6 +91,8 @@
         } catch (e) {
           note(`${name}: ${(e as Error).message}`, false);
           return fail(id, (e as Error).message);
+        } finally {
+          asking--;
         }
       }
       case "ui/open-link": {
@@ -129,7 +139,8 @@
       post({ method: "ui/notifications/tool-result", params: view.result ?? { content: [] } });
     } else if (method === "ui/notifications/size-changed") {
       const h = Number(params.height);
-      if (Number.isFinite(h) && h > 0) height = Math.min(Math.ceil(h), MAX_HEIGHT);
+      // Frozen while a card waits, so the page can't move the buttons under the pointer.
+      if (Number.isFinite(h) && h > 0 && asking === 0) height = Math.min(Math.ceil(h), MAX_HEIGHT);
     } else if (method === "notifications/message") {
       note(`Page said: ${String((params as { data?: unknown }).data ?? "").slice(0, 120)}`);
     }
@@ -159,6 +170,12 @@
 
 <figure class="app" aria-label="{view.tool} from {view.server}">
   <figcaption><span class="mono">{view.server}</span> · {view.tool} <span class="untrusted">page from the server, sandboxed</span></figcaption>
+  <!-- The page's own tool calls wait above it, where the page can't move them. -->
+  {#if asking > 0}
+    {#each app.approvals.filter((r) => r.turn === reply && r.server === view.server) as request (request.id)}
+      <div class="wait"><Approval {request} /></div>
+    {/each}
+  {/if}
   {#if !desktop}
     <p class="fallback">This page shows in the desktop app.</p>
   {:else if failed}
@@ -172,6 +189,11 @@
       referrerpolicy="no-referrer"
       style:height="{height}px"
       onerror={() => (failed = "The page could not be shown.")}
+      onload={() => {
+        // A page that loads another page in its frame is stopped: it would take over this
+        // frame's channel with something the owner didn't open.
+        if (++loads > 1) failed = "The page tried to load another page, so it was stopped.";
+      }}
     ></iframe>
   {/if}
   {#if link}
@@ -206,4 +228,5 @@
   li.bad { color: var(--accent); }
   button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { iframe { transition: none; } }
+  .wait { padding: 10px 14px 0; border-bottom: 1px solid var(--rule); }
 </style>

@@ -259,15 +259,40 @@ fn app_page(
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect::<std::collections::HashMap<_, _>>()
     });
-    let (Some(server), Some(uri)) = (
-        query.as_ref().and_then(|q| q.get("server").cloned()),
-        query.as_ref().and_then(|q| q.get("uri").cloned()),
-    ) else {
-        return responder.respond(answer(400, "Missing page.".into()));
+    let get = |k: &str| query.as_ref().and_then(|q| q.get(k).cloned());
+    // Only ever loaded as a frame; a top-level load or a fetch is refused where the webview says
+    // which it is.
+    if let Some(dest) = request.headers().get("sec-fetch-dest") {
+        if dest.as_bytes() != b"iframe" {
+            return responder.respond(answer(403, "Not a page.".into()));
+        }
+    }
+    // Two kinds of page, both untrusted and under the same policy: an MCP App's page, and the
+    // preview of an HTML canvas.
+    let action = match request.uri().path() {
+        "/preview" => {
+            let Some(canvas) = get("canvas").and_then(|c| c.parse::<i64>().ok()) else {
+                return responder.respond(answer(400, "Missing page.".into()));
+            };
+            let version = match get("version").filter(|v| !v.is_empty()) {
+                None => None,
+                Some(v) => match v.parse::<i64>() {
+                    Ok(v) => Some(v),
+                    Err(_) => return responder.respond(answer(400, "Missing page.".into())),
+                },
+            };
+            Action::decode("canvasPage", json!({"canvas": canvas, "version": version}))
+        }
+        "/page" => {
+            let (Some(server), Some(uri)) = (get("server"), get("uri")) else {
+                return responder.respond(answer(400, "Missing page.".into()));
+            };
+            Action::decode("appPage", json!({"server": server, "uri": uri}))
+        }
+        _ => return responder.respond(answer(404, "No page.".into())),
     };
     let runtime = ctx.app_handle().state::<Arc<Runtime>>().inner().clone();
     tauri::async_runtime::spawn(async move {
-        let action = Action::decode("appPage", json!({"server": server, "uri": uri}));
         let page = match action {
             Ok(a) => runtime.act(a).await,
             Err(e) => Err(e),

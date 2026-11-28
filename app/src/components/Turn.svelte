@@ -33,6 +33,11 @@
   // aside and stay restorable, never deleted.
   let editing = $state(false);
   let draft = $state("");
+  // A canvas change sends the model its working instructions; the owner sees only what they asked.
+  function asked(q: string) {
+    const m = q.match(/^Change just this selection in the canvas \([^)]*\): (.*)\n/);
+    return m ? `Canvas change: ${m[1]}` : q;
+  }
   let menu = $state(false);
   let editButton = $state<HTMLButtonElement>();
   let againButton = $state<HTMLButtonElement>();
@@ -146,13 +151,13 @@
       {#if why && details}<Why {details} />{/if}
       {#each pairs as p (p.q.id)}
         <div class="asked">
-          <p class="q">{p.q.content}</p>
+          <p class="q">{asked(p.q.content)}</p>
           {#if p.a}<Reply id={p.a.id} text={p.a.content} details={app.details[p.a.id]} />{/if}
         </div>
       {/each}
       {#if liveAside}
         <div class="asked">
-          <p class="q">{liveAside.question}</p>
+          <p class="q">{asked(liveAside.question)}</p>
           {#if liveAside.text}<Reply id={liveAside.id} text={liveAside.text} streaming details={app.details[liveAside.id]} />{:else}<p class="thinking">{app.narration}<span class="dots"><i></i><i></i><i></i></span></p>{/if}
         </div>
       {/if}

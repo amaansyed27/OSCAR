@@ -22,12 +22,29 @@
   let status = $state("");
   let ask = $state<HTMLInputElement>();
   let panel = $state<HTMLElement>();
+  // An HTML canvas can be previewed: the saved version runs in a sandboxed frame with no
+  // same-origin, no network and no bridge to OSCAR, served under the MCP App page policy.
+  let previewing = $state(false);
+  let shown = $state(0);
+  const html = $derived(c.lang === "html");
+  const previewSrc = $derived(
+    // The version is always named, so every save (an edit, a change, a restore) reloads it.
+    `http://mcpapp.localhost/preview?canvas=${canvasId}&version=${viewing ?? c.versions[0]?.id ?? ""}&n=${shown}`,
+  );
+  async function preview() {
+    if (previewing) return void (previewing = false);
+    if (!(await save())) return;
+    shown++;
+    previewing = true;
+  }
   const newest = $derived(c.versions[0]);
   const number = (id: number) => c.versions.length - c.versions.findIndex((v) => v.id === id);
   const time = (iso: string) => new Date(iso.replace(" ", "T") + (iso.endsWith("Z") ? "" : "Z")).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
   $effect(() => {
     const id = canvasId;
+    // Another canvas opens in the editor, never in a previous canvas's preview.
+    previewing = false;
     if (!host) return;
     let gone = false;
     void import("../lib/editor").then(async ({ editor }) => {
@@ -137,15 +154,19 @@
       </select>
     </label>
     <button class="tool" onclick={() => save()} disabled={!dirty} title="Save a version (Ctrl+S)">Save</button>
+    {#if html || previewing}<button class="tool" class:on={previewing} onclick={preview} aria-pressed={previewing} title="Run the saved page in a sealed frame">{previewing ? "Edit" : "Preview"}</button>{/if}
     <button class="tool" onclick={download} title="Save a copy in Downloads"><Icon name="download" size={14} />Download</button>
     <button class="tool icon" onclick={close} aria-label="Close the canvas"><Icon name="x" size={16} /></button>
   </header>
   {#if viewing !== null}
     <div class="old" role="status">Version {number(viewing)}, read-only. <button onclick={restore}>Restore it as the newest</button><button onclick={() => newest && view(newest.id)}>Back to newest</button></div>
   {/if}
-  <div class="host" bind:this={host}></div>
+  <div class="host" class:hidden={previewing} bind:this={host}></div>
+  {#if previewing}
+    <iframe class="preview" src={previewSrc} title="Preview of {c.title}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+  {/if}
   <footer>
-    {#if picked && viewing === null}
+    {#if picked && viewing === null && !previewing}
       <form onsubmit={(e) => (e.preventDefault(), change())}>
         <input bind:this={ask} bind:value={instruction} placeholder="Change just this selection, e.g. make it shorter" aria-label="How to change the selection" disabled={changing} />
         <button type="submit" disabled={!instruction.trim() || changing}>{changing ? "Changing…" : "Change"}</button>
@@ -171,6 +192,9 @@
   .old { display: flex; gap: 10px; align-items: center; padding: 8px 20px; background: var(--accent-soft); font-size: 13px; color: var(--ink); }
   .old button { color: var(--accent); font-size: 13px; }
   .host { min-height: 0; overflow: hidden; }
+  .host.hidden { display: none; }
+  .preview { width: 100%; height: 100%; min-height: 0; border: 0; background: #fff; }
+  .tool.on { background: var(--accent-soft); color: var(--ink); }
   .host :global(.cm-editor) { height: 100%; }
   footer { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 20px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); }
   form { flex: 1; display: flex; gap: 6px; }

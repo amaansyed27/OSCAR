@@ -8,6 +8,12 @@
   let { request }: { request: Approval } = $props();
   let now = $state(Date.now());
   const opened = Date.now();
+  // Armed after a moment, so a click meant for whatever was there before can't land on Allow.
+  let armed = $state(false);
+  $effect(() => {
+    const t = setTimeout(() => (armed = true), 600);
+    return () => clearTimeout(t);
+  });
   $effect(() => {
     const t = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(t);
@@ -35,7 +41,7 @@
   <p class="q"><b class="mono">{request.tool}</b> from {source} wants to {verb}.</p>
   {#if request.reason}<p class="why">{request.reason}</p>{/if}
   {#if args && args !== "{}"}<pre class="mono">{args}</pre>{/if}
-  <div class="row">
+  <div class="row" inert={!armed}>
     <button class="btn primary" onclick={() => app.answer(request.id, "once")}>Allow once</button>
     {#if request.risk !== "destructive"}
       <!-- Ask mode asks every time, so a conversation-long answer would do nothing there. -->

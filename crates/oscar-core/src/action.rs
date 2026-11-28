@@ -27,6 +27,8 @@ pub enum Action {
     CanvasSave(CanvasSave),
     /// The HTML of an MCP App page a tool named.
     AppPage(AppPage),
+    /// A saved version of an HTML canvas, for its sandboxed preview.
+    CanvasPage(CanvasPage),
     /// A tool call an MCP App page asked for; it goes through the permission check.
     AppCall(AppCall),
     #[serde(deserialize_with = "or_default")]
@@ -212,6 +214,14 @@ pub struct CanvasOpen {
     #[serde(default)]
     pub lang: String,
     pub content: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CanvasPage {
+    pub canvas: i64,
+    /// A version id; unset means the newest.
+    #[serde(default)]
+    pub version: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]

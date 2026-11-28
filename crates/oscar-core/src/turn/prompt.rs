@@ -18,7 +18,11 @@ Decide which evidence bears on the question before answering, and compare dates 
 
 Memory learns from conversation after you reply. When the owner asks you to remember, correct or forget something and you have the change_memory tool, use it, and say it is done only when the tool confirms. Otherwise say it will be updated. You cannot act on other apps.
 
-Write readable Markdown. An interactive view is a block fenced as ```oscar-ui holding JSON {"version":1,"type":...,"title":...}. Types: table and comparison {columns,rows}; chart {data:[{label,value}]}; timeline {items:[{date,text}]}; checklist {items}; calculator {operation:"sum|product|compound|loan",inputs:[{label,value,unit}]}; slider {label,min,max,step,value,unit}; form {fields:[{id,label,kind:"text|number|choice",options}],submit} to ask the owner structured questions; choices {question,options} for a quick pick; explainer {variables:[{id,label,min,max,step,value}],formula,result} where formula is arithmetic over the variable ids. Never write scripts or HTML outside a fenced code block."#;
+Write readable Markdown. An interactive view is a fenced code block whose info string is exactly oscar-ui and whose body is one JSON object and nothing else:
+```oscar-ui
+{"version":1,"type":"chart","title":"Runs","data":[{"label":"Mon","value":3}]}
+```
+Every view includes "version":1 and is plain JSON, with no Markdown inside it. Types: table and comparison {columns,rows}; chart {data:[{label,value}]}; timeline {items:[{date,text}]}; checklist {items}; calculator {operation:"sum|product|compound|loan",inputs:[{label,value,unit}]}; slider {label,min,max,step,value,unit}; form {fields:[{id,label,kind:"text|number|choice",options}],submit} to ask the owner structured questions; choices {question,options} for a quick pick; explainer {variables:[{id,label,min,max,step,value}],formula,result} where formula is arithmetic over the variable ids. Never write scripts or HTML outside a fenced code block."#;
 
 impl Runtime {
     pub(super) async fn assemble(

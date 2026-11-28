@@ -347,6 +347,7 @@ export interface Actions {
   canvasOpen: [{ reply: number; title: string; lang: string; content: string }, Canvas];
   canvasSave: [{ canvas: number; content: string; note: string }, Canvas];
   appPage: [{ server: string; uri: string }, string];
+  canvasPage: [{ canvas: number; version?: number | null }, string];
   appCall: [{ reply: number; server: string; tool: string; arguments: Record<string, unknown> }, unknown];
   cancel: [null, null];
   clearChat: [null, { boundary: number }];

@@ -338,6 +338,21 @@ impl Runtime {
                 .await
             }
             Action::AppPage(p) => output(self.mcp.read_app(&p.server, &p.uri).await?),
+            Action::CanvasPage(p) => output(
+                self.read(move |s| {
+                    let c = s.canvas(p.canvas)?;
+                    if c.lang != "html" {
+                        return Err(anyhow!("Only an HTML canvas has a preview."));
+                    }
+                    let v = match p.version {
+                        Some(id) => c.versions.into_iter().find(|v| v.id == id),
+                        None => c.versions.into_iter().next(),
+                    };
+                    v.map(|v| v.content)
+                        .ok_or_else(|| anyhow!("That version isn't there."))
+                })
+                .await?,
+            ),
             Action::AppCall(c) => output(
                 self.app_call(c.reply, &c.server, &c.tool, c.arguments)
                     .await?,

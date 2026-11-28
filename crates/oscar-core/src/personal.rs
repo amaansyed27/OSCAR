@@ -108,7 +108,7 @@ pub fn layers(p: &Personalization, message: &str) -> Vec<String> {
     traits.extend(dial(
         &p.headers,
         "use headers and lists freely",
-        "prefer prose; headers and lists only when they clearly help",
+        "write in prose paragraphs, with no Markdown headers and no bold lines standing in for them; a list or table only when asked for one",
     ));
     traits.extend(match p.emoji.as_str() {
         "more" => Some("emoji welcome"),
