@@ -1,5 +1,6 @@
 //! OSCAR: one identity, one memory, any surface. Nothing here knows about a window.
 pub mod action;
+pub mod automations;
 mod background;
 pub mod catalog;
 mod compact;

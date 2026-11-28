@@ -104,6 +104,26 @@ pub fn decide(s: Situation) -> Verdict {
     }
 }
 
+/// For an automation's run, where nobody is watching. The chat mode does not apply: reads
+/// run, look-ups run until untrusted content arrives, and a change runs only if the owner
+/// granted it on this automation (and nothing untrusted is steering it). Anything else waits
+/// for the owner; it is never approved for them.
+pub fn decide_unattended(s: Situation, granted: bool) -> Verdict {
+    if s.rule == Some(Rule::Block) {
+        return Verdict::Refuse;
+    }
+    if s.rule == Some(Rule::Ask) {
+        return Verdict::Ask;
+    }
+    match s.risk {
+        Risk::Read => Verdict::Run,
+        _ if s.tainted => Verdict::Ask,
+        Risk::Egress => Verdict::Run,
+        Risk::Write | Risk::Destructive if granted => Verdict::Run,
+        _ => Verdict::Ask,
+    }
+}
+
 /// A server's hints can only raise risk. Its read-only claim is never enough to treat a
 /// tool as a read; only the owner's catalog knowledge or the owner can say so.
 pub fn mcp_risk(known: Option<Risk>, claims_destructive: bool) -> Risk {
@@ -228,6 +248,34 @@ mod tests {
             session_allowed: false,
             tainted: false,
         }
+    }
+
+    #[test]
+    fn unattended_runs_never_escalate() {
+        use Verdict::*;
+        // Full mode in chat gives an automation nothing extra.
+        let s = |risk| at(Mode::Full, risk);
+        assert_eq!(decide_unattended(s(Risk::Read), false), Run);
+        assert_eq!(decide_unattended(s(Risk::Egress), false), Run);
+        assert_eq!(decide_unattended(s(Risk::Write), false), Ask);
+        assert_eq!(decide_unattended(s(Risk::Destructive), false), Ask);
+        assert_eq!(decide_unattended(s(Risk::Write), true), Run);
+        assert_eq!(decide_unattended(s(Risk::Destructive), true), Run);
+        let tainted = |risk| Situation {
+            tainted: true,
+            ..s(risk)
+        };
+        assert_eq!(decide_unattended(tainted(Risk::Read), false), Run);
+        assert_eq!(decide_unattended(tainted(Risk::Egress), false), Ask);
+        assert_eq!(decide_unattended(tainted(Risk::Write), true), Ask);
+        let ruled = |rule| Situation {
+            rule: Some(rule),
+            ..s(Risk::Write)
+        };
+        assert_eq!(decide_unattended(ruled(Rule::Block), true), Refuse);
+        assert_eq!(decide_unattended(ruled(Rule::Ask), true), Ask);
+        // An "allow" rule from chat is not a grant on the automation.
+        assert_eq!(decide_unattended(ruled(Rule::Allow), false), Ask);
     }
 
     #[test]

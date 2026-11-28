@@ -12,6 +12,7 @@
   import Notice from "./Notice.svelte";
   import Orb from "./Orb.svelte";
   import Turn from "./Turn.svelte";
+  import Initiated from "./Initiated.svelte";
 
   let text = $state("");
   let picking = $state(false);
@@ -22,14 +23,20 @@
   /** Owner messages paired with the reply that followed, grouped by day. */
   const days = $derived.by(() => {
     const rows = [...app.rows].sort((a, b) => a.id - b.id);
-    const turns: { user: Message; reply?: Message }[] = [];
+    // Items OSCAR posted on its own (an automation's result) stand alone, never as a reply.
+    const turns: { user?: Message; reply?: Message; initiated?: Message }[] = [];
     for (const r of rows) {
-      if (r.role === "user") turns.push({ user: r });
-      else if (turns.length && !turns.at(-1)!.reply) turns.at(-1)!.reply = r;
+      if (r.origin) turns.push({ initiated: r });
+      else if (r.role === "user") turns.push({ user: r });
+      else {
+        // A reply belongs to the last owner message, even if an automation posted in between.
+        const open = turns.findLast((t) => t.user);
+        if (open && !open.reply) open.reply = r;
+      }
     }
     const out: { label: string; turns: typeof turns }[] = [];
     for (const t of turns) {
-      const label = dayLabel(t.user.created);
+      const label = dayLabel((t.user ?? t.initiated)!.created);
       if (out.at(-1)?.label !== label) out.push({ label, turns: [] });
       out.at(-1)!.turns.push(t);
     }
@@ -47,7 +54,7 @@
     return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   }
   function onScroll() {
-    pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    if (scroller) pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
   }
   async function toBottom(smooth = false) {
     await tick();
@@ -58,7 +65,7 @@
   let content = $state<HTMLDivElement>();
   $effect(() => {
     if (!content) return;
-    const watch = new ResizeObserver(() => pinned && scroller.scrollTo({ top: scroller.scrollHeight }));
+    const watch = new ResizeObserver(() => pinned && scroller?.scrollTo({ top: scroller.scrollHeight }));
     watch.observe(content);
     return () => watch.disconnect();
   });
@@ -98,8 +105,10 @@
     {:else}
       {#each days as day (day.label)}
         <div class="daybreak"><span>{day.label}</span></div>
-        {#each day.turns as t (t.user.id)}
-          {#if !(app.streaming && t.user.id === app.streaming.user)}
+        {#each day.turns as t ((t.user ?? t.initiated)!.id)}
+          {#if t.initiated}
+            <Initiated item={t.initiated} />
+          {:else if t.user && !(app.streaming && t.user.id === app.streaming.user)}
             <Turn user={t.user} reply={t.reply} />
           {/if}
         {/each}

@@ -7,6 +7,7 @@ pub use catalog::describe;
 pub mod checks;
 mod credentials;
 pub mod network;
+pub mod pool;
 pub mod research;
 pub mod routing;
 mod search;

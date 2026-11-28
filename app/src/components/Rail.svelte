@@ -10,11 +10,22 @@
   const items: { page: Page; icon: IconName; label: string; reading: () => string }[] = [
     { page: "conversation", icon: "chat", label: "Conversation", reading: () => (app.busy ? app.narration : "") },
     { page: "memories", icon: "memory", label: "Memories", reading: () => (app.status?.memories ? `${app.status.memories}` : "") },
+    { page: "automations", icon: "clock", label: "Automations", reading: () => app.automationsReading },
     { page: "tools", icon: "tools", label: "Tools", reading: () => (app.approvals.length ? "needs you" : app.tools.ready ? `${app.tools.ready} on` : "") },
   ];
   let hovered = $state(false);
   let open = $state(false);
   const wide = $derived(app.railPinned || hovered);
+  // The free pool: only what providers reported counts, so with nothing reported it says so.
+  const pool = $derived(app.pool?.pool);
+  const share = $derived(pool?.fraction ?? null);
+  const poolWords = $derived(share === null ? "not reported" : `${Math.round(share * 100)}% left`);
+  const low = $derived(share !== null && share < 0.15);
+  function openUsage() {
+    app.settingsSection = "usage";
+    app.page = "settings";
+    open = hovered = false;
+  }
 </script>
 
 <button class="fold" class:open aria-label="Open navigation" onclick={() => (open = true)}><Orb state={app.orb} size={26} /></button>
@@ -32,6 +43,13 @@
     </button>
   {/each}
   <span class="spacer"></span>
+  {#if pool}
+    <button class="item meter" class:low onclick={openUsage} title="Free pool: {share === null ? "no provider in the pool reports what is left" : `${pool.left} of ${pool.limit} requests left today, measured`}">
+      <span class="gauge" aria-hidden="true"><i style:height="{(share ?? 0) * 100}%"></i></span>
+      <span class="label">Free pool</span>
+      <span class="reading">{poolWords}</span>
+    </button>
+  {/if}
   <button class="item" aria-current={app.page === "settings" ? "page" : undefined} onclick={() => ((app.page = "settings"), (open = false), (hovered = false))} title={wide ? undefined : "Settings"}>
     <Icon name="settings" />
     <span class="label">Settings</span>
@@ -64,6 +82,11 @@
   .wide .label, .wide .reading { opacity: 1; }
   .reading { justify-self: end; font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
   .spacer { flex: 1; }
+  /* The pool gauge: a short upright bar that drains; a full-width row reading once wide. */
+  .gauge { justify-self: center; position: relative; width: 6px; height: 18px; border-radius: 3px; background: var(--rule-2); overflow: hidden; }
+  .gauge i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--sage); transition: height var(--mid) var(--ease); }
+  .low .gauge i { background: var(--accent-fill); }
+  .low .reading { color: var(--accent); }
   .pin { color: var(--ink-3); }
   /* Narrow windows: the rail folds into a small Orb button that opens the same list. */
   .fold { display: none; }

@@ -80,7 +80,7 @@ pub(super) fn allow_fixture(endpoint: &str) -> Result<()> {
     FIXTURES.lock().unwrap().push(origin);
     Ok(())
 }
-fn is_fixture(raw: &str) -> bool {
+pub(crate) fn is_fixture(raw: &str) -> bool {
     let known = |url: Url| {
         let origin = url.origin().ascii_serialization();
         FIXTURES.lock().unwrap().contains(&origin)

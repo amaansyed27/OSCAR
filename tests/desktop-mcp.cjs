@@ -105,11 +105,11 @@ const shot = async (page, name) => {
     say({ servers: await servers() });
     for (const t of ["light", "dark"]) {
       await theme(t);
-      await page.locator(".rail .item").nth(2).click();
+      await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
       await page.locator(".inner h2", { hasText: "Connections" }).waitFor();
       await page.waitForTimeout(500);
       await shot(page, `connections-three-${t}`);
-      await page.locator(".rail .item").nth(0).click();
+      await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
     }
     await theme("light");
     await page.locator(".conversation").waitFor();
@@ -135,10 +135,10 @@ const shot = async (page, name) => {
     const killed = execFileSync("powershell", ["-NoProfile", "-Command", `$p = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*server-filesystem*' -and $_.CommandLine -like '*${stamp}*' -and $_.Name -notin @('oscar-desktop.exe','msedgewebview2.exe','powershell.exe') }; $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $p.Count`]).toString().trim();
     await page.waitForTimeout(3000);
     say({ killedProcesses: Number(killed), afterCrash: await servers() });
-    await page.locator(".rail .item").nth(2).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
     await page.waitForTimeout(800);
     await shot(page, "connections-after-crash-light");
-    await page.locator(".rail .item").nth(0).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
     await turn("full", `List the files in ${notes}.`);
     say({ afterRecovery: await servers() });
     say({ activity: (await core("toolCalls", {})).length });

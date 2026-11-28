@@ -41,6 +41,9 @@ pub struct Runtime {
     pub(crate) me: std::sync::Weak<Runtime>,
     /// Skills shipped with the app, if the surface has a folder for them.
     pub(crate) app_skills: Mutex<Option<PathBuf>>,
+    pub automations: crate::automations::engine::Automations,
+    /// When this Runtime opened (unix seconds), for the session usage window.
+    pub opened: i64,
 }
 
 /// Holds the conversation while one turn is answered.
@@ -87,10 +90,23 @@ impl Runtime {
             approvals: Default::default(),
             connects: Default::default(),
             app_skills: Mutex::new(None),
+            automations: Default::default(),
+            opened: chrono::Utc::now().timestamp(),
         }))
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
     pub async fn run(self: Arc<Self>) {
+        // Automations keep their own clock so a long learning pass never delays them.
+        let me = self.clone();
+        tokio::spawn(async move {
+            let _ = me.start_automations().await;
+            loop {
+                tokio::select! {
+                    _ = me.shutdown.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => { let _ = me.automation_tick().await; }
+                }
+            }
+        });
         loop {
             tokio::select! {
                 _ = self.shutdown.cancelled() => break,
@@ -286,6 +302,49 @@ impl Runtime {
             Action::SaveMcpServer(form) => self.save_server(form).await,
             Action::RemoveMcpServer(name) => self.remove_server(name).await,
             Action::TrustMcpServer(name) => self.trust_server(name).await,
+            Action::UsagePool => {
+                let platform = self.platform.clone();
+                let pool = tokio::task::spawn_blocking(move || platform.pool()).await??;
+                let (now, opened) = (chrono::Utc::now().timestamp(), self.opened);
+                let (windows, history) = self
+                    .read(move |s| {
+                        Ok((
+                            crate::providers::pool::windows(s, now, opened)?,
+                            crate::providers::pool::history(s, now, 14)?,
+                        ))
+                    })
+                    .await?;
+                Ok(json!({"pool": pool, "windows": windows, "history": history,
+                    "windowsLabel": "OSCAR's own windows, counted from its ledger, not the providers' windows"}))
+            }
+            Action::Automations => Ok(json!({
+                "automations": self.read(|s| s.automations()).await?,
+                "running": self.automations.running_now(),
+            })),
+            Action::SaveAutomation(save) => self.save_automation(save).await,
+            Action::SetAutomationPaused(p) => self.set_paused(p.id, p.paused).await,
+            Action::RunAutomation(id) => {
+                self.read(move |s| s.automation(id)).await?;
+                self.spawn_run(id, "manual", None);
+                Ok(Value::Null)
+            }
+            Action::StopAutomationRun(id) => Ok(json!({"stopped": self.stop_run(id)})),
+            Action::DeleteAutomation(id) => self.delete_automation(id).await,
+            Action::AutomationRuns(q) => output(
+                self.read(move |s| s.runs(q.automation, q.limit.clamp(1, 500)))
+                    .await?,
+            ),
+            Action::AutomationProposals(message) => self.proposals(message).await,
+            Action::ConfirmProposal(c) => self.confirm_proposal(c.id, c.grants, c.draft).await,
+            Action::DismissProposal(id) => self.dismiss_proposal(id).await,
+            Action::JumpClock(seconds) => {
+                if !cfg!(debug_assertions) {
+                    return Err(anyhow!("The clock can only be moved in a test build."));
+                }
+                self.jump_clock(seconds);
+                self.automation_tick().await?;
+                Ok(json!({"now": self.now().to_rfc3339()}))
+            }
             Action::ToolBudget(ask) => {
                 let o = self.mcp_offer(&ask).await;
                 Ok(

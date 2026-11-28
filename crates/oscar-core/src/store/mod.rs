@@ -1,4 +1,5 @@
 //! Local storage. One SQLite file holds the whole relationship.
+mod automations;
 mod episodes;
 mod memories;
 mod messages;
@@ -8,6 +9,7 @@ mod spans;
 mod tools;
 mod vectors;
 
+pub use automations::Finish;
 pub use episodes::{Episode, Extract};
 pub use memories::NewMemory;
 pub use settings::{Recall, Settings};

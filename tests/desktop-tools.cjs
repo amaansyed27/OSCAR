@@ -82,7 +82,7 @@ const shot = async (page, name) => {
 
     for (const t of ["light", "dark"]) {
       await theme(t);
-      await page.locator(".rail .item").nth(2).click();
+      await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
       await page.locator(".inner h2", { hasText: "Connections" }).waitFor();
       await shot(page, `tools-connections-top-${t}`);
       await page.locator(".server .head").first().click();
@@ -96,18 +96,18 @@ const shot = async (page, name) => {
       await page.locator(".call .head").first().click().catch(() => {});
       await page.waitForTimeout(500);
       await shot(page, `tools-activity-${t}`);
-      await page.locator(".rail .item").nth(3).click();
+      await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
       await page.locator(".sections button").nth(2).click();
       await page.waitForTimeout(1200);
       await shot(page, `settings-usage-${t}`);
-      await page.locator(".rail .item").nth(0).click();
+      await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
     }
     await theme("light");
     await page.setViewportSize({ width: 760, height: 720 }).catch(() => {});
-    await page.locator(".rail .item").nth(2).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
     await page.waitForTimeout(600);
     await shot(page, "tools-connections-narrow-light");
-    await page.locator(".rail .item").nth(3).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
     await page.locator(".sections button").nth(2).click();
     await page.waitForTimeout(800);
     await shot(page, "settings-usage-narrow-light");

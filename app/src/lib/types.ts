@@ -18,6 +18,8 @@ export interface Message {
   status: MessageStatus;
   score?: number;
   elapsed_ms?: number;
+  /** Set on items OSCAR posted on its own, such as "automation:3:17". */
+  origin?: string;
   attachments: AttachmentRef[];
 }
 
@@ -54,9 +56,14 @@ export type OscarEvent =
   | { type: "memory" }
   | { type: "maintenance-error"; message: string }
   | { type: "checking"; message: string }
-  | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number }
+  | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number; automation?: string }
   | { type: "approval-end"; id: string; answer: string }
-  | { type: "waiting"; id: number; provider: string; seconds: number };
+  | { type: "waiting"; id: number; provider: string; seconds: number }
+  | { type: "automation-run"; automation: number; run: number; status: string }
+  | { type: "notify"; title: string; body: string; automation: number; run: number }
+  | { type: "initiated"; message: Message }
+  /** From the desktop shell: a toast or the tray asked to show a run (0, 0 = the list). */
+  | { type: "open-run"; automation: number; run: number };
 
 export type Risk = "read" | "write" | "destructive" | "egress";
 export type PermissionMode = "ask" | "secure" | "full";
@@ -342,5 +349,101 @@ export interface Actions {
   removePlugin: [string, PluginRecord[]];
   usage: [null, ProviderUsage[]];
   refreshUsage: [string, Record<string, any>];
+  automations: [null, { automations: Automation[]; running: Record<string, number> }];
+  saveAutomation: [{ id?: number; draft: Draft }, Automation];
+  setAutomationPaused: [{ id: number; paused: boolean }, Automation];
+  runAutomation: [number, null];
+  stopAutomationRun: [number, { stopped: boolean }];
+  deleteAutomation: [number, { deleted: number }];
+  automationRuns: [{ automation?: number; limit?: number }, Run[]];
+  automationProposals: [number, Proposal[]];
+  confirmProposal: [{ id: number; grants: string[]; draft?: Draft }, Automation];
+  dismissProposal: [number, null];
+  usagePool: [null, PoolUsage];
+}
+
+export type PollSource = { kind: "url"; url: string } | { kind: "search"; query: string } | { kind: "tool"; tool: string; arguments: unknown };
+export type Trigger =
+  | { kind: "reminder"; at: string }
+  | { kind: "schedule"; cron: string }
+  | { kind: "files"; folder: string }
+  | { kind: "poll"; source: PollSource; everyMinutes: number };
+export interface Budget {
+  steps: number;
+  seconds: number;
+  tokens: number;
+  cost: number;
+  runsPerDay: number;
+}
+export interface Draft {
+  name: string;
+  instructions: string;
+  trigger: Trigger;
+  zone: string;
+  grants: string[];
+  budget: Budget;
+  notify: "always" | "problems" | "never";
+  missed: "once" | "skip";
+}
+export interface Run {
+  id: number;
+  automation: number;
+  started: string;
+  finished: string | null;
+  status: "running" | "waiting" | "done" | "failed" | "stopped" | "limit" | "skipped" | "missed";
+  cause: string;
+  output: string;
+  error: string;
+  ms: number;
+  tokens: number;
+  requests: number;
+  cost: number;
+  model: string;
+  message: number | null;
+}
+export interface Automation extends Draft {
+  id: number;
+  state: "active" | "paused";
+  reason: string;
+  failures: number;
+  nextRun: string | null;
+  lastRun: Run | null;
+  created: string;
+}
+export interface Proposal {
+  id: number;
+  draft: Draft;
+  asked: string[];
+  tainted: boolean;
+  state: "open" | "creating" | "created" | "dismissed";
+  automation: number | null;
+  nextRuns: string[];
+}
+export interface PoolMember {
+  model: string;
+  name: string;
+  provider: string;
+  left: number | null;
+  limit: number | null;
+  source: "measured" | "measured, shared" | "not reported";
+  resets: string | null;
+  countedToday: number;
+}
+export interface UsageWindow {
+  window: "session" | "five_hours" | "day" | "week";
+  label: string;
+  since: number;
+  requests: number;
+  rateLimited: number;
+  tokens: number;
+  tokensSource: "measured" | "estimated";
+  automationRequests: number;
+  automationTokens: number;
+}
+export interface PoolUsage {
+  pool: { members: PoolMember[]; left: number; limit: number; fraction: number | null; label: string };
+  windows: UsageWindow[];
+  windowsLabel: string;
+  history: { day: string; requests: number; rateLimited: number; tokens: number; tokensSource: string; automationRuns: number; automationRequests: number }[];
 }
 export type ActionName = keyof Actions;

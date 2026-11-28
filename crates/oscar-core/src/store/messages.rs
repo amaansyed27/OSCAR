@@ -5,7 +5,7 @@ use anyhow::{anyhow, Result};
 use rusqlite::{params, OptionalExtension, Row, ToSql};
 use serde::Serialize;
 
-const COLUMNS: &str = "m.id,m.role,m.content,m.created,m.status";
+const COLUMNS: &str = "m.id,m.role,m.content,m.created,m.status,m.origin";
 
 fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -16,6 +16,7 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         status: r.get(4)?,
         score: None,
         elapsed_ms: None,
+        origin: r.get(5)?,
         attachments: vec![],
     })
 }
@@ -81,15 +82,17 @@ impl Store {
             return Ok(vec![]);
         }
         self.rows(
-            &format!("SELECT {COLUMNS} FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND m.status='complete' ORDER BY rank LIMIT ?"),
+            &format!("SELECT {COLUMNS} FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND m.status='complete' AND COALESCE(m.origin,'')='' ORDER BY rank LIMIT ?"),
             params![query, limit],
             message,
         )
     }
+    /// Chat context. Items OSCAR posted on its own (automation reports) are left out: they
+    /// may restate untrusted page or tool text, and chat must not take it as its own words.
     pub fn recent(&self, limit: i64) -> Result<Vec<Message>> {
         let start: i64 = self.value("context_start", 0);
         self.messages_where(
-            "WHERE m.id>=? AND m.status='complete' ORDER BY m.id DESC LIMIT ?",
+            "WHERE m.id>=? AND m.status='complete' AND COALESCE(m.origin,'')='' ORDER BY m.id DESC LIMIT ?",
             [start, limit],
         )
     }
@@ -129,7 +132,7 @@ impl Store {
             self.rows(
                 &format!("SELECT {COLUMNS},f.rank FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND {filters} {page} ORDER BY {order} m.id DESC LIMIT 50"),
                 args.as_slice(),
-                |r| Ok(Message { score: r.get(5)?, ..message(r)? }),
+                |r| Ok(Message { score: r.get(6)?, ..message(r)? }),
             )?
         };
         if !ranked {

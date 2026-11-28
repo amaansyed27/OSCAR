@@ -34,6 +34,11 @@ sqlite-vec = "0.1.9"
 model2vec-rs = { version = "0.5.1", default-features = false, features = ["fancy-regex"] }
 rmcp = { version = "3.12.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest", "which-command"] }
 process-wrap = { version = "10", features = ["tokio1", "job-object", "creation-flags", "kill-on-drop"] }
+croner = "5.0.1"
+chrono-tz = "0.10.4"
+iana-time-zone = "0.1"
+notify = "9.0.0"
+notify-debouncer-mini = "0.8.0"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_System_Threading"] }

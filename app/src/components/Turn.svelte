@@ -7,6 +7,8 @@
   import Margin from "./Margin.svelte";
   import Reply from "./Reply.svelte";
   import Approval from "./Approval.svelte";
+  import ProposalCard from "./Proposal.svelte";
+  import type { Proposal } from "../lib/types";
 
   let { user, reply, live }: { user: Message; reply?: Message; live?: { id: number; text: string; steps: LiveStep[] } } = $props();
   const details = $derived(reply ? app.details[reply.id] : live ? app.details[live.id] : undefined);
@@ -15,6 +17,13 @@
   const model = $derived(usage?.model ? shortName(`${usage.provider}::${usage.model}`, app.models) : null);
   const cost = $derived(usage?.estimated_cost ? `$${usage.estimated_cost.toFixed(4)}` : usage ? "free" : null);
   const seconds = $derived((reply?.elapsed_ms ?? details?.elapsed_ms) ? `${(((reply?.elapsed_ms ?? details?.elapsed_ms) as number) / 1000).toFixed(1)} s` : null);
+  // A reply that proposed an automation carries its card(s).
+  let cards = $state<Proposal[]>([]);
+  const proposed = $derived(!!reply && !!details?.activity?.some((a) => a.tool === "propose_automation"));
+  const loadCards = () => reply && app.call("automationProposals", reply.id).then((c) => (cards = c)).catch(() => {});
+  $effect(() => {
+    if (proposed) void loadCards();
+  });
   let copied = $state(false);
   function copy() {
     if (!reply) return;
@@ -43,6 +52,7 @@
       {/if}
     {:else if reply}
       <Reply id={reply.id} text={reply.content} {details} />
+      {#each cards as card (card.id)}<ProposalCard {card} reload={loadCards} />{/each}
       <div class="meta">
         {#if reply.status === "interrupted"}<span class="stopped">Stopped</span>{/if}
         {#if model}<span class="mono">{model}</span>{/if}

@@ -22,7 +22,10 @@
     { id: "you", label: "About you", reading: () => app.settings?.personalization.name || "" },
     { id: "appearance", label: "Appearance", reading: () => ({ system: "System", light: "Light", dark: "Dark" })[app.settings?.theme ?? "system"] },
   ];
-  let section = $state<Section>("providers");
+  let section = $state<Section>((app.settingsSection as Section) ?? "providers");
+  $effect(() => {
+    if (app.settingsSection) (section = app.settingsSection as Section), (app.settingsSection = null);
+  });
 </script>
 
 <Sectioned title="Settings" {sections} bind:current={section}>

@@ -50,6 +50,9 @@ pub enum Event {
         risk: String,
         reason: String,
         seconds: u64,
+        /// The automation whose unattended run is waiting, if it is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        automation: Option<String>,
     },
     /// Every route is briefly rate limited; the reply resumes after `seconds`.
     Waiting {
@@ -61,6 +64,23 @@ pub enum Event {
     ApprovalEnd {
         id: String,
         answer: String,
+    },
+    /// An automation run started, changed state or finished.
+    AutomationRun {
+        automation: i64,
+        run: i64,
+        status: String,
+    },
+    /// Something the owner should hear about even if OSCAR is in the background.
+    Notify {
+        title: String,
+        body: String,
+        automation: i64,
+        run: i64,
+    },
+    /// A conversation item OSCAR posted on its own.
+    Initiated {
+        message: Message,
     },
 }
 

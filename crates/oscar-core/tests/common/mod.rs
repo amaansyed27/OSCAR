@@ -187,6 +187,12 @@ fn read_request(socket: &mut TcpStream) -> Option<Value> {
             })
             .unwrap_or(0);
         if bytes.len() >= at + 4 + length {
+            // A GET (a watched page) is seen as {"get": "/path"}.
+            if length == 0 {
+                let head = String::from_utf8_lossy(&bytes[..at]).to_string();
+                let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                return Some(json!({ "get": path }));
+            }
             return serde_json::from_slice(&bytes[at + 4..]).ok();
         }
     }

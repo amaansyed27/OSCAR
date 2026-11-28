@@ -39,3 +39,11 @@ CREATE TABLE IF NOT EXISTS tool_rules(scope TEXT PRIMARY KEY, rule TEXT NOT NULL
 -- Every tool call, with arguments and results already redacted.
 CREATE TABLE IF NOT EXISTS tool_calls(id INTEGER PRIMARY KEY, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, origin TEXT NOT NULL, turn INTEGER, server TEXT NOT NULL DEFAULT '', tool TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, ok INTEGER NOT NULL, ms INTEGER NOT NULL, risk TEXT NOT NULL, decision TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tool_call_time ON tool_calls(created);
+-- Automations: what the owner confirmed (draft JSON), plus bookkeeping. Times are UTC RFC 3339.
+CREATE TABLE IF NOT EXISTS automations(id INTEGER PRIMARY KEY, draft TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'active', reason TEXT NOT NULL DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, next_run TEXT, digest TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+-- Every run, kept when the chat is cleared. Removed only with its automation.
+CREATE TABLE IF NOT EXISTS automation_runs(id INTEGER PRIMARY KEY, automation INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE, started TEXT NOT NULL, finished TEXT, status TEXT NOT NULL, cause TEXT NOT NULL, output TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, model TEXT NOT NULL DEFAULT '', message INTEGER);
+CREATE INDEX IF NOT EXISTS automation_run_time ON automation_runs(automation, started);
+-- What the model proposed in chat. Nothing runs until the owner confirms the card.
+CREATE TABLE IF NOT EXISTS automation_proposals(id INTEGER PRIMARY KEY, message INTEGER NOT NULL, draft TEXT NOT NULL, tainted INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', automation INTEGER, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+CREATE INDEX IF NOT EXISTS automation_proposal_message ON automation_proposals(message);

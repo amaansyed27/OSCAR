@@ -81,6 +81,9 @@ pub struct Message {
     pub score: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elapsed_ms: Option<f64>,
+    /// Set on items OSCAR posted on its own, such as "automation:3:17".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     pub attachments: Vec<AttachmentRef>,
 }
 

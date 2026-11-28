@@ -93,7 +93,7 @@ const shot = async (page, name) => {
     throw new Error(`timed out waiting for ${what}`);
   };
   const tools = async () => {
-    await page.locator(".rail .item").nth(2).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
     await page.locator(".inner h2", { hasText: "Connections" }).waitFor();
   };
   const section = async (i) => {
@@ -103,7 +103,7 @@ const shot = async (page, name) => {
   const serverRow = (name) => page.locator(".server", { has: page.locator(".head b", { hasText: new RegExp(`^${name}$`) }) });
   let replies = 0;
   const say = async (text) => {
-    await page.locator(".rail .item").nth(0).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
     await page.locator(".conversation").waitFor();
     replies = await page.locator(".turn .reply").count();
     await page.locator("textarea").fill(text);

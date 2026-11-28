@@ -221,6 +221,18 @@ impl Runtime {
     }
 
     /// Runs one MCP call through the owner's mode and rules, asking when needed.
+    /// How risky a tool is, as the gate would judge it. None if there is no such tool.
+    pub(crate) async fn mcp_tool_risk(&self, name: &str) -> Option<Risk> {
+        let server = server_of(name)?.to_owned();
+        let tool = self.mcp.tool(name)?;
+        let plain = tool.tool.clone();
+        let known = self
+            .read(move |s| Ok(crate::catalog::known_risk(&s.mcp_server(&server)?, &plain)))
+            .await
+            .ok()?;
+        Some(permission::mcp_risk(known, tool.claims_destructive))
+    }
+
     pub(crate) async fn mcp_call(
         &self,
         name: &str,
@@ -256,6 +268,11 @@ impl Runtime {
         };
         let values: Vec<String> = secrets.iter().map(|(_, v)| v.clone()).collect();
         let risk = permission::mcp_risk(known, tool.claims_destructive);
+        if crate::automations::engine::current().is_some_and(|t| t.run == 0) && risk != Risk::Read {
+            return Err(anyhow!(
+                "Only a tool that reads can be watched; {name} may change things."
+            ));
+        }
         let mut record = ToolCallRecord {
             origin: "turn".into(),
             turn: Some(turn),
@@ -349,17 +366,56 @@ impl Runtime {
             session_allowed: self.approvals.session.lock().unwrap().contains(scope),
             tainted,
         };
-        record.decision = match permission::decide(situation) {
+        let run = crate::automations::engine::current();
+        let granted = run.as_ref().is_some_and(|t| t.granted(scope, group));
+        let verdict = match &run {
+            Some(_) => permission::decide_unattended(situation, granted),
+            None => permission::decide(situation),
+        };
+        record.decision = match verdict {
             Verdict::Refuse => {
                 record.decision = "blocked by rule".into();
                 self.log_call(record.clone(), started).await;
                 return Err(anyhow!("The owner blocked this tool. Answer without it."));
             }
+            Verdict::Run if run.is_some() => match risk {
+                Risk::Read => "read (unattended)",
+                Risk::Egress => "look-up (unattended)",
+                _ => "granted on this automation",
+            }
+            .to_owned(),
             Verdict::Run => why_run(situation).to_owned(),
             Verdict::Ask => {
-                let reason = why_ask(situation);
-                match self.ask_owner(record, risk, &reason, cancel).await {
+                let reason = match &run {
+                    Some(t) if !situation.tainted && risk >= Risk::Write => format!(
+                        "{} runs unattended and was not given permission to change things with this tool.",
+                        t.name
+                    ),
+                    _ => why_ask(situation),
+                };
+                if let Some(t) = &run {
+                    self.waiting_for_owner(t, &record.tool, true).await;
+                }
+                let answer = self.ask_owner(record, risk, &reason, cancel).await;
+                if let Some(t) = &run {
+                    self.waiting_for_owner(t, &record.tool, false).await;
+                }
+                match answer {
                     Some(Answer::Once) => "approved once".into(),
+                    // During a run, "for this session" means this run only.
+                    Some(Answer::Session) if run.is_some() => {
+                        run.as_ref()
+                            .unwrap()
+                            .grants
+                            .lock()
+                            .unwrap()
+                            .push(scope.to_owned());
+                        "approved for this run".into()
+                    }
+                    Some(Answer::Always) if run.is_some() && risk != Risk::Destructive => {
+                        self.grant(run.as_ref().unwrap(), scope).await?;
+                        "granted on this automation".into()
+                    }
                     Some(Answer::Session) => {
                         self.approvals
                             .session
@@ -391,6 +447,11 @@ impl Runtime {
                 }
             }
         };
+        if risk >= Risk::Write {
+            if let Some(t) = &run {
+                t.changed.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
         Ok(())
     }
 
@@ -413,8 +474,14 @@ impl Runtime {
             .lock()
             .unwrap()
             .insert(id.clone(), tx);
-        let wait = *self.approvals.wait.lock().unwrap();
+        let run = crate::automations::engine::current();
+        // Nobody is watching an automation, so its question waits longer than a chat turn's.
+        let wait = match &run {
+            Some(_) => *self.automations.approval_wait.lock().unwrap(),
+            None => *self.approvals.wait.lock().unwrap(),
+        };
         self.emit(Event::Approval {
+            automation: run.map(|t| t.name),
             id: id.clone(),
             turn,
             tool: record.tool.clone(),
@@ -450,6 +517,14 @@ impl Runtime {
     /// Records any tool call, built-in or not. Logging never fails a turn.
     pub(crate) async fn log_call(&self, mut record: ToolCallRecord, started: Instant) {
         record.ms = started.elapsed().as_millis() as i64;
+        if let Some(t) = crate::automations::engine::current() {
+            record.origin = t.origin();
+            record.turn = None;
+        }
+        // So a folder watch doesn't fire on OSCAR's own change.
+        if record.risk != "read" && record.risk != "egress" {
+            crate::automations::watch::note_own_writes(&record.arguments);
+        }
         let _ = self.db(move |s| s.log_tool_call(&record)).await;
     }
 }

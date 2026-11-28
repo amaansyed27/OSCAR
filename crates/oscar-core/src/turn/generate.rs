@@ -201,7 +201,7 @@ impl Runtime {
         }
         unreachable!("the last step offers no tools")
     }
-    async fn web_allowed(&self) -> bool {
+    pub(crate) async fn web_allowed(&self) -> bool {
         let mode = self.settings().await.map(|s| s.search_mode);
         mode.is_ok_and(|m| m != SearchMode::Off) && self.platform.credential("tavily", None).is_ok()
     }

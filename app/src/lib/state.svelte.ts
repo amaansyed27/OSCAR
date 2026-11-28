@@ -1,8 +1,8 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Activity, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Activity, Automation, PoolUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
-export type Page = "conversation" | "memories" | "tools" | "settings";
+export type Page = "conversation" | "memories" | "automations" | "tools" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
 
 export interface LiveStep {
@@ -18,6 +18,8 @@ export interface Approval {
   arguments: string;
   risk: Risk;
   reason: string;
+  /** The automation whose unattended run is asking, if it is one. */
+  automation?: string;
   /** When the request lapses, in ms since the epoch. */
   until: number;
 }
@@ -53,6 +55,14 @@ class App {
   usage = $state<ProviderUsage[]>([]);
   /** Live readings for the Tools rail item and its sections. */
   tools = $state({ ready: 0, skills: 0, calls: 0 });
+  automations = $state<Automation[]>([]);
+  /** Automation id → the run going now. */
+  running = $state<Record<string, number>>({});
+  /** A run a toast or the tray asked to show; the Automations page opens it. */
+  openRun = $state<{ automation: number; run: number } | null>(null);
+  pool = $state<PoolUsage | null>(null);
+  /** Which Settings section to open next (the rail's usage meter opens Usage). */
+  settingsSection = $state<string | null>(null);
   #api!: Bridge;
 
   get theme(): "light" | "dark" {
@@ -129,6 +139,25 @@ class App {
     this.ready = true;
     void this.loadUsage();
     void this.loadTools();
+    void this.loadAutomations();
+    void this.loadPool();
+  }
+  async loadAutomations() {
+    const a = await this.call("automations", null).catch(() => null);
+    if (a) Object.assign(this, { automations: a.automations, running: a.running });
+  }
+  /** The free pool and OSCAR's own windows. */
+  async loadPool() {
+    this.pool = await this.call("usagePool", null).catch(() => this.pool);
+  }
+  /** What the Automations rail item says: who needs the owner, else when the next run is. */
+  get automationsReading(): string {
+    if (this.approvals.some((a) => a.automation)) return "needs you";
+    const running = Object.keys(this.running).length;
+    if (running) return `${running} running`;
+    const next = this.automations.filter((a) => a.state === "active" && a.nextRun).map((a) => utc(a.nextRun!)).sort((a, b) => +a - +b)[0];
+    if (next) return next.toDateString() === new Date().toDateString() ? next.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : next.toLocaleDateString(undefined, { weekday: "short" });
+    return this.automations.length ? `${this.automations.length}` : "";
   }
   async loadDetails(id: number) {
     const d = await this.#api.call("responseDetails", id).catch(() => null);
@@ -164,6 +193,9 @@ class App {
   call: Bridge["call"] = async (action, arg) => (await bridge).call(action, arg);
   openLink(url: string) {
     this.#api.openLink(url);
+  }
+  async autostart(enabled?: boolean) {
+    return (await bridge).autostart(enabled);
   }
   async refresh() {
     const [models, providers, status, settings] = await Promise.all([
@@ -255,6 +287,8 @@ class App {
         void this.#api.call("tasks", null).then((t) => (this.tasks = t)).catch(() => {});
         void this.loadUsage();
         void this.loadTools();
+        void this.loadPool();
+        void this.loadAutomations();
         break;
       case "memory":
         void this.#api.call("status", null).then((s) => (this.status = s)).catch(() => {});
@@ -276,6 +310,19 @@ class App {
         this.approvals = [...this.approvals, { ...rest, until: Date.now() + seconds * 1000 }];
         break;
       }
+      case "automation-run":
+        void this.loadAutomations();
+        if (!["running", "waiting"].includes(e.status)) void this.loadPool();
+        break;
+      case "initiated":
+        this.rows = [...this.rows.filter((r) => r.id !== e.message.id), e.message];
+        break;
+      case "open-run":
+        this.page = "automations";
+        this.openRun = e.automation ? { automation: e.automation, run: e.run } : null;
+        break;
+      case "notify":
+        break;
       case "approval-end":
         this.approvals = this.approvals.filter((a) => a.id !== e.id);
         break;

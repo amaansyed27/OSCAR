@@ -73,6 +73,24 @@ pub enum Action {
     SaveMcpServer(crate::store::ServerForm),
     RemoveMcpServer(String),
     TrustMcpServer(String),
+
+    // Automations
+    Automations,
+    UsagePool,
+    SaveAutomation(crate::automations::Save),
+    SetAutomationPaused(AutomationPause),
+    /// Starts a run now; its progress arrives as events.
+    RunAutomation(i64),
+    /// Stops the automation's current run.
+    StopAutomationRun(i64),
+    DeleteAutomation(i64),
+    AutomationRuns(RunsQuery),
+    /// The confirmation cards a reply carries.
+    AutomationProposals(i64),
+    ConfirmProposal(ConfirmProposal),
+    DismissProposal(i64),
+    /// Debug builds only: moves the automation clock forward, as if the PC had slept.
+    JumpClock(i64),
     /// What a message would carry in MCP tool schemas: estimated tokens as given and as sent.
     ToolBudget(String),
     SetToolRule(ToolRule),
@@ -108,6 +126,33 @@ pub struct AddConnector {
     pub name: String,
     #[serde(default)]
     pub folder: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AutomationPause {
+    pub id: i64,
+    pub paused: bool,
+}
+#[derive(Debug, Deserialize)]
+pub struct ConfirmProposal {
+    pub id: i64,
+    /// The tools the owner ticked, from those the proposal asked for.
+    #[serde(default)]
+    pub grants: Vec<String>,
+    /// The draft as the owner edited it, if they did.
+    #[serde(default)]
+    pub draft: Option<crate::automations::Draft>,
+}
+/// automation 0 means every automation.
+#[derive(Debug, Deserialize)]
+pub struct RunsQuery {
+    #[serde(default)]
+    pub automation: i64,
+    #[serde(default = "forty")]
+    pub limit: i64,
+}
+fn forty() -> i64 {
+    40
 }
 
 /// `scope` is a full tool name or `server:<name>`; no rule clears it.

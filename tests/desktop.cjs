@@ -112,14 +112,14 @@ const step = (name) => console.log(`ok - ${name}`);
     assert.equal(last.role === "assistant" && last.status, "complete", "the waited reply completes");
     step("a brief provider limit shows a countdown and the reply resumes");
 
-    await page.locator(".rail .item").nth(1).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Memories\"))").click();
     await page.locator(".memories h1").waitFor();
-    await page.locator(".rail .item").nth(2).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
     for (const [i, title] of ["Connections", "Skills and plugins", "Activity"].entries()) {
       await page.locator(".sections button").nth(i).click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }
-    await page.locator(".rail .item").nth(3).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
     for (const [i, title] of ["Providers and keys", "Models", "Usage", "Memory and privacy", "About you", "Appearance"].entries()) {
       await page.locator(".sections button").nth(i).click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
@@ -132,7 +132,7 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.locator(".themes button", { hasText: "Follow Windows" }).click();
     step("the theme follows the choice");
 
-    await page.locator(".rail .item").nth(0).click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
     await page.locator("header .tool", { hasText: "Clear view" }).click();
     await page.locator("header .tool.strong").click();
     await page.locator(".empty h1").waitFor();

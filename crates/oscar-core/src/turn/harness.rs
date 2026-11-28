@@ -113,7 +113,18 @@ pub(crate) fn offered(
             ),
         });
     }
+    if wants_automation(&intake.text) {
+        tools.push(crate::automations::propose::spec());
+    }
     tools
+}
+
+/// Only offered when the message sounds like something for later, so other turns don't pay for it.
+fn wants_automation(text: &str) -> bool {
+    static WORDS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(remind|reminder|every|each (day|week|morning|evening|hour|monday|month)|daily|weekly|hourly|monthly|schedule|automat\w*|routine|watch|monitor|keep an eye|let me know when|tell me when|notify|tomorrow|tonight|at \d{1,2}(:\d\d)?\s*(am|pm)?|in \d+ (minutes?|hours?|days?)|when .{1,40} changes?)\b").unwrap()
+    });
+    WORDS.is_match(text)
 }
 
 /// The result the model reads, cut to fit, and the step the owner sees.
@@ -300,6 +311,17 @@ impl Runtime {
                 }),
                 Err(e) => ("Looked at a file".into(), Err(e.into())),
             },
+            crate::automations::propose::TOOL => {
+                let name = serde_json::from_str::<Value>(&call.arguments)
+                    .ok()
+                    .and_then(|v| v["name"].as_str().map(|n| truncate(n, 60)))
+                    .unwrap_or_default();
+                (
+                    format!("Proposed an automation: {name}"),
+                    self.propose_automation(&call.arguments, found.turn, found.tainted)
+                        .await,
+                )
+            }
             other => (
                 format!("Unknown tool {other}"),
                 Err(anyhow!("There is no tool called {other}.")),

@@ -6,6 +6,7 @@ mod harness;
 mod intake;
 mod persist;
 mod prompt;
+pub(crate) mod unattended;
 
 use crate::{
     action::SendMessage,

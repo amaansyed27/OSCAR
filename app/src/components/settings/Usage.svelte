@@ -6,6 +6,7 @@
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import type { ModelUsage, ProviderUsage } from "../../lib/types";
+  import Pool from "./Pool.svelte";
 
   const endpoints = new Set(["openrouter", "ollama", "tavily"]);
   let now = $state(Date.now());
@@ -67,6 +68,8 @@
 
 <h2>Usage</h2>
 <p class="lede">What OSCAR has used of each free allowance today. A key that runs out rests until its limit resets, and the next model in line answers.</p>
+
+<Pool />
 
 {#if !shown.length}
   <p class="empty">Nothing used yet. Each request you send appears here.</p>

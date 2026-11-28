@@ -128,7 +128,7 @@ impl Runtime {
 }
 
 impl Plan {
-    fn new(targets: Vec<crate::providers::Target>, decision: routing::Decision) -> Self {
+    pub(super) fn new(targets: Vec<crate::providers::Target>, decision: routing::Decision) -> Self {
         Self {
             budget: targets[0].spec.input_budget(),
             targets,
