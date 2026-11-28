@@ -2,6 +2,18 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-28 — 0.5.0 tools, automations and richer replies
+
+- Semantic recall: memories and compacted points get vectors from a local Model2Vec model in sqlite-vec; recall falls back to words when the model is missing. Corrected and forgotten facts lose their vectors in the same write.
+- MCP servers over stdio and HTTP on the official rmcp SDK, Agent Skills (`SKILL.md`) and Claude Code-style plugins (skills and MCP servers only; hooks, commands, agents and native code are refused). A changed tool description holds its server until trusted again. A tool budget sends only relevant servers above a token limit, with `more_tools` to load another.
+- Permissions: Ask, Secure and Full modes decided by a pure check that the model, router and tool output can't influence. Approval cards with a time limit; every call in Activity.
+- Automations: reminders, cron schedules, folder and page watches, created from a form or proposed in conversation and confirmed on a card. Unattended runs read freely and wait for approval to change anything; budgets, retries, pause after failures, missed-run policy, and a usage guard that defers or pauses before free capacity runs out. Tray, toast notifications and opt-in launch at login.
+- Usage v2: every number labelled measured, counted or estimated; free capacity across the Auto pool.
+- Richer replies: the canvas (edit, change a selection, versions and restore, download, sandboxed HTML preview); select-to-explain; edit and resend, branch, regenerate with another model, export; a visuals setting (more, default, less, off); MCP App pages in a sandboxed frame whose tool calls go through the same permissions.
+- Personalisation in fixed layers (message, area instructions, global instructions, characteristics, base style), with a "why" view per reply.
+- Prompt: an exact example of an `oscar-ui` block (models copied the old description's wording into the fence); every view must carry `"version":1` and plain JSON; "fewer headers" now asks for prose with no Markdown headers or bold lines in their place. On a 30-prompt eval gpt-oss-120b went from 25 to 30 of 30 checks.
+- Schema version 6.
+
 ## 2026-11-26 — 0.4.0 rebuild
 
 - Split OSCAR into a typed Rust core (`crates/oscar-core`) with no knowledge of windows, and a thin Tauri shell. One command carries typed actions; one event stream carries typed events.

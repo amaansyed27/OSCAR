@@ -1,7 +1,7 @@
 # OSCAR — Vision Status Checklist
 
 **Repository:** [amaansyed27/OSCAR](https://github.com/amaansyed27/OSCAR)  
-**Current implementation:** version 0.4.0, Tauri 2/Rust Windows Desktop with a Svelte interface, on branch `rebuild/v0.4`. See the v0.4 section at the end. Owner approval and installer acceptance remain pending.
+**Current implementation:** version 0.5.0, Tauri 2/Rust Windows Desktop with a Svelte interface, on branch `feat/v0.5`. See the v0.4 and v0.5 sections at the end. Owner approval and installer acceptance remain pending.
 **Starting baseline:** Fresh repository, documentation first.  
 **Truth rule:** An unchecked broad capability box means **not yet fully implemented, verified and accepted in this new repository**. Scoped engineering results are recorded below; they do not imply acceptance of the whole capability. It does **not** imply the legacy OSCAR codebase lacked the feature. Reuse is possible after an explicit evaluation.
 
@@ -210,7 +210,7 @@ Actual screenshots cover all three populated pages in both themes at 1536×900 a
 - [x] Attachment import and previews, native interactive response rendering and profile persistence checked in Tauri. Captured both themes and a narrow window.
 - [x] Clear Chat preserves recall and the full archive. Verified token and idle compaction, original source retention, correction and forget isolation, and bounded retrieval over 100,001 synthetic records.
 
-The 50 Rust checks, Clippy, desktop integration and release smoke passed. Broad provider and model coverage remains conditional on account-level verification. The [evaluation](docs/SLICE02-EVALUATION.md) records measured results, open gaps and screenshots.
+The 50 Rust checks, Clippy, desktop integration and release smoke passed. Broad provider and model coverage remains conditional on account-level verification. The Slice 02 evaluation (removed in 0.5; it is in git history before commit fe546ea) recorded measured results, open gaps and screenshots.
 
 
 ## Slice 02 follow-through — Settings and cloud verification (2026-11-10)
@@ -231,3 +231,13 @@ Engineering results, not owner acceptance. Boxes above stay unchecked until the 
 - **Memory / LRA.** Exact-span memory, corrections, forgetting with paraphrase removal, model-led learning and compaction, approved-provider background work. 22/24 recall on a 300-turn history against 13/24 for v0.3; live forgetting proofs pass 4 of 4 runs ([LRA.md](docs/LRA.md)). Open: word-based recall over large memory sets; a local embedding model is approved, not added.
 - **Routing.** Live model check on the owner's keys (26 models confirmed on 2026-11-26 across GroqCloud, NVIDIA, Google AI Studio and OpenRouter), per-provider billing rules, Auto modes on checked models only, quota from provider headers, opt-in key rotation.
 - **Desktop.** New Svelte/TypeScript interface: Conversation, Memories, Settings, first-run key setup, every error and limit state designed, both themes. Verified with a fixture-model desktop test and a live conversation that switched models mid-way and kept its memory.
+
+## v0.5 tools, automations and richer replies (2026-11-28)
+
+Engineering results, not owner acceptance. Boxes above stay unchecked.
+
+- **Memory / LRA.** Hybrid recall: local Model2Vec vectors in sqlite-vec beside word matching, falling back to words when the model is missing. Recall at 0, 300 and 1,000 memories in [LRA.md](docs/LRA.md).
+- **External capabilities.** MCP servers (stdio and HTTP), Agent Skills and skill-and-MCP plugins. Ask, Secure and Full permission modes decided outside the model; changed tool descriptions hold a server until trusted. MCP App pages run in a sandboxed frame and their calls go through the same approvals.
+- **Automations.** Reminders, schedules, folder and page watches, run only while OSCAR runs, with budgets, retries and a usage guard. Unattended runs wait for approval before changing anything.
+- **Desktop.** Canvas with versions and a sandboxed HTML preview, select-to-explain, edit/branch/regenerate/export, a visuals setting, layered personalisation with a "why" view. Verified with fixture-model desktop tests; MCP Apps and the preview sandbox also checked in the running app.
+- **Reply quality.** A 30-prompt eval with fixed checks and a free-model rubric (noisy); results and shortfalls in the final report. No parity claim with other assistants.

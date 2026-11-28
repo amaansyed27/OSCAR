@@ -41,7 +41,14 @@ One confident accent (terracotta) for action and focus; sage for success and ver
 ## Hierarchy per screen
 - **Conversation:** the words first; then what OSCAR is doing (Orb and activity); then the composer; navigation last.
 - **Memories:** what OSCAR knows about the owner, grouped and searchable; each fact shows its source and can be corrected or forgotten in place; history search beside it.
+- **Tools:** each server, skill and plugin as a compact row with its live state (running, stopped, held for a changed description); the permission mode and what it lets run come before any list.
+- **Automations:** what will run next and when, then each routine with its trigger, last run and budget; the screen says plainly that routines run only while OSCAR runs.
+- **Canvas:** the text first, versions as a quiet picker, the selection change as one line at the foot. A preview replaces the editor in place, on white, because it is the page's own surface.
+- **Untrusted pages and approvals:** a page from a server sits in a captioned frame that says it is sandboxed; its approval card sits above it, never over or under it, and arms after a moment so a click meant for the page can't allow a call.
 - **Settings:** a few clear areas: Models (what answers, what it costs, what is verified), Keys, Memory and privacy, Personalisation, Appearance. Each area shows its current state before any control.
+
+## Model views
+Models describe a view as `oscar-ui` JSON; OSCAR draws it with its own components in its own type and tokens. The visuals setting (more, default, less, off) decides how readily replies use one. Nothing the model writes is executed in the window.
 
 ## Chosen direction (2026-11-26)
 The owner chose a mix of the three explorations in `design/explorations/`: A's reply column with a margin that annotates each reply (what OSCAR did, what it remembered, sources), B's Orb beside the composer narrating its real state, and C's open work and quota on the empty screen. The rail is flush to the window edge, floats open on hover and can be pinned. Built in `app/`; screenshots of every state come from `npm run ui:shots`.

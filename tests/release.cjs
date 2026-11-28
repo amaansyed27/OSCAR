@@ -15,8 +15,9 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-20b";
 
 (async () => {
   assert(fs.existsSync(exe), "build first: npm run build");
-  const installer = fs.readdirSync(bundle).find((f) => f.endsWith("-setup.exe"));
-  assert(installer, "the NSIS installer exists");
+  const version = require("../package.json").version;
+  const installer = fs.readdirSync(bundle).find((f) => f.endsWith(`_${version}_x64-setup.exe`));
+  assert(installer, `the NSIS installer for ${version} exists`);
   const app = await desktop.launch({ executablePath: exe, env: { ...process.env, OSCAR_DATA_DIR: data } });
   const page = await app.firstWindow();
   const errors = [];

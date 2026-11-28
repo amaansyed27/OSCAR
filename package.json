@@ -1,6 +1,6 @@
 {
   "name": "oscar",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "OSCAR Desktop conversation and local memory",
   "scripts": {
     "start": "tauri dev",
@@ -11,8 +11,11 @@
     "ui:build": "vite build",
     "ui:dev": "vite",
     "ui:check": "svelte-check --tsconfig app/tsconfig.json",
+    "test:formula": "node --experimental-strip-types tests/formula.test.mjs",
     "test:tools-ui": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-tools-ui.cjs",
     "test:automations-ui": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-automations-ui.cjs",
+    "test:rich-ui": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-rich-ui.cjs",
+    "test:mcp-apps": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-mcp-apps-live.cjs",
     "test:live": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-chat.cjs",
     "ui:shots": "node tests/ui-shots.cjs",
     "test:release": "node tests/release.cjs"
