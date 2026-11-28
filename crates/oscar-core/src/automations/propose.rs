@@ -85,6 +85,7 @@ fn draft(a: Args) -> Result<(Draft, Vec<String>)> {
         budget: Budget::default(),
         notify: a.notify.unwrap_or_default(),
         missed: a.missed.unwrap_or_default(),
+        model: String::new(),
     };
     super::check(&d)?;
     let mut asked = a.may_change;

@@ -5,6 +5,7 @@
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import { blank, cronWords, toolWords } from "../../lib/automations";
+  import { price } from "../../lib/models";
   import type { Automation, Draft, Trigger } from "../../lib/types";
 
   let { automation, done, cancel, initial, offer, submit }: {
@@ -30,6 +31,8 @@
   let query = $state(d.trigger.kind === "poll" && d.trigger.source.kind === "search" ? d.trigger.source.query : "");
   let every = $state(d.trigger.kind === "poll" ? d.trigger.everyMinutes : 60);
   let scopes = $state<string[]>([]);
+  /** Checked free models that call tools: the ones a run can rely on. */
+  const runnable = $derived(app.models.filter((m) => m.enabled && m.verified && m.tools !== false && price(m).free));
   let problem = $state("");
   let saving = $state(false);
   $effect(() => {
@@ -112,6 +115,13 @@
   <fieldset class="pair">
     <label><span>Tell me</span>
       <select class="field" bind:value={d.notify}><option value="always">After every run</option><option value="problems">Only when something goes wrong</option><option value="never">Never</option></select>
+    </label>
+    <label><span>Model</span>
+      <select class="field" bind:value={d.model}>
+        <option value={undefined}>Same as the conversation</option>
+        {#each runnable as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+        {#if d.model && !runnable.some((m) => m.id === d.model)}<option value={d.model}>{d.model}</option>{/if}
+      </select>
     </label>
     <label><span>If OSCAR was closed at run time</span>
       <select class="field" bind:value={d.missed}><option value="once">Run once when it's back</option><option value="skip">Skip it</option></select>

@@ -97,6 +97,9 @@ pub struct Automations {
     pub(crate) watches: Mutex<HashMap<i64, super::watch::Watch>>,
     /// automation id → when its last run ended, so a folder watch can ignore its own writes.
     ended: Mutex<HashMap<i64, std::time::Instant>>,
+    /// The automation clock and a monotonic instant at the last tick, to notice the wall
+    /// clock moving backwards (a manual change or a time sync).
+    last_tick: Mutex<Option<(DateTime<Utc>, std::time::Instant)>>,
 }
 impl Automations {
     /// automation id → its run in progress.
@@ -129,6 +132,7 @@ impl Default for Automations {
             retry_base: Mutex::new(Duration::from_secs(30)),
             watches: Default::default(),
             ended: Default::default(),
+            last_tick: Default::default(),
         }
     }
 }
@@ -151,6 +155,7 @@ impl Runtime {
     pub async fn start_automations(&self) -> Result<()> {
         let now = stamp(self.now());
         self.db(move |s| s.close_interrupted_runs(&now)).await?;
+        self.realign_schedules().await?;
         for a in self.read(|s| s.automations()).await? {
             if a.state == "active" {
                 self.watch(&a);
@@ -162,6 +167,18 @@ impl Runtime {
     /// Starts whatever is due. Called every couple of seconds while OSCAR runs.
     pub async fn automation_tick(&self) -> Result<()> {
         let now = self.now();
+        let went_back = {
+            let mut last = self.automations.last_tick.lock().unwrap();
+            let back = last.is_some_and(|(wall, mono)| {
+                let expected = wall + Span::from_std(mono.elapsed()).unwrap_or_default();
+                now < expected - Span::seconds(30)
+            });
+            *last = Some((now, std::time::Instant::now()));
+            back
+        };
+        if went_back {
+            self.realign_schedules().await?;
+        }
         let due = {
             let at = stamp(now);
             self.read(move |s| s.due_automations(&at)).await?
@@ -200,6 +217,29 @@ impl Runtime {
                 self.spawn_poll(a, cause);
             } else {
                 self.spawn_run(id, cause, None);
+            }
+        }
+        Ok(())
+    }
+
+    /// After the clock moved back, stored next runs lie too far ahead. A stored time later
+    /// than the trigger's next time from now can only mean that, so it is recomputed.
+    pub async fn realign_schedules(&self) -> Result<()> {
+        let now = self.now();
+        for a in self.read(|s| s.automations()).await? {
+            let Some(stored) = a.next_run.as_deref() else {
+                continue;
+            };
+            let Ok(stored) = DateTime::parse_from_rfc3339(stored) else {
+                continue;
+            };
+            let zone = schedule::zone(&a.draft.zone)?;
+            let Some(fresh) = schedule::next(&a.draft.trigger, zone, now)? else {
+                continue;
+            };
+            if stored.with_timezone(&Utc) > fresh {
+                let (id, next) = (a.id, stamp(fresh));
+                self.db(move |s| s.set_next_run(id, Some(&next))).await?;
             }
         }
         Ok(())
@@ -658,16 +698,30 @@ impl Runtime {
         if matches!(a.draft.trigger, super::Trigger::Reminder { .. }) {
             return None; // a reminder makes no model call
         }
+        // Judge only the models this run may use; see `pool::share_for`.
         let platform = self.platform.clone();
-        let pool = tokio::task::spawn_blocking(move || platform.pool())
-            .await
-            .ok()?
-            .ok()?;
-        let fraction = pool["fraction"].as_f64()?;
-        let figures = format!(
-            "{} of {} requests left, measured",
-            pool["left"], pool["limit"]
-        );
+        let settings = self.settings().await.ok()?;
+        let d = a.draft.clone();
+        let (left, limit) = tokio::task::spawn_blocking(move || {
+            let model = if d.model.is_empty() {
+                &settings.model
+            } else {
+                &d.model
+            };
+            let (targets, _) = platform
+                .targets(model, &d.instructions, false, false, None)
+                .ok()?;
+            let models: Vec<String> = targets
+                .iter()
+                .filter(|t| d.budget.cost > 0. || t.spec.free)
+                .map(|t| t.spec.id.clone())
+                .collect();
+            pool::share_for(&platform.pool().ok()?, &models)
+        })
+        .await
+        .ok()??;
+        let fraction = left as f64 / limit as f64;
+        let figures = format!("{left} of {limit} requests left, measured");
         let id = a.id;
         if fraction <= pool::PAUSE_AT {
             let why = format!("Paused: the free pool is nearly used up ({figures}). Resume it when there is room.");

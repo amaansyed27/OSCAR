@@ -46,6 +46,13 @@ impl Runtime {
         }
         answer = ground_references(&answer, &gathered.documents);
         let total_ms = intake.started.elapsed().as_secs_f64() * 1000.;
+        let settings = self.settings().await?;
+        let style = crate::personal::layers(&settings.personalization, &intake.text);
+        let visuals = if settings.rich_ui {
+            settings.personalization.visuals.clone()
+        } else {
+            "off".into()
+        };
         let details = json!({
             "elapsed_ms": total_ms,
             "foreground_requests": requests,
@@ -57,7 +64,12 @@ impl Runtime {
             "attachments": intake.attachments,
             "usage": draft.usage,
             "activity": gathered.activity,
+            "apps": gathered.apps,
             "route": plan.targets.iter().map(|t| &t.spec.id).collect::<Vec<_>>(),
+            "style": style,
+            "visuals": visuals,
+            "model_override": intake.model,
+            "aside": intake.origin,
         });
         self.db(move |s| {
             let context = &prompt.context;
@@ -76,7 +88,10 @@ impl Runtime {
                 let mut seen = context.memory_ids(s)?;
                 seen.extend(&gathered.recalled_memories);
                 s.note_memories(draft.id, &seen)?;
-                s.grow_episode(count(&intake.text) + count(&answer))?;
+                // An aside is kept apart from the conversation: no episode, no learning.
+                if intake.origin.is_none() {
+                    s.grow_episode(count(&intake.text) + count(&answer))?;
+                }
                 if let Some(ms) = draft.first_token_ms {
                     note_latency(s, usage, ms)?;
                 }
@@ -106,7 +121,9 @@ impl Runtime {
                         context.revision
                     ],
                 )?;
-                s.enqueue(intake.id)?;
+                if intake.origin.is_none() {
+                    s.enqueue(intake.id)?;
+                }
                 s.set("last_active", chrono::Utc::now().timestamp_millis())?;
                 Ok(())
             })?;

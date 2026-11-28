@@ -27,6 +27,13 @@
   $effect(() => {
     void app.call("draft", null).then((d) => (text ||= d ?? "")).catch(() => {});
   });
+  // Text a page offered (an MCP App's message): it waits here, never sent for the owner.
+  $effect(() => {
+    if (!app.prefill) return;
+    text = app.prefill;
+    app.prefill = "";
+    box?.focus();
+  });
   let draftTimer: ReturnType<typeof setTimeout>;
   $effect(() => {
     const t = text;

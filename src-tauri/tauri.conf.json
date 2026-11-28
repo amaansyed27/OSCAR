@@ -19,11 +19,12 @@
         "width": 1280,
         "height": 900,
         "minWidth": 600,
-        "minHeight": 520
+        "minHeight": 520,
+        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; frame-src mcpapp: http://mcpapp.localhost; object-src 'none'; base-uri 'none'",
       "capabilities": [
         {
           "identifier": "main",

@@ -83,6 +83,31 @@ impl Platform {
     }
 }
 
+/// What is left for a run that may use only `models`, as (left, limit). None when any of
+/// them reports nothing: OSCAR can't tell it is short, so a run is never held back on a
+/// guess, nor because some other provider in the pool is low. A shared allowance counts once.
+pub fn share_for(pool: &Value, models: &[String]) -> Option<(i64, i64)> {
+    let mut members = pool["members"]
+        .as_array()?
+        .iter()
+        .filter(|m| models.iter().any(|id| m["model"] == id.as_str()))
+        .peekable();
+    members.peek()?;
+    let (mut left, mut limit, mut shared) = (0, 0, false);
+    for m in members {
+        let (l, c) = (m["left"].as_i64()?, m["limit"].as_i64()?);
+        if m["source"] == "measured, shared" {
+            if shared {
+                continue;
+            }
+            shared = true;
+        }
+        left += l.max(0);
+        limit += c.max(0);
+    }
+    (limit > 0).then_some((left, limit))
+}
+
 /// OSCAR's own rolling windows, counted from its ledger (not the providers' windows), with
 /// the part automations used. Tokens are "measured" only when every reply in the window
 /// carried the provider's counts.
@@ -144,4 +169,32 @@ pub fn history(store: &crate::store::Store, now: i64, days: i64) -> Result<Value
         }));
     }
     Ok(json!(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn pool() -> Value {
+        json!({"members": [
+            {"model": "groq-a", "left": 2, "limit": 1000, "source": "measured"},
+            {"model": "nvidia-b", "left": null, "limit": null, "source": "not reported"},
+            {"model": "or-c", "left": 40, "limit": 50, "source": "measured, shared"},
+            {"model": "or-d", "left": 40, "limit": 50, "source": "measured, shared"},
+        ]})
+    }
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+    #[test]
+    fn only_the_runs_own_models_count_and_unknown_never_holds_a_run() {
+        let p = pool();
+        // Groq alone is nearly empty: hold.
+        assert_eq!(share_for(&p, &ids(&["groq-a"])), Some((2, 1000)));
+        // Groq low but NVIDIA (reports nothing) can take the run: never held on a guess.
+        assert_eq!(share_for(&p, &ids(&["groq-a", "nvidia-b"])), None);
+        // OpenRouter's shared allowance counts once.
+        assert_eq!(share_for(&p, &ids(&["or-c", "or-d"])), Some((40, 50)));
+        // Models outside the pool say nothing.
+        assert_eq!(share_for(&p, &ids(&["elsewhere"])), None);
+    }
 }

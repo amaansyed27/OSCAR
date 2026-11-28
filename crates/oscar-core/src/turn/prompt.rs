@@ -1,6 +1,6 @@
 //! Assembles one prompt that fits, or explains why it cannot.
 use super::{Gathered, Intake, Plan, Prompt};
-use crate::{providers::routing, runtime::Runtime, text::count};
+use crate::{runtime::Runtime, text::count};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
@@ -18,7 +18,7 @@ Decide which evidence bears on the question before answering, and compare dates 
 
 Memory learns from conversation after you reply. When the owner asks you to remember, correct or forget something and you have the change_memory tool, use it, and say it is done only when the tool confirms. Otherwise say it will be updated. You cannot act on other apps.
 
-Write readable Markdown. When an interactive view helps, add a block fenced as ```oscar-ui holding JSON: {"version":1,"type":"table|chart|comparison|timeline|calculator|checklist|slider","title":"...", data or items}. Never write scripts or HTML."#;
+Write readable Markdown. An interactive view is a block fenced as ```oscar-ui holding JSON {"version":1,"type":...,"title":...}. Types: table and comparison {columns,rows}; chart {data:[{label,value}]}; timeline {items:[{date,text}]}; checklist {items}; calculator {operation:"sum|product|compound|loan",inputs:[{label,value,unit}]}; slider {label,min,max,step,value,unit}; form {fields:[{id,label,kind:"text|number|choice",options}],submit} to ask the owner structured questions; choices {question,options} for a quick pick; explainer {variables:[{id,label,min,max,step,value}],formula,result} where formula is arithmetic over the variable ids. Never write scripts or HTML outside a fenced code block."#;
 
 impl Runtime {
     pub(super) async fn assemble(
@@ -28,11 +28,18 @@ impl Runtime {
         gathered: &Gathered,
     ) -> Result<Prompt> {
         let budget = plan.budget;
+        let message = intake.text.clone();
         let (cap, personal) = self
             .read(move |s| {
                 let settings = s.settings();
                 let cap = settings.input_tokens.clamp(2048, 32000).min(budget);
-                Ok((cap, routing::personalization(&settings.personalization)))
+                let p = &settings.personalization;
+                let visuals = if settings.rich_ui {
+                    p.visuals.as_str()
+                } else {
+                    "off"
+                };
+                Ok((cap, crate::personal::compose(p, visuals, &message)))
             })
             .await?;
         // Without the date, models fill in the year they were trained in.

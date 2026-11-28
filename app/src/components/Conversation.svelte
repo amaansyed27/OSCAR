@@ -13,6 +13,7 @@
   import Orb from "./Orb.svelte";
   import Turn from "./Turn.svelte";
   import Initiated from "./Initiated.svelte";
+  import SetAside from "./SetAside.svelte";
 
   let text = $state("");
   let picking = $state(false);
@@ -24,8 +25,18 @@
   const days = $derived.by(() => {
     const rows = [...app.rows].sort((a, b) => a.id - b.id);
     // Items OSCAR posted on its own (an automation's result) stand alone, never as a reply.
-    const turns: { user?: Message; reply?: Message; initiated?: Message }[] = [];
+    type T = { user?: Message; reply?: Message; initiated?: Message; aside?: { rows: Message[]; by: number } };
+    const turns: T[] = [];
     for (const r of rows) {
+      // Questions about a reply sit under it (asidesFor), not in the stream.
+      if (r.origin?.startsWith("aside:")) continue;
+      // Turns set aside by an edit or a branch fold together.
+      if (r.superseded_by) {
+        const last = turns.at(-1);
+        if (last?.aside && last.aside.by === r.superseded_by) last.aside.rows.push(r);
+        else turns.push({ aside: { rows: [r], by: r.superseded_by } });
+        continue;
+      }
       if (r.origin) turns.push({ initiated: r });
       else if (r.role === "user") turns.push({ user: r });
       else {
@@ -36,14 +47,33 @@
     }
     const out: { label: string; turns: typeof turns }[] = [];
     for (const t of turns) {
-      const label = dayLabel((t.user ?? t.initiated)!.created);
+      const label = dayLabel((t.user ?? t.initiated ?? t.aside!.rows[0]!).created);
       if (out.at(-1)?.label !== label) out.push({ label, turns: [] });
       out.at(-1)!.turns.push(t);
     }
     return out;
   });
+  const asidesFor = $derived.by(() => {
+    const by: Record<number, Message[]> = {};
+    for (const r of [...app.rows].sort((a, b) => a.id - b.id)) {
+      const about = r.origin?.startsWith("aside:") ? Number(r.origin.slice(6)) : 0;
+      if (about) (by[about] ??= []).push(r);
+    }
+    return by;
+  });
   const empty = $derived(!days.length && !app.streaming);
   const liveUser = $derived(app.streaming ? app.rows.find((r) => r.id === app.streaming!.user) : undefined);
+  /** A select-to-explain question being answered streams under its reply. */
+  const liveAbout = $derived(liveUser?.origin?.startsWith("aside:") ? Number(liveUser.origin.slice(6)) : 0);
+  let exported = $state("");
+  async function exportChat() {
+    try {
+      exported = `Saved to ${await app.exportChat()}`;
+    } catch (e) {
+      exported = (e as Error).message;
+    }
+    setTimeout(() => (exported = ""), 4000);
+  }
 
   function dayLabel(iso: string) {
     const d = new Date(iso);
@@ -90,6 +120,8 @@
           <button class="tool" onclick={() => (confirmClear = false)}>Keep</button>
           <button class="tool strong" onclick={clear}>Clear view</button>
         {:else}
+          {#if exported}<span class="ask" role="status">{exported}</span>{/if}
+          <button class="tool" onclick={exportChat} title="Save this conversation as Markdown in Downloads"><Icon name="download" size={14} />Export</button>
           <button class="tool" onclick={() => (confirmClear = true)} title="Hides messages from this window only. Nothing is forgotten.">Clear view</button>
         {/if}
       </div>
@@ -105,15 +137,17 @@
     {:else}
       {#each days as day (day.label)}
         <div class="daybreak"><span>{day.label}</span></div>
-        {#each day.turns as t ((t.user ?? t.initiated)!.id)}
-          {#if t.initiated}
+        {#each day.turns as t ((t.user ?? t.initiated ?? t.aside!.rows[0]!).id)}
+          {#if t.aside}
+            <SetAside rows={t.aside.rows} by={t.aside.by} />
+          {:else if t.initiated}
             <Initiated item={t.initiated} />
           {:else if t.user && !(app.streaming && t.user.id === app.streaming.user)}
-            <Turn user={t.user} reply={t.reply} />
+            <Turn user={t.user} reply={t.reply} asides={t.reply ? asidesFor[t.reply.id] : []} liveAside={app.streaming && liveUser && t.reply && liveAbout === t.reply.id ? { ...app.streaming, question: liveUser.content } : undefined} />
           {/if}
         {/each}
       {/each}
-      {#if app.streaming && liveUser}
+      {#if app.streaming && liveUser && !liveAbout}
         <Turn user={liveUser} live={app.streaming} />
       {/if}
     {/if}
@@ -142,7 +176,7 @@
   .day { font-size: 13px; color: var(--ink-2); }
   .right { margin-left: auto; display: flex; gap: 4px; align-items: center; }
   .ask { font-size: 13px; color: var(--ink-2); margin-right: 6px; }
-  .tool { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
+  .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
   .tool:hover { background: var(--hover); color: var(--ink); }
   .tool.strong { background: var(--ink); color: var(--paper); }
   .stream { padding: 28px 32px 12px; }

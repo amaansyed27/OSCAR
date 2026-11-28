@@ -225,6 +225,30 @@ async fn runs_stop_at_their_token_and_time_limits() {
     assert_eq!(run["status"], "limit", "{run}");
     assert!(run["error"].as_str().unwrap().contains("60 tokens"));
 
+    // A provider that reports no usage: the limit still holds, on an estimate.
+    let silent = Fixture::new(|request| {
+        if request["stream"] != true {
+            return "{}".into();
+        }
+        let n = tool_results(request);
+        if n < 3 {
+            format!(
+                "SILENT {}",
+                call("web_search", json!({"query": "x".repeat(400)}))
+            )
+        } else {
+            "SILENT Report.".into()
+        }
+    });
+    let r = rig(&silent, vec![]);
+    let mut d = draft("Silent", json!({"kind": "schedule", "cron": "0 9 * * *"}));
+    d["budget"] = json!({"tokens": 1000});
+    let id = r.save(d).await["id"].as_i64().unwrap();
+    r.rt.run_automation(id, "manual", None).await.unwrap();
+    let run = &r.runs(id).await[0];
+    assert_eq!(run["status"], "limit", "{run}");
+    assert!(run["tokens"].as_i64().unwrap() > 1000, "{run}");
+
     let slow = Fixture::new(|request| {
         if request["stream"] == true {
             std::thread::sleep(Duration::from_secs(3));
@@ -401,6 +425,65 @@ async fn a_restart_closes_runs_that_were_open_and_keeps_the_schedule() {
 }
 
 #[tokio::test]
+async fn a_clock_moving_backwards_does_not_hold_up_a_schedule() {
+    let f = model(vec![]);
+    let r = rig(&f, vec![]);
+    let id = r
+        .save(draft(
+            "Hourly",
+            json!({"kind": "schedule", "cron": "0 * * * *"}),
+        ))
+        .await["id"]
+        .as_i64()
+        .unwrap();
+    let next = |a: Value| {
+        chrono::DateTime::parse_from_rfc3339(a["nextRun"].as_str().unwrap())
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    };
+    // The clock runs three hours ahead and a tick schedules from there...
+    r.rt.automation_tick().await.unwrap();
+    r.rt.jump_clock(3 * 3600);
+    r.rt.automation_tick().await.unwrap();
+    r.rt.act(act(
+        "setAutomationPaused",
+        json!({"id": id, "paused": true}),
+    ))
+    .await
+    .unwrap();
+    r.rt.act(act(
+        "setAutomationPaused",
+        json!({"id": id, "paused": false}),
+    ))
+    .await
+    .unwrap();
+    assert!(next(r.automation(id).await) > chrono::Utc::now() + chrono::Duration::hours(2));
+    // ...then it is set back. The next tick notices and the schedule is counted from now.
+    r.rt.jump_clock(-3 * 3600);
+    r.rt.automation_tick().await.unwrap();
+    let n = next(r.automation(id).await);
+    assert!(n <= chrono::Utc::now() + chrono::Duration::hours(1), "{n}");
+    // At startup too: a stored time from a clock that was ahead is brought back.
+    r.rt.jump_clock(3 * 3600);
+    r.rt.act(act(
+        "setAutomationPaused",
+        json!({"id": id, "paused": true}),
+    ))
+    .await
+    .unwrap();
+    r.rt.act(act(
+        "setAutomationPaused",
+        json!({"id": id, "paused": false}),
+    ))
+    .await
+    .unwrap();
+    r.rt.jump_clock(-3 * 3600);
+    r.rt.start_automations().await.unwrap();
+    let n = next(r.automation(id).await);
+    assert!(n <= chrono::Utc::now() + chrono::Duration::hours(1), "{n}");
+}
+
+#[tokio::test]
 async fn a_page_watch_runs_only_when_the_page_changes() {
     let page = Arc::new(Mutex::new("Price: 10".to_owned()));
     let p = page.clone();
@@ -503,6 +586,10 @@ async fn a_folder_watch_runs_when_the_owner_changes_a_file() {
         .unwrap()
         .to_string();
     assert!(asked.contains("todo.txt"), "{asked}");
+    assert!(
+        asked.contains("buy milk"),
+        "the run is given the file's text: {asked}"
+    );
     assert!(r.events("notify").is_empty(), "notify: never");
     // Paused: changes are ignored.
     r.rt.act(act(

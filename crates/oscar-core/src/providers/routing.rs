@@ -1,7 +1,7 @@
 //! Decides what kind of work a turn needs and which models suit it.
 use super::{Platform, Spec, Target};
 use crate::{
-    domain::{Fallback, Personalization, SearchMode},
+    domain::{Fallback, SearchMode},
     text::{count, re},
 };
 use anyhow::{anyhow, Result};
@@ -157,22 +157,6 @@ pub fn select_reasoning(spec: &Spec, choice: &str, decision: &Decision) -> Resul
         ));
     }
     Ok(Some(choice.into()))
-}
-pub fn personalization(p: &Personalization) -> String {
-    fn or<'a>(value: &'a str, fallback: &'a str) -> &'a str {
-        if value.is_empty() {
-            fallback
-        } else {
-            value
-        }
-    }
-    format!(
-        "About the owner, in their words: Name: {}. Background: {}. Projects: {}. Notes: {}\nHow they like replies: {}\nStyle: {}. Length: {}. Warmth: {}. Enthusiasm: {}. Humor: {}. Expressiveness: {}. Emoji: {}.",
-        p.name, p.background, p.projects, p.profile, p.instructions,
-        or(&p.style, "Default"), or(&p.length, "balanced"), or(&p.warmth, "balanced"),
-        or(&p.enthusiasm, "restrained"), or(&p.humor, "restrained"),
-        or(&p.expressiveness, "balanced"), or(&p.emoji, "rare"),
-    )
 }
 
 /// Providers that cannot charge an account without a payment method. On these, a free

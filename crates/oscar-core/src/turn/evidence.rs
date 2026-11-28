@@ -93,6 +93,7 @@ impl Runtime {
             activity: vec![],
             recalled_messages: vec![],
             recalled_memories: vec![],
+            apps: vec![],
         })
     }
 }

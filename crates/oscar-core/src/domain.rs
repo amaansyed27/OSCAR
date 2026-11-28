@@ -85,6 +85,12 @@ pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
     pub attachments: Vec<AttachmentRef>,
+    /// The message that set this one aside (an edit, a regeneration or a branch).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<i64>,
+    /// "edit" (an edit or a regeneration) or "branch".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub superseded_kind: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -145,6 +151,27 @@ pub struct Personalization {
     pub expressiveness: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub emoji: String,
+    /// more, less, or default (empty).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub headers: String,
+    /// more, less, off, or default (empty).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub visuals: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub language: String,
+    /// simple, expert, or default (empty).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reading_level: String,
+    /// Instructions for one area of life or work, used when a message names it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<Area>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Area {
+    pub name: String,
+    pub instructions: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

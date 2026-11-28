@@ -195,7 +195,7 @@ impl Store {
             }
         }
         for hit in hits {
-            for m in self.around(hit.id, 2)? {
+            for m in self.around_in_context(hit.id, 2)? {
                 if m.status != MessageStatus::Complete || history.contains_key(&m.id) {
                     continue;
                 }

@@ -3,7 +3,10 @@
 //! for security; the permission check decides what runs.
 use anyhow::{anyhow, Result};
 use rmcp::{
-    model::{CallToolRequestParams, CallToolResult, Tool},
+    model::{
+        CallToolRequestParams, CallToolResult, ClientConfig, ReadResourceRequestParams,
+        ResourceContents, Tool,
+    },
     service::RunningService,
     transport::{StreamableHttpClientTransport, TokioChildProcess},
     RoleClient, ServiceExt,
@@ -24,6 +27,11 @@ pub const CONNECT_WAIT: Duration = Duration::from_secs(300);
 pub const CALL_WAIT: Duration = Duration::from_secs(60);
 /// Most tools taken from one server.
 const MAX_TOOLS: usize = 64;
+/// The MCP Apps extension (2026-01-26): a tool may name a `ui://` page shown with its result.
+pub const APPS_EXTENSION: &str = "io.modelcontextprotocol/ui";
+pub const APP_MIME: &str = "text/html;profile=mcp-app";
+/// Largest app page OSCAR shows.
+const MAX_APP_PAGE: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -123,6 +131,12 @@ pub struct McpTool {
     /// What the server claims. Used only to raise risk, never to lower it.
     pub claims_read_only: bool,
     pub claims_destructive: bool,
+    /// The `ui://` page the server shows with this tool's results (MCP Apps), if any.
+    pub ui: Option<String>,
+    /// Whether the model is offered it, and whether its page may call it. A tool the server
+    /// marks app-only is never offered to the model; one it marks model-only, never to a page.
+    pub for_model: bool,
+    pub for_app: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -143,7 +157,16 @@ pub struct ServerStatus {
     pub now_says: Vec<String>,
 }
 
-type Client = RunningService<RoleClient, ()>;
+type Client = RunningService<RoleClient, ClientConfig>;
+
+/// What OSCAR tells a server it supports: the MCP Apps extension, so servers send their pages.
+fn client_config() -> ClientConfig {
+    let mut config = ClientConfig::default();
+    let mut apps = serde_json::Map::new();
+    apps.insert("mimeTypes".into(), serde_json::json!([APP_MIME]));
+    config.capabilities.extensions = Some(BTreeMap::from([(APPS_EXTENSION.to_owned(), apps)]));
+    config
+}
 
 #[derive(Default)]
 struct Slot {
@@ -174,7 +197,7 @@ impl Mcp {
                 let s = &slots[n];
                 // A stopped server keeps its tools: the next call starts it again.
                 if s.state == "ready" || s.state == "stopped" {
-                    s.tools.clone()
+                    s.tools.iter().filter(|t| t.for_model).cloned().collect()
                 } else {
                     vec![]
                 }
@@ -189,8 +212,65 @@ impl Mcp {
             // A server held for review offers nothing and runs nothing.
             .filter(|s| s.state != "changed")
             .flat_map(|s| s.tools.iter())
-            .find(|t| t.name == name)
+            .find(|t| t.name == name && t.for_model)
             .cloned()
+    }
+    /// A tool an app page asked to call: it must be that server's and open to pages.
+    pub fn app_tool(&self, server: &str, tool: &str) -> Option<McpTool> {
+        let slots = self.slots.lock().unwrap();
+        let s = slots.get(server).filter(|s| s.state != "changed")?;
+        s.tools
+            .iter()
+            .find(|t| t.tool == tool && t.for_app)
+            .cloned()
+    }
+    /// The page a tool of this server named, as HTML. Only `ui://` pages its own tools name
+    /// are read, and only as MCP App HTML.
+    pub async fn read_app(&self, server: &str, uri: &str) -> Result<String> {
+        let client = {
+            let slots = self.slots.lock().unwrap();
+            let s = slots
+                .get(server)
+                .filter(|s| s.state != "changed")
+                .ok_or_else(|| anyhow!("The {server} server is not ready."))?;
+            if !s.tools.iter().any(|t| t.ui.as_deref() == Some(uri)) {
+                return Err(anyhow!("No tool of {server} shows {uri}."));
+            }
+            s.client
+                .clone()
+                .ok_or_else(|| anyhow!("The {server} server is not running."))?
+        };
+        let read = tokio::time::timeout(
+            CALL_WAIT,
+            client.read_resource(ReadResourceRequestParams::new(uri)),
+        )
+        .await
+        .map_err(|_| anyhow!("The {server} server did not send its page in time."))??;
+        let page = read
+            .contents
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("The {server} server sent an empty page."))?;
+        let (mime, html) = match page {
+            ResourceContents::TextResourceContents {
+                mime_type, text, ..
+            } => (mime_type, text),
+            ResourceContents::BlobResourceContents {
+                mime_type, blob, ..
+            } => {
+                use base64::Engine;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(blob.trim())?;
+                (mime_type, String::from_utf8(bytes)?)
+            }
+            _ => return Err(anyhow!("The {server} page is in a form OSCAR can't read.")),
+        };
+        if mime.as_deref().map(|m| m.replace(' ', "")) != Some(APP_MIME.to_owned()) {
+            return Err(anyhow!("The {server} page is not an MCP App page."));
+        }
+        if html.len() > MAX_APP_PAGE {
+            return Err(anyhow!("The {server} page is larger than 2 MB."));
+        }
+        Ok(html)
     }
     pub fn status(&self) -> Vec<ServerStatus> {
         let slots = self.slots.lock().unwrap();
@@ -400,7 +480,7 @@ async fn open(
     let client = match &server.transport {
         Transport::Stdio { command, args, env } => {
             let child = child(command, args, env, secrets)?;
-            ().serve(child).await?
+            client_config().serve(child).await?
         }
         Transport::Http { url } => {
             use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
@@ -419,7 +499,8 @@ async fn open(
                 .timeout(server.call_wait())
                 .build()?;
             let config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
-            ().serve(StreamableHttpClientTransport::with_client(http, config))
+            client_config()
+                .serve(StreamableHttpClientTransport::with_client(http, config))
                 .await?
         }
     };
@@ -528,6 +609,7 @@ fn describe(server: &str, t: Tool) -> McpTool {
     }
     let hints = t.annotations.as_ref();
     let description = t.description.as_deref().unwrap_or_default();
+    let (ui, for_model, for_app) = app_meta(t.meta.as_ref().map(|m| &m.0));
     McpTool {
         name,
         server: server.to_owned(),
@@ -539,6 +621,33 @@ fn describe(server: &str, t: Tool) -> McpTool {
         claims_read_only: hints.and_then(|a| a.read_only_hint).unwrap_or(false),
         claims_destructive: hints.and_then(|a| a.destructive_hint).unwrap_or(false),
         tool,
+        ui,
+        for_model,
+        for_app,
+    }
+}
+
+/// A tool's MCP Apps metadata: its `ui://` page and who may call it (default: both).
+fn app_meta(meta: Option<&Map<String, Value>>) -> (Option<String>, bool, bool) {
+    let Some(meta) = meta else {
+        return (None, true, true);
+    };
+    let ui = meta.get("ui");
+    let uri = ui
+        .and_then(|u| u.get("resourceUri"))
+        .or_else(|| meta.get("ui/resourceUri")) // The deprecated flat key.
+        .and_then(Value::as_str)
+        .filter(|u| u.starts_with("ui://") && u.len() <= 512)
+        .map(str::to_owned);
+    match ui
+        .and_then(|u| u.get("visibility"))
+        .and_then(Value::as_array)
+    {
+        Some(v) => {
+            let has = |w: &str| v.iter().any(|x| x.as_str() == Some(w));
+            (uri, has("model"), has("app"))
+        }
+        None => (uri, true, true),
     }
 }
 
@@ -624,4 +733,41 @@ pub fn redact(text: &str, secrets: &[(String, String)]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod apps {
+    use super::*;
+    use serde_json::json;
+
+    fn meta(v: Value) -> (Option<String>, bool, bool) {
+        app_meta(v.as_object())
+    }
+    #[test]
+    fn app_metadata_is_read_strictly() {
+        assert_eq!(app_meta(None), (None, true, true));
+        assert_eq!(
+            meta(json!({"ui": {"resourceUri": "ui://clock/app.html"}})),
+            (Some("ui://clock/app.html".into()), true, true)
+        );
+        assert_eq!(
+            meta(json!({"ui/resourceUri": "ui://old/app.html"}))
+                .0
+                .as_deref(),
+            Some("ui://old/app.html")
+        );
+        // Only ui:// pages; anything else is ignored.
+        assert_eq!(
+            meta(json!({"ui": {"resourceUri": "https://x.test/app"}})).0,
+            None
+        );
+        assert_eq!(
+            meta(json!({"ui": {"resourceUri": "ui://a", "visibility": ["app"]}})),
+            (Some("ui://a".into()), false, true)
+        );
+        assert_eq!(
+            meta(json!({"ui": {"visibility": ["model"]}})),
+            (None, true, false)
+        );
+    }
 }

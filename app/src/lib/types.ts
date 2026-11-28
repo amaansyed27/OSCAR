@@ -21,6 +21,9 @@ export interface Message {
   /** Set on items OSCAR posted on its own, such as "automation:3:17". */
   origin?: string;
   attachments: AttachmentRef[];
+  /** Set aside (by an edit, a regeneration or a branch): kept, out of context, restorable. */
+  superseded_by?: number;
+  superseded_kind?: "edit" | "branch";
 }
 
 export interface Activity {
@@ -44,6 +47,25 @@ export interface ReplyDetails {
     answer_requests?: number;
   };
   vision_helper?: { provider: string; model: string; views: number } | null;
+  decision?: { task: string; search: boolean; complex: boolean; reasoning: string; explanation: string };
+  /** The models planned, in order; the first is the one chosen. */
+  route?: string[];
+  document_sources?: unknown[];
+  /** Style layers that applied, highest priority first. */
+  style?: string[];
+  visuals?: string;
+  model_override?: string | null;
+  /** MCP App pages tools showed with their results. */
+  apps?: AppView[];
+}
+
+/** An MCP App page and the tool call it belongs to. */
+export interface AppView {
+  server: string;
+  tool: string;
+  uri: string;
+  input?: Record<string, unknown>;
+  result?: unknown;
 }
 
 export type OscarEvent =
@@ -183,6 +205,16 @@ export interface Personalization {
   instructions: string;
   style?: string;
   length?: string;
+  warmth?: string;
+  enthusiasm?: string;
+  headers?: string;
+  emoji?: string;
+  reading_level?: string;
+  language?: string;
+  /** "more" | "default" | "less" | "off": how readily OSCAR answers with views. */
+  visuals?: string;
+  /** Instructions that apply only when a message is about this area. */
+  areas?: { name: string; instructions: string }[];
 }
 
 export interface Settings {
@@ -297,9 +329,25 @@ export interface Memory {
 }
 
 /** Every action the core accepts, with its argument and result. */
+export interface Canvas {
+  id: number;
+  reply: number;
+  title: string;
+  lang: string;
+  /** Newest first. */
+  versions: { id: number; content: string; note: string; at: string }[];
+}
+
 export interface Actions {
   status: [null, Status];
-  send: [{ text: string; retryId?: number; attachments?: string[] }, { user: Message; assistant: Message }];
+  send: [{ text: string; retryId?: number; attachments?: string[]; edits?: number; model?: string; aside?: number }, { user: Message; assistant: Message }];
+  branch: [number, { setAside: number }];
+  restoreSuperseded: [number, { restored: number }];
+  exportMarkdown: [null, string];
+  canvasOpen: [{ reply: number; title: string; lang: string; content: string }, Canvas];
+  canvasSave: [{ canvas: number; content: string; note: string }, Canvas];
+  appPage: [{ server: string; uri: string }, string];
+  appCall: [{ reply: number; server: string; tool: string; arguments: Record<string, unknown> }, unknown];
   cancel: [null, null];
   clearChat: [null, { boundary: number }];
   history: [{ visible?: boolean; before?: number; after?: number; search?: string; sort?: string; from?: string; to?: string } | null, Message[]];
@@ -384,6 +432,8 @@ export interface Draft {
   budget: Budget;
   notify: "always" | "problems" | "never";
   missed: "once" | "skip";
+  /** A model for this automation; absent uses the chat's choice. */
+  model?: string;
 }
 export interface Run {
   id: number;

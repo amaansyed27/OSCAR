@@ -35,6 +35,88 @@ fn open_link(url: String, app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "Could not open link.".into())
 }
 
+const MAX_DOWNLOAD: usize = 20 * 1024 * 1024;
+const SAVED_KINDS: &[&str] = &[
+    "md", "txt", "py", "js", "ts", "html", "css", "json", "rs", "csv", "svg", "xml", "yaml", "yml",
+    "toml", "sql",
+];
+
+/// Saves a file the owner asked for (an export, a canvas download) into Downloads, never
+/// over an existing file, and shows it in Explorer. Returns the saved path.
+#[tauri::command]
+fn save_download(name: String, content: String, app: AppHandle) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| "No Downloads folder.")?;
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " ._-()".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    if content.len() > MAX_DOWNLOAD {
+        return Err("That is too large to save (over 20 MB).".into());
+    }
+    let clean = clean.trim_start_matches('.').trim();
+    let clean = if clean.is_empty() { "oscar.txt" } else { clean };
+    let (stem, ext) = clean.rsplit_once('.').unwrap_or((clean, "txt"));
+    // Only text kinds OSCAR writes; anything else is saved as text, never as a program.
+    let ext = ext.to_ascii_lowercase();
+    let ext = if SAVED_KINDS.contains(&ext.as_str()) {
+        ext
+    } else {
+        "txt".into()
+    };
+    // Windows device names (con, nul, com1…) can't be files.
+    let device = stem
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str())
+        || ((device.starts_with("COM") || device.starts_with("LPT"))
+            && device.len() == 4
+            && device.as_bytes()[3].is_ascii_digit());
+    let stem = if reserved || stem.trim().is_empty() {
+        format!("oscar {stem}")
+    } else {
+        stem.trim().to_owned()
+    };
+    use std::io::Write;
+    let mut n = 1;
+    let path = loop {
+        let path = if n == 1 {
+            dir.join(format!("{stem}.{ext}"))
+        } else {
+            dir.join(format!("{stem} ({n}).{ext}"))
+        };
+        // create_new: never over a file, even one that appeared a moment ago.
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                f.write_all(content.as_bytes())
+                    .map_err(|e| format!("Could not save: {e}"))?;
+                break path;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            Err(e) => return Err(format!("Could not save: {e}")),
+        }
+    };
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(path.display().to_string())
+}
+
 /// Launch at login: read it, or set it. Off unless the owner turns it on.
 #[tauri::command]
 fn autostart(enabled: Option<bool>, app: AppHandle) -> Result<bool, String> {
@@ -149,6 +231,58 @@ fn data_root() -> PathBuf {
         })
 }
 
+/// What an MCP App page may do: run its own inline code and styles, show inline images.
+/// Nothing reaches the network, and no other page may frame it but OSCAR's window.
+const APP_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+
+/// Serves an MCP App page at `mcpapp://localhost/page?server=…&uri=…` (on Windows
+/// `http://mcpapp.localhost/…`). The window shows it in an iframe sandboxed without
+/// same-origin, so the page has an opaque origin and no access to OSCAR.
+fn app_page(
+    ctx: tauri::UriSchemeContext<'_, tauri::Wry>,
+    request: tauri::http::Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+) {
+    use tauri::http::Response;
+    let answer = |status: u16, body: String| {
+        Response::builder()
+            .status(status)
+            .header("Content-Type", "text/html; charset=utf-8")
+            .header("Content-Security-Policy", APP_CSP)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Cache-Control", "no-store")
+            .body(body.into_bytes())
+            .unwrap()
+    };
+    let query = url::Url::parse(&request.uri().to_string()).ok().map(|u| {
+        u.query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect::<std::collections::HashMap<_, _>>()
+    });
+    let (Some(server), Some(uri)) = (
+        query.as_ref().and_then(|q| q.get("server").cloned()),
+        query.as_ref().and_then(|q| q.get("uri").cloned()),
+    ) else {
+        return responder.respond(answer(400, "Missing page.".into()));
+    };
+    let runtime = ctx.app_handle().state::<Arc<Runtime>>().inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let action = Action::decode("appPage", json!({"server": server, "uri": uri}));
+        let page = match action {
+            Ok(a) => runtime.act(a).await,
+            Err(e) => Err(e),
+        };
+        responder.respond(match page {
+            Ok(Value::String(html)) => answer(200, html),
+            Ok(_) => answer(500, "No page.".into()),
+            Err(e) => answer(
+                502,
+                format!("<p>{}</p>", e.to_string().replace('<', "&lt;")),
+            ),
+        });
+    });
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(code) = documents::run_extract_helper(&args) {
@@ -162,6 +296,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol("mcpapp", app_page)
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![BACKGROUND]),
@@ -182,9 +317,10 @@ fn main() {
                 let _ = handle.emit("oscar:event", event);
             })?;
             tray(app)?;
-            if std::env::args().any(|a| a == BACKGROUND) {
+            // The window starts hidden (tauri.conf), so a sign-in start never flashes it.
+            if !std::env::args().any(|a| a == BACKGROUND) {
                 if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
+                    let _ = w.show();
                 }
             }
             // Recall by meaning, from the model kept beside the data; words alone without it.
@@ -211,7 +347,12 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![oscar, open_link, autostart])
+        .invoke_handler(tauri::generate_handler![
+            oscar,
+            open_link,
+            autostart,
+            save_download
+        ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")
         .run(|app, event| {

@@ -29,8 +29,16 @@ impl Runtime {
         requests: &mut i64,
         reply: &mut Option<(i64, String)>,
     ) -> Result<Draft> {
+        let origin = intake.origin.clone();
         let id = self
-            .db(|s| s.add(Role::Assistant, "", MessageStatus::Pending))
+            .db(move |s| {
+                s.add_with_origin(
+                    Role::Assistant,
+                    "",
+                    MessageStatus::Pending,
+                    origin.as_deref(),
+                )
+            })
             .await?;
         *reply = Some((id, String::new()));
         self.emit(Event::StreamStart {
@@ -136,6 +144,7 @@ impl Runtime {
                 stopped(cancel)?;
                 prompt.context.revision = revision;
                 gathered.activity = found.activity;
+                gathered.apps = found.apps;
                 gathered.recalled_messages = found.messages;
                 gathered.recalled_memories = found.memories;
                 usage["answer_requests"] = json!(*requests);

@@ -195,6 +195,8 @@ pub(crate) struct Found {
     pub turn: i64,
     /// Untrusted content (a web page, a tool result) is in this turn.
     pub tainted: bool,
+    /// MCP App pages to show with the reply.
+    pub apps: Vec<Value>,
 }
 
 impl Runtime {
@@ -211,7 +213,7 @@ impl Runtime {
         if call.name.starts_with("mcp__") {
             let (server, tool) = call.name[5..].split_once("__").unwrap_or(("", &call.name));
             let label = format!("Used {tool} from {server}");
-            let outcome = self
+            let mut outcome = self
                 .mcp_call(
                     &call.name,
                     &call.arguments,
@@ -220,6 +222,15 @@ impl Runtime {
                     cancel,
                 )
                 .await;
+            // A tool with a page: the page is for the owner, not the model.
+            if let Some(app) = outcome
+                .as_mut()
+                .ok()
+                .and_then(|v| v.as_object_mut())
+                .and_then(|o| o.remove("app"))
+            {
+                found.apps.push(app);
+            }
             // A refusal is not a use: say who stopped it.
             let refused = outcome.as_ref().err().map(|e| e.to_string());
             let label = match refused.as_deref() {

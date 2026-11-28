@@ -223,6 +223,44 @@ impl Runtime {
                 let boundary = self.db(|s| s.clear_display()).await?;
                 Ok(json!({ "boundary": boundary }))
             }
+            Action::Branch(reply) => {
+                if self.answering() {
+                    return Err(anyhow!("Wait for the reply to finish, then branch."));
+                }
+                let n = self
+                    .db(move |s| {
+                        if s.message(reply)?.role != crate::domain::Role::Assistant {
+                            return Err(anyhow!("Branch from one of OSCAR's replies."));
+                        }
+                        s.supersede_from(reply + 1, reply, "branch")
+                    })
+                    .await?;
+                Ok(json!({ "setAside": n }))
+            }
+            Action::RestoreSuperseded(by) => {
+                if self.answering() {
+                    return Err(anyhow!("Wait for the reply to finish, then restore."));
+                }
+                let n = self.db(move |s| s.restore_superseded(by)).await?;
+                Ok(json!({ "restored": n }))
+            }
+            Action::ExportMarkdown => output(self.read(|s| s.export_markdown()).await?),
+            Action::CanvasOpen(c) => output(
+                self.db(move |s| {
+                    if s.message(c.reply)?.role != crate::domain::Role::Assistant {
+                        return Err(anyhow!("Open a piece of one of OSCAR's replies."));
+                    }
+                    s.canvas_open(c.reply, &c.title, &c.lang, &c.content)
+                })
+                .await?,
+            ),
+            Action::CanvasSave(c) => output(
+                self.db(move |s| {
+                    s.canvas_save(c.canvas, &c.content, &c.note)?;
+                    s.canvas(c.canvas)
+                })
+                .await?,
+            ),
             Action::History(query) => output(self.read(move |s| s.history(&query)).await?),
             Action::Around(id) => output(self.read(move |s| s.around(id, 12)).await?),
             Action::Source(id) => output(self.read(move |s| s.find_message(id)).await?),
@@ -299,6 +337,11 @@ impl Runtime {
                 })
                 .await
             }
+            Action::AppPage(p) => output(self.mcp.read_app(&p.server, &p.uri).await?),
+            Action::AppCall(c) => output(
+                self.app_call(c.reply, &c.server, &c.tool, c.arguments)
+                    .await?,
+            ),
             Action::SaveMcpServer(form) => self.save_server(form).await,
             Action::RemoveMcpServer(name) => self.remove_server(name).await,
             Action::TrustMcpServer(name) => self.trust_server(name).await,

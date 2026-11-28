@@ -8,6 +8,8 @@ export interface Bridge {
   openLink(url: string): void;
   /** Launch at login: reads it, or sets it when `enabled` is given. */
   autostart(enabled?: boolean): Promise<boolean>;
+  /** Saves a file into Downloads and shows it; returns where it went. */
+  download(name: string, content: string): Promise<string>;
 }
 
 const inDesktop = "__TAURI_INTERNALS__" in window;
@@ -34,6 +36,9 @@ async function desktop(): Promise<Bridge> {
     },
     async autostart(enabled) {
       return await invoke<boolean>("autostart", { enabled: enabled ?? null });
+    },
+    async download(name, content) {
+      return await invoke<string>("save_download", { name, content });
     },
   };
 }

@@ -32,6 +32,7 @@ impl Store {
         self.add_column("spans", "part", "TEXT NOT NULL DEFAULT 'quote'")?;
         // v6: an item OSCAR posted on its own (an automation run) says so.
         self.add_column("messages", "origin", "TEXT")?;
+        self.add_column("superseded", "kind", "TEXT NOT NULL DEFAULT 'edit'")?;
         if version < VERSION {
             self.transaction(|| {
                 if version < 4 {

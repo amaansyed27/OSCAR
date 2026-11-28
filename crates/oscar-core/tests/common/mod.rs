@@ -124,6 +124,11 @@ impl Fixture {
                     );
                     continue;
                 }
+                // "SILENT " before an answer streams it without usage, as some providers do.
+                let (text, usage) = match text.strip_prefix("SILENT ") {
+                    Some(rest) => (rest.to_string(), Value::Null),
+                    None => (text, json!({"prompt_tokens":42,"completion_tokens":3})),
+                };
                 // An answer of {"call": name, "arguments": {...}} streams as a tool call.
                 let call: Option<Value> = serde_json::from_str::<Value>(&text)
                     .ok()
@@ -132,13 +137,13 @@ impl Fixture {
                     format!(
                         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
                         json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":call["call"],"arguments":call["arguments"].to_string()}}]},"finish_reason":null}]}),
-                        json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":42,"completion_tokens":3}})
+                        json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":usage})
                     )
                 } else if request["stream"] == true {
                     format!(
                         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
                         json!({"choices":[{"delta":{"content":text},"finish_reason":null}]}),
-                        json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":42,"completion_tokens":3}})
+                        json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":usage})
                     )
                 } else {
                     json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]})

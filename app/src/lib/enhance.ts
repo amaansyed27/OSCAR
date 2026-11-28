@@ -9,6 +9,8 @@ export interface EnhanceOptions {
   html?: string;
   /** Called when a citation chip is clicked. */
   cite: (ref: string, el: HTMLElement) => void;
+  /** Opens a code block in the canvas; without it, blocks have no Open button. */
+  open?: (source: string, lang: string, index: number) => void;
 }
 
 // [#12], [W1], [D:id:3]; models sometimes write [Memory #12] or [Message #12].
@@ -36,8 +38,10 @@ export function enhance(root: HTMLElement, options: EnhanceOptions) {
 }
 
 async function upgrade(root: HTMLElement, o: EnhanceOptions) {
+  let index = root.querySelectorAll("pre > code[data-done]").length;
   for (const code of root.querySelectorAll<HTMLElement>("pre > code:not([data-done])")) {
     code.dataset.done = "1";
+    const at = index++;
     const lang = [...code.classList].find((c) => c.startsWith("language-"))?.slice(9) ?? "";
     const pre = code.parentElement!;
     const source = code.textContent ?? "";
@@ -60,6 +64,13 @@ async function upgrade(root: HTMLElement, o: EnhanceOptions) {
         () => (copy.textContent = "Select to copy"),
       );
     bar.append(name, copy);
+    if (o.open) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open in canvas";
+      open.onclick = () => o.open?.(source, lang, at);
+      copy.before(open);
+    }
     pre.prepend(bar);
   }
   await inline(root);

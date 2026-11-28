@@ -220,7 +220,10 @@ impl Store {
     }
     pub fn episode_messages(&self, first: i64, last: i64) -> Result<Vec<Message>> {
         self.messages_where(
-            "WHERE m.id>=? AND m.id<=? AND m.status='complete' ORDER BY m.id",
+            &format!(
+                "WHERE m.id>=? AND m.id<=? AND {} ORDER BY m.id",
+                super::messages::IN_CONTEXT
+            ),
             [first, last],
         )
     }

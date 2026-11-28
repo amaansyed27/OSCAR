@@ -3,7 +3,7 @@ const { spawn } = require("node:child_process");
 const net = require("node:net");
 const path = require("node:path");
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
-exports.launch = async ({ env, executablePath }) => {
+exports.launch = async ({ env, executablePath, args = [] }) => {
   const server = net.createServer();
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
@@ -11,7 +11,7 @@ exports.launch = async ({ env, executablePath }) => {
   const child = spawn(
     executablePath ||
       path.join(__dirname, "../target/debug/oscar-desktop.exe"),
-    [],
+    args,
     {
       cwd: path.join(__dirname, ".."),
       env: {

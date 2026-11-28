@@ -1,6 +1,6 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Activity, Automation, PoolUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Canvas, Activity, Automation, PoolUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "memories" | "automations" | "tools" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -163,10 +163,12 @@ class App {
     const d = await this.#api.call("responseDetails", id).catch(() => null);
     if (d) this.details[id] = d;
   }
-  async send(text: string, attachments: string[] = [], retryId?: number) {
+  async send(text: string, attachments: string[] = [], retryId?: number, more: { edits?: number; model?: string; aside?: number } = {}) {
     this.notice = null;
     try {
-      await this.#api.call("send", { text, attachments, retryId });
+      await this.#api.call("send", { text, attachments, retryId, ...more });
+      // An edit or a regeneration set earlier turns aside: show them folded.
+      if (more.edits) await this.reloadRows();
     } catch (e) {
       const message = (e as Error).message;
       const seconds = Number(message.match(/(\d+) seconds?/)?.[1]);
@@ -178,6 +180,42 @@ class App {
           : { kind: "error", text: message, retry: user?.id };
       this.streaming = null;
     }
+  }
+  /** A piece of a reply open beside the conversation, with its versions (newest first). */
+  canvas = $state<Canvas | null>(null);
+  /** Set by the open canvas: saves its unsaved text, false if that failed. */
+  canvasFlush: (() => Promise<boolean>) | null = null;
+  async openCanvas(reply: number, title: string, lang: string, content: string) {
+    if (this.canvasFlush && !(await this.canvasFlush())) return;
+    this.canvas = await this.#api.call("canvasOpen", { reply, title, lang, content });
+  }
+  /** Text a page or tool offered for the composer; the composer takes it and clears it. */
+  prefill = $state("");
+  async saveCanvas(content: string, note: string) {
+    if (this.canvas) this.canvas = await this.#api.call("canvasSave", { canvas: this.canvas.id, content, note });
+  }
+  /** Asks about a reply as an aside (kept, out of chat context) and returns the answer. */
+  async ask(text: string, about: number): Promise<string> {
+    const r = await this.#api.call("send", { text, attachments: [], aside: about });
+    void this.loadDetails(r.assistant.id);
+    return r.assistant.content;
+  }
+  /** Re-reads the window's messages (after turns were set aside or restored). */
+  async reloadRows() {
+    this.rows = await this.#api.call("history", { visible: true });
+  }
+  /** Sets aside everything after this reply, to carry on from it. */
+  async branch(reply: number) {
+    await this.#api.call("branch", reply);
+    await this.reloadRows();
+  }
+  async restore(by: number) {
+    await this.#api.call("restoreSuperseded", by);
+    await this.reloadRows();
+  }
+  async exportChat(): Promise<string> {
+    const md = await this.#api.call("exportMarkdown", null);
+    return (await bridge).download(`OSCAR conversation ${new Date().toISOString().slice(0, 10)}.md`, md);
   }
   stop() {
     void this.#api.call("cancel", null);
@@ -193,6 +231,10 @@ class App {
   call: Bridge["call"] = async (action, arg) => (await bridge).call(action, arg);
   openLink(url: string) {
     this.#api.openLink(url);
+  }
+  /** Saves a file into Downloads and shows it in Explorer. */
+  async download(name: string, content: string) {
+    return (await bridge).download(name, content);
   }
   async autostart(enabled?: boolean) {
     return (await bridge).autostart(enabled);

@@ -201,6 +201,9 @@ mod tests {
             parameters: json!({"type": "object", "properties": {"path": {"type": "string", "description": "A path inside the folder the owner chose."}}}),
             claims_read_only: false,
             claims_destructive: false,
+            ui: None,
+            for_model: true,
+            for_app: true,
         }
     }
     fn many(server: &str, n: usize, topic: &str) -> Vec<McpTool> {

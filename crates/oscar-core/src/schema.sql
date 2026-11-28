@@ -47,3 +47,11 @@ CREATE INDEX IF NOT EXISTS automation_run_time ON automation_runs(automation, st
 -- What the model proposed in chat. Nothing runs until the owner confirms the card.
 CREATE TABLE IF NOT EXISTS automation_proposals(id INTEGER PRIMARY KEY, message INTEGER NOT NULL, draft TEXT NOT NULL, tainted INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', automation INTEGER, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
 CREATE INDEX IF NOT EXISTS automation_proposal_message ON automation_proposals(message);
+
+-- Turns set aside by an edit, a regeneration or a branch. The messages stay; only context and the
+-- window skip them, and removing the row brings them back.
+CREATE TABLE IF NOT EXISTS superseded(message INTEGER PRIMARY KEY REFERENCES messages(id), replaced_by INTEGER NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, kind TEXT NOT NULL DEFAULT 'edit');
+
+-- The canvas: a piece of a reply opened to edit. Saves add versions; nothing is overwritten.
+CREATE TABLE IF NOT EXISTS canvases(id INTEGER PRIMARY KEY, reply INTEGER NOT NULL, title TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', UNIQUE(reply,title));
+CREATE TABLE IF NOT EXISTS canvas_versions(id INTEGER PRIMARY KEY, canvas INTEGER NOT NULL REFERENCES canvases(id), content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);

@@ -101,6 +101,9 @@ pub struct Draft {
     pub notify: Notify,
     #[serde(default)]
     pub missed: Missed,
+    /// A model for this automation's runs; empty uses the chat's model or Auto mode.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
 }
 
 #[derive(Clone, Debug, Serialize)]

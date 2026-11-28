@@ -25,29 +25,112 @@ pub struct Watch {
 }
 
 /// Paths OSCAR wrote through a tool, so their change events are not mistaken for the owner's.
-static OWN: Mutex<Vec<(PathBuf, Instant)>> = Mutex::new(Vec::new());
+static OWN: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+/// A path in one comparable form: canonical where it exists (its folder's, if the file is
+/// gone), lower-cased on Windows where case doesn't matter.
+fn comparable(p: &Path) -> String {
+    let canon = std::fs::canonicalize(p).ok().or_else(|| {
+        let parent = std::fs::canonicalize(p.parent()?).ok()?;
+        Some(parent.join(p.file_name()?))
+    });
+    let s = canon.unwrap_or_else(|| p.to_owned()).display().to_string();
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s
+    }
+}
 
 /// Remembers the paths a write call names (any string argument that looks like a path).
 pub fn note_own_writes(arguments: &str) {
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(arguments) else {
         return;
     };
+    let found: Vec<String> = map
+        .values()
+        .filter_map(|v| v.as_str())
+        .filter(|t| t.len() < 400 && (t.contains('/') || t.contains('\\')))
+        .map(|t| comparable(Path::new(t)))
+        .collect();
     let mut own = OWN.lock().unwrap();
     own.retain(|(_, at)| at.elapsed() < OWN_WRITE);
-    for v in map.values() {
-        if let Some(text) = v.as_str() {
-            if text.len() < 400 && (text.contains('/') || text.contains('\\')) {
-                own.push((PathBuf::from(text), Instant::now()));
-            }
-        }
-    }
+    own.extend(found.into_iter().map(|p| (p, Instant::now())));
 }
 fn own_write(path: &Path) -> bool {
+    let path = comparable(path);
     let own = OWN.lock().unwrap();
-    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned());
-    let path = canon(path);
     own.iter()
-        .any(|(p, at)| at.elapsed() < OWN_WRITE && canon(p) == path)
+        .any(|(p, at)| at.elapsed() < OWN_WRITE && *p == path)
+}
+
+/// Names that usually hold secrets; their text never goes to a model.
+fn private_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.starts_with('.')
+        || n.contains(".env")
+        || [
+            "id_rsa",
+            "id_ed25519",
+            "credential",
+            "secret",
+            "token",
+            "password",
+            "service-account",
+            "service_account",
+        ]
+        .iter()
+        .any(|k| n.contains(k))
+        || [".pem", ".key", ".p12", ".pfx", ".kdbx"]
+            .iter()
+            .any(|e| n.ends_with(e))
+}
+
+/// The text of the changed files, so a run can answer without hunting for it: small UTF-8
+/// files only, a few of them, each cut short. Removed files are said to be gone; links and
+/// files whose names suggest secrets are named but not read.
+fn excerpts(changed: &[PathBuf]) -> String {
+    use std::io::Read;
+    const FILES: usize = 5;
+    const EACH: usize = 1500;
+    const BIGGEST: u64 = 256 * 1024;
+    let mut out = String::new();
+    for path in changed.iter().take(FILES) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            out.push_str(&format!("\n\n{name}: removed."));
+            continue;
+        };
+        if meta.is_symlink() || private_name(&name) {
+            out.push_str(&format!("\n\n{name}: not included (private or a link)."));
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        if meta.len() > BIGGEST {
+            out.push_str(&format!(
+                "\n\n{name}: {} KB, too large to include.",
+                meta.len() / 1024
+            ));
+            continue;
+        }
+        let mut bytes = vec![];
+        let read = std::fs::File::open(path).and_then(|f| f.take(BIGGEST).read_to_end(&mut bytes));
+        match read.ok().and_then(|_| String::from_utf8(bytes).ok()) {
+            Some(text) => {
+                let cut: String = text.chars().take(EACH).collect();
+                let more = if cut.len() < text.len() {
+                    "\n[…cut]"
+                } else {
+                    ""
+                };
+                out.push_str(&format!("\n\n{name} now reads:\n{cut}{more}"));
+            }
+            None => out.push_str(&format!("\n\n{name}: not text.")),
+        }
+    }
+    out
 }
 
 pub fn digest(text: &str) -> String {
@@ -74,24 +157,41 @@ impl Runtime {
             };
             let _ = tx.send(paths);
         });
-        let Ok(mut debouncer) = made else { return };
-        if debouncer
-            .watcher()
-            .watch(&folder, RecursiveMode::Recursive)
-            .is_err()
-        {
-            return;
-        }
+        let watching = made.map_err(|e| e.to_string()).and_then(|mut d| {
+            d.watcher()
+                .watch(&folder, RecursiveMode::Recursive)
+                .map(|_| d)
+                .map_err(|e| e.to_string())
+        });
+        let debouncer = match watching {
+            Ok(d) => d,
+            Err(e) => {
+                // A folder that is gone (an unplugged drive) shows in the history, not silence.
+                let (Some(me), a, why) = (
+                    self.me.upgrade(),
+                    a.clone(),
+                    format!("OSCAR can't watch {}: {e}", folder.display()),
+                ) else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let _ = me.failed_check(&a, "change", &why).await;
+                });
+                return;
+            }
+        };
         self.automations.watches.lock().unwrap().insert(
             id,
             Watch {
                 _debouncer: debouncer,
             },
         );
-        let Some(me) = self.me.upgrade() else { return };
+        // A weak handle, so a watch never keeps the runtime alive.
+        let weak = self.me.clone();
         let data = self.data_dir().to_owned();
         tokio::spawn(async move {
             while let Some(paths) = rx.recv().await {
+                let Some(me) = weak.upgrade() else { break };
                 let mut changed: Vec<PathBuf> = paths
                     .into_iter()
                     .filter(|p| !own_write(p) && !p.starts_with(&data))
@@ -121,6 +221,8 @@ impl Runtime {
                         String::new()
                     }
                 );
+                let note =
+                    crate::text::truncate(&format!("{note}{}", excerpts(&changed)), NOTE_CHARS * 2);
                 me.spawn_run(id, "change", Some(note));
             }
         });
@@ -160,13 +262,35 @@ impl Runtime {
         let (id, now) = (a.id, digest(&text));
         let before = self.read(move |s| s.digest(id)).await?;
         let n = now.clone();
-        self.db(move |s| s.set_digest(id, &n)).await?;
-        if before.is_empty() || before == now {
+        let unchanged = before.is_empty() || before == now;
+        // A good check with nothing new ends a run of failures. A change's run decides for
+        // itself: a run that keeps failing must still count up to the pause.
+        self.db(move |s| {
+            s.set_digest(id, &n)?;
+            if unchanged {
+                s.count_failure(id, false)?;
+            }
+            Ok(())
+        })
+        .await?;
+        if unchanged {
             return Ok(false);
         }
-        let note = crate::text::truncate(&text, NOTE_CHARS / 3);
-        self.run_automation(id, "change", Some(format!("New content:\n{note}")))
-            .await?;
+        let note = crate::text::truncate(&text, NOTE_CHARS);
+        let run = self
+            .run_automation(id, "change", Some(format!("New content:\n{note}")))
+            .await;
+        // A change whose run didn't finish is kept for the next check.
+        let handled = match run {
+            Ok(run) => self
+                .read(move |s| s.run(run))
+                .await
+                .is_ok_and(|r| r.status == "done"),
+            Err(_) => false,
+        };
+        if !handled {
+            self.db(move |s| s.set_digest(id, &before)).await?;
+        }
         Ok(true)
     }
     async fn read_source(&self, source: &PollSource) -> Result<String> {
@@ -205,7 +329,12 @@ impl Runtime {
                 let result = self
                     .mcp_call(tool, &arguments.to_string(), 0, &mut tainted, &cancel)
                     .await?;
-                Ok(result["content"].as_str().unwrap_or_default().to_owned())
+                let content = result["content"].as_str().unwrap_or_default().to_owned();
+                // A tool that answers with an error is a failed check, not new content.
+                if result["error"] == true {
+                    return Err(anyhow!("{}", crate::text::truncate(&content, 300)));
+                }
+                Ok(content)
             }
         }
     }
@@ -230,7 +359,11 @@ pub async fn fetch_page(raw: &str) -> Result<String> {
     {
         if r.status().is_success() {
             if let Ok(bytes) = crate::providers::network::bounded(r, 500_000).await {
-                if !robots_allow(&String::from_utf8_lossy(&bytes), bare.path()) {
+                let target = match full.query() {
+                    Some(q) => format!("{}?{q}", full.path()),
+                    None => full.path().to_owned(),
+                };
+                if !robots_allow(&String::from_utf8_lossy(&bytes), &target) {
                     return Err(anyhow!(
                         "{} asks robots not to read {}, so OSCAR won't watch it.",
                         bare.host_str().unwrap_or("The site"),
@@ -310,7 +443,9 @@ fn robots_allow(robots: &str, path: &str) -> bool {
                 (_, None) => return false,
             }
         }
-        !anchored || rest.is_empty()
+        // An anchored pattern's last part must end the path, wherever else it appears.
+        let last = pattern.rsplit('*').next().unwrap_or("");
+        !anchored || rest.is_empty() || (pattern.contains('*') && path.ends_with(last))
     };
     let best = rules
         .iter()
@@ -324,6 +459,7 @@ fn visible_text(html: &str) -> String {
     let re = |p: &str| regex::Regex::new(p).unwrap();
     let text = re(r"(?is)<(script|style|noscript)[^>]*>.*?</(script|style|noscript)>")
         .replace_all(html, " ");
+    let text = re(r"(?s)<!--.*?-->").replace_all(&text, " ");
     let text = re(r"(?s)<[^>]+>").replace_all(&text, " ");
     let text = text.replace("&nbsp;", " ").replace("&amp;", "&");
     text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -364,7 +500,38 @@ mod tests {
             "/x"
         ));
         assert!(robots_allow("", "/x"));
+        assert!(!robots_allow(
+            "User-agent: *\nDisallow: /*?id=",
+            "/item?id=4"
+        ));
+        assert!(!robots_allow(
+            "User-agent: *\nDisallow: /*.pdf$",
+            "/a.pdf/b.pdf"
+        ));
     }
+    #[test]
+    fn changed_files_carry_their_text_or_say_why_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("todo.txt");
+        std::fs::write(&text, "buy a notebook").unwrap();
+        let binary = dir.path().join("photo.bin");
+        std::fs::write(&binary, [0xff, 0xfe, 0x00, 0x81]).unwrap();
+        let gone = dir.path().join("old.txt");
+        let long = dir.path().join("long.md");
+        std::fs::write(&long, "x".repeat(5000)).unwrap();
+        let env = dir.path().join(".env");
+        std::fs::write(&env, "TOKEN=abc").unwrap();
+        let got = excerpts(&[text, binary, gone, long, env]);
+        assert!(
+            got.contains(".env: not included") && !got.contains("TOKEN"),
+            "{got}"
+        );
+        assert!(got.contains("todo.txt now reads:\nbuy a notebook"), "{got}");
+        assert!(got.contains("photo.bin: not text."), "{got}");
+        assert!(got.contains("old.txt: removed."), "{got}");
+        assert!(got.contains("[…cut]") && got.len() < 2000, "{got}");
+    }
+
     #[test]
     fn own_writes_are_recognised_for_a_short_while() {
         let dir = tempfile::tempdir().unwrap();

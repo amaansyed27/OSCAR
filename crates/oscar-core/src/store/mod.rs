@@ -1,5 +1,6 @@
 //! Local storage. One SQLite file holds the whole relationship.
 mod automations;
+mod canvas;
 mod episodes;
 mod memories;
 mod messages;
@@ -10,6 +11,7 @@ mod tools;
 mod vectors;
 
 pub use automations::Finish;
+pub use canvas::{Canvas, Version};
 pub use episodes::{Episode, Extract};
 pub use memories::NewMemory;
 pub use settings::{Recall, Settings};

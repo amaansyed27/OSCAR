@@ -15,6 +15,7 @@ pub mod learn;
 pub mod mcp;
 pub mod offer;
 pub mod permission;
+pub mod personal;
 pub mod plugins;
 pub mod providers;
 pub mod runtime;

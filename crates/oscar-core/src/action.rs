@@ -15,6 +15,20 @@ pub enum Action {
     Send(SendMessage),
     Cancel,
     ClearChat,
+    /// Continue from this reply: what came after it is set aside, recoverably.
+    Branch(i64),
+    /// Brings back what a message set aside.
+    RestoreSuperseded(i64),
+    /// The conversation in the window as Markdown.
+    ExportMarkdown,
+    /// Opens a piece of a reply in the canvas (made with its first version if new).
+    CanvasOpen(CanvasOpen),
+    /// Saves a canvas version; restoring is saving an old version's text again.
+    CanvasSave(CanvasSave),
+    /// The HTML of an MCP App page a tool named.
+    AppPage(AppPage),
+    /// A tool call an MCP App page asked for; it goes through the permission check.
+    AppCall(AppCall),
     #[serde(deserialize_with = "or_default")]
     History(HistoryQuery),
     Around(i64),
@@ -191,12 +205,56 @@ fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CanvasOpen {
+    pub reply: i64,
+    pub title: String,
+    #[serde(default)]
+    pub lang: String,
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AppPage {
+    pub server: String,
+    pub uri: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCall {
+    pub reply: i64,
+    pub server: String,
+    pub tool: String,
+    #[serde(default)]
+    pub arguments: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasSave {
+    pub canvas: i64,
+    pub content: String,
+    #[serde(default)]
+    pub note: String,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SendMessage {
     pub text: String,
     pub retry_id: Option<i64>,
     pub attachments: Vec<String>,
+    /// Edit and resend: the owner message this one replaces. It and everything after it are
+    /// set aside (kept, recoverable), not deleted.
+    #[serde(default)]
+    pub edits: Option<i64>,
+    /// A model for this message only.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Select-to-explain: the reply the question is about. Asides stay out of chat context.
+    #[serde(default)]
+    pub aside: Option<i64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
