@@ -1,4 +1,5 @@
 //! Owner preferences and small pieces of state.
+use crate::permission::Mode;
 use super::Store;
 use crate::{action::SettingsPatch, domain::*};
 use anyhow::{anyhow, Result};
@@ -123,6 +124,15 @@ impl Store {
     pub fn draft_attachments(&self) -> Vec<String> {
         self.json("draft_attachments")
     }
+    /// Full access never outlives a restart: OSCAR starts again in the mode the owner had before.
+    pub fn end_full_access(&self) -> Result<()> {
+        if self.json::<Mode>("permission_mode") == Mode::Full {
+            let before: Mode = self.json("permission_mode_before_full");
+            let before = if before == Mode::Full { Mode::Secure } else { before };
+            self.set_json("permission_mode", &before)?;
+        }
+        Ok(())
+    }
     /// Applies every change or none of them.
     pub fn apply_settings(&self, patch: &SettingsPatch) -> Result<()> {
         patch.validate()?;
@@ -153,6 +163,11 @@ impl Store {
                 self.set_json("personalization", v)?;
             }
             if let Some(v) = patch.permission_mode {
+                let now: Mode = self.json("permission_mode");
+                if v == Mode::Full && now != Mode::Full {
+                    // Full access lasts until OSCAR restarts; remember what to go back to.
+                    self.set_json("permission_mode_before_full", &now)?;
+                }
                 self.set_json("permission_mode", &v)?;
             }
             if let Some(v) = patch.rich_ui {

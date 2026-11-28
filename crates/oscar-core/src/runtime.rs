@@ -69,6 +69,7 @@ impl Runtime {
         emit: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
         let store = Store::open(file)?;
+        store.end_full_access()?;
         let root = configuration(&store, root)?;
         let store = Arc::new(Mutex::new(store));
         let platform = Platform::new(&root, store.clone())?;

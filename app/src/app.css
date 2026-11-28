@@ -13,14 +13,14 @@
   --shadow-pop: 0 18px 48px -20px rgb(25 27 29 / .4), 0 0 0 1px var(--rule-2);
   --ease: cubic-bezier(.2, .8, .2, 1);
   --fast: 160ms; --mid: 220ms;
-  --measure: 680px;
+  --measure: 720px; --lane: 260px; --bubble: #efe8e0;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
   --paper: #151617; --ink: #ece7e1; --ink-2: rgb(236 231 225 / .72); --ink-3: rgb(236 231 225 / .56); --ink-4: rgb(236 231 225 / .3);
   --rule: rgb(236 231 225 / .09); --rule-2: rgb(236 231 225 / .16); --raised: #1d1f21; --sunk: #101112; --hover: rgb(236 231 225 / .06);
   --accent: #e0997a; --accent-fill: #c47855; --accent-soft: rgb(224 153 122 / .14);
-  --sage: #8faa92; --sage-soft: rgb(143 170 146 / .14); --blue: #a8daf9; --warn: #e2b25c;
+  --bubble: #26282a; --sage: #8faa92; --sage-soft: rgb(143 170 146 / .14); --blue: #a8daf9; --warn: #e2b25c;
   --shadow: 0 1px 0 rgb(0 0 0 / .3), 0 14px 30px -18px rgb(0 0 0 / .75);
   --shadow-pop: 0 22px 52px -18px rgb(0 0 0 / .8), 0 0 0 1px var(--rule-2);
   color-scheme: dark;
@@ -36,5 +36,5 @@ button { background: none; border: 0; cursor: pointer; padding: 0; }
 ::selection { background: var(--accent-soft); }
 .mono { font-family: "DM Mono", ui-monospace, monospace; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }

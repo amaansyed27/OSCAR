@@ -74,7 +74,18 @@ const check = async (name, run) => {
   const shot = async (name) => {
     await page.mouse.move(1100, 300);
     await page.waitForTimeout(350);
-    await page.screenshot({ path: path.join(out, `${name}.png`) });
+    await save(name, await page.screenshot());
+  };
+  // Windows can hold a just-written PNG for a moment (virus scan, indexer): retry the write briefly.
+  const save = async (name, png) => {
+    for (let i = 0; ; i++) {
+      try {
+        return fs.writeFileSync(path.join(out, `${name}.png`), png);
+      } catch (e) {
+        if (i >= 4 || !["UNKNOWN", "EBUSY", "EPERM"].includes(e.code)) throw e;
+        await page.waitForTimeout(300);
+      }
+    }
   };
   const turns = page.locator(".conversation .turn");
   let before = 0;
@@ -244,7 +255,7 @@ const check = async (name, run) => {
       });
       const pop = page.locator(".pop[role=toolbar]");
       await pop.waitFor();
-      await page.screenshot({ path: path.join(out, "select-light.png") });
+      await save("select-light", await page.screenshot());
       before = requests.length;
       await pop.locator("button", { hasText: "Explain" }).click();
       await settled();

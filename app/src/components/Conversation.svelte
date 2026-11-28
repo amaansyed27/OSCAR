@@ -1,6 +1,7 @@
 <!--
-  The one conversation. Replies take the reading column; the margin beside each annotates it;
-  the Orb sits beside the composer and says what it is doing.
+  The one conversation. Replies take a reading column centred in the window. What the
+  conversation drew on sits in a lane to its right, only when there is something; on a
+  narrow window it folds into a header button. A new conversation starts in the middle.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -10,16 +11,23 @@
   import Empty from "./Empty.svelte";
   import Icon from "./Icon.svelte";
   import Notice from "./Notice.svelte";
-  import Orb from "./Orb.svelte";
+  import Panel, { drawn } from "./Panel.svelte";
   import Turn from "./Turn.svelte";
   import Initiated from "./Initiated.svelte";
   import SetAside from "./SetAside.svelte";
 
   let text = $state("");
   let picking = $state(false);
-  let scroller: HTMLDivElement;
+  let scroller = $state<HTMLDivElement>();
   let pinned = $state(true);
   let confirmClear = $state(false);
+  let width = $state(1280);
+  /** null follows the window: shown when the column and the lane both fit. */
+  let panelChoice = $state<boolean | null>(null);
+  const items = $derived(drawn());
+  const hasItems = $derived(items.sources.length + items.memories.length > 0);
+  const roomy = $derived(width >= 1108);
+  const panel = $derived(hasItems && (panelChoice ?? roomy));
 
   /** Owner messages paired with the reply that followed, grouped by day. */
   const days = $derived.by(() => {
@@ -110,7 +118,7 @@
   }
 </script>
 
-<main class="conversation">
+<main class="conversation" class:lane={panel} bind:clientWidth={width}>
   <header>
     <span class="day">{days.at(-1)?.label ?? "Conversation"}</span>
     {#if !empty}
@@ -123,80 +131,91 @@
           {#if exported}<span class="ask" role="status">{exported}</span>{/if}
           <button class="tool" onclick={exportChat} title="Save this conversation as Markdown in Downloads"><Icon name="download" size={14} />Export</button>
           <button class="tool" onclick={() => (confirmClear = true)} title="Hides messages from this window only. Nothing is forgotten.">Clear view</button>
+          {#if hasItems}<button class="tool icon-only" class:on={panel} aria-pressed={panel} onclick={() => (panelChoice = !panel)} title={panel ? "Hide sources" : "Show sources"}><Icon name="panel" size={16} /><span class="sr">Sources</span></button>{/if}
         {/if}
       </div>
     {/if}
   </header>
 
-  <div class="scroll stream" bind:this={scroller} onscroll={onScroll}>
-    <div bind:this={content}>
-    {#if !app.ready}
-      <div class="loading" aria-busy="true"><span></span><span></span><span></span></div>
-    {:else if empty}
-      <Empty pick={(t) => (text = t)} />
-    {:else}
-      {#each days as day (day.label)}
-        <div class="daybreak"><span>{day.label}</span></div>
-        {#each day.turns as t ((t.user ?? t.initiated ?? t.aside!.rows[0]!).id)}
-          {#if t.aside}
-            <SetAside rows={t.aside.rows} by={t.aside.by} />
-          {:else if t.initiated}
-            <Initiated item={t.initiated} />
-          {:else if t.user && !(app.streaming && t.user.id === app.streaming.user)}
-            <Turn user={t.user} reply={t.reply} asides={t.reply ? asidesFor[t.reply.id] : []} liveAside={app.streaming && liveUser && t.reply && liveAbout === t.reply.id ? { ...app.streaming, question: liveUser.content } : undefined} />
+  {#if empty && app.ready}
+    <div class="hello">
+      <Empty pick={(t) => (text = t)}>
+        {#if app.notice}<Notice pickModel={() => (picking = true)} />{/if}
+        <Composer bind:text bind:picking />
+      </Empty>
+    </div>
+  {:else}
+    <div class="scroll stream" bind:this={scroller} onscroll={onScroll}>
+      <div class="grid" bind:this={content}>
+        <div class="col">
+        {#if !app.ready}
+          <div class="loading" aria-busy="true"><span></span><span></span><span></span></div>
+        {:else}
+          {#each days as day, d (day.label)}
+            <div class="daybreak"><span>{day.label}</span></div>
+            {#each day.turns as t, i ((t.user ?? t.initiated ?? t.aside!.rows[0]!).id)}
+              {#if t.aside}
+                <SetAside rows={t.aside.rows} by={t.aside.by} />
+              {:else if t.initiated}
+                <Initiated item={t.initiated} />
+              {:else if t.user && !(app.streaming && t.user.id === app.streaming.user)}
+                <Turn user={t.user} reply={t.reply} last={!app.streaming && d === days.length - 1 && i === day.turns.length - 1} asides={t.reply ? asidesFor[t.reply.id] : []} liveAside={app.streaming && liveUser && t.reply && liveAbout === t.reply.id ? { ...app.streaming, question: liveUser.content } : undefined} />
+              {/if}
+            {/each}
+          {/each}
+          {#if app.streaming && liveUser && !liveAbout}
+            <Turn user={liveUser} live={app.streaming} last />
           {/if}
-        {/each}
-      {/each}
-      {#if app.streaming && liveUser && !liveAbout}
-        <Turn user={liveUser} live={app.streaming} />
-      {/if}
-    {/if}
+        {/if}
+        </div>
+        {#if panel}<div class="side"><Panel {items} close={() => (panelChoice = false)} /></div>{/if}
+      </div>
     </div>
-  </div>
 
-  {#if !pinned && !empty}
-    <button class="latest" onclick={() => toBottom(true)}><Icon name="down" size={15} />Latest</button>
+    <footer>
+      <div class="col write">
+        {#if !pinned}
+          <button class="latest" onclick={() => toBottom(true)}><Icon name="down" size={15} />Latest</button>
+        {/if}
+        {#if app.notice}<Notice pickModel={() => (picking = true)} />{/if}
+        <Composer bind:text bind:picking />
+      </div>
+    </footer>
   {/if}
-
-  <footer>
-    <div class="write">
-      {#if app.notice}<Notice pickModel={() => (picking = true)} />{/if}
-      <Composer bind:text bind:picking />
-    </div>
-    <div class="presence" aria-live="polite">
-      <Orb state={app.orb} size={34} />
-      <span>{app.narration}</span>
-    </div>
-  </footer>
 </main>
 
 <style>
   .conversation { position: relative; flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
-  header { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 32px; border-bottom: 1px solid var(--rule); }
-  .day { font-size: 13px; color: var(--ink-2); }
-  .right { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+  header { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 20px 0 28px; }
+  .day { font-size: 13px; color: var(--ink-3); }
+  .right { margin-left: auto; display: flex; gap: 2px; align-items: center; }
   .ask { font-size: 13px; color: var(--ink-2); margin-right: 6px; }
-  .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
+  .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-3); }
   .tool:hover { background: var(--hover); color: var(--ink); }
   .tool.strong { background: var(--ink); color: var(--paper); }
-  .stream { padding: 28px 32px 12px; }
-  .daybreak { display: flex; align-items: center; gap: 12px; max-width: var(--measure); margin: 6px 0 22px; font-size: 12px; color: var(--ink-3); letter-spacing: .03em; }
-  .daybreak::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
-  footer { display: grid; grid-template-columns: minmax(0, var(--measure)) minmax(220px, 1fr); column-gap: 48px; padding: 0 32px 20px; }
-  .write { min-width: 0; }
-  .presence { align-self: end; display: flex; gap: 12px; align-items: center; height: 52px; margin-bottom: 26px; font-size: 13px; color: var(--ink-2); }
-  .latest { position: absolute; left: calc(32px + min(var(--measure), 100% - 64px) / 2); transform: translateX(-50%); bottom: 132px; z-index: 5; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--raised); box-shadow: var(--shadow-pop); font-size: 13px; color: var(--ink-2); }
-  .loading { display: grid; gap: 12px; max-width: var(--measure); padding-top: 8vh; }
+  .icon-only { width: 32px; padding: 0; justify-content: center; }
+  .icon-only.on { color: var(--ink); }
+  /* One grid for the stream and the composer so they line up: gutter, column, lane. */
+  .grid, footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(0, 1fr); column-gap: 32px; }
+  .lane .grid, .lane footer { grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(var(--lane), 1fr); }
+  .stream, footer { padding-left: 32px; padding-right: 32px; scrollbar-gutter: stable; }
+  .stream { padding-top: 12px; padding-bottom: 12px; }
+  footer { overflow: hidden; padding-bottom: 18px; }
+  .col { grid-column: 2; min-width: 0; }
+  .side { grid-column: 3; position: sticky; top: 0; align-self: start; max-width: 320px; }
+  .write { position: relative; }
+  .daybreak { display: flex; align-items: center; gap: 12px; margin: 6px 0 22px; font-size: 12px; color: var(--ink-3); letter-spacing: .03em; }
+  .daybreak::before, .daybreak::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+  .latest { position: absolute; left: 50%; transform: translateX(-50%); top: -44px; z-index: 5; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--raised); box-shadow: var(--shadow-pop); font-size: 13px; color: var(--ink-2); }
+  .hello { display: grid; place-items: center; padding: 0 32px 12vh; overflow: auto; }
+  .loading { display: grid; gap: 12px; padding-top: 8vh; }
   .loading span { height: 14px; border-radius: 7px; background: var(--sunk); animation: pulse 1.4s var(--ease) infinite; }
   .loading span:nth-child(2) { width: 82%; }
   .loading span:nth-child(3) { width: 64%; }
   @keyframes pulse { 50% { opacity: .5; } }
-  @media (max-width: 1040px) {
-    footer { grid-template-columns: minmax(0, 1fr); }
-    .presence { display: none; }
-  }
   @media (max-width: 560px) {
-    header, .stream, footer { padding-left: 16px; padding-right: 16px; }
+    .stream, footer, .hello { padding-left: 16px; padding-right: 16px; }
+    .grid, footer { column-gap: 0; }
     header { padding-left: 56px; }
     footer { padding-bottom: 12px; }
     .ask { display: none; }

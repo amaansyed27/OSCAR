@@ -1,10 +1,10 @@
-<!-- One exchange: the owner's words, the reply, and the margin that annotates it. -->
+<!-- One exchange: the owner's words, the trail of what OSCAR did, and the reply. -->
 <script lang="ts">
   import { app, type LiveStep } from "../lib/state.svelte";
   import { shortName } from "../lib/models";
   import type { Message } from "../lib/types";
   import Icon from "./Icon.svelte";
-  import Margin from "./Margin.svelte";
+  import Trail from "./Trail.svelte";
   import McpApp from "./McpApp.svelte";
   import Reply from "./Reply.svelte";
   import Approval from "./Approval.svelte";
@@ -15,7 +15,7 @@
   import { price } from "../lib/models";
 
   type Live = { id: number; text: string; steps: LiveStep[] };
-  let { user, reply, live, asides = [], liveAside }: { user: Message; reply?: Message; live?: Live; asides?: Message[]; liveAside?: Live & { question: string } } = $props();
+  let { user, reply, live, asides = [], liveAside, last = false }: { user: Message; reply?: Message; live?: Live; asides?: Message[]; liveAside?: Live & { question: string }; last?: boolean } = $props();
   const details = $derived(reply ? app.details[reply.id] : live ? app.details[live.id] : undefined);
   const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const usage = $derived(details?.usage);
@@ -83,7 +83,7 @@
   }
 </script>
 
-<section class="turn" data-id={user.id}>
+<section class="turn" class:last data-id={user.id}>
   <div class="owner">
     {#if editing}
       <form class="edit" onsubmit={(e) => (e.preventDefault(), resend())}>
@@ -99,23 +99,23 @@
       <p>{user.content}</p>
     {/if}
     <span class="when">
-      {time(user.created)}
       {#each user.attachments as a}<span class="file"><Icon name={a.mime.startsWith("image/") ? "image" : "file"} size={13} />{a.name}</span>{/each}
-      {#if reply && idle && !editing}<button class="act" bind:this={editButton} onclick={startEdit} title="Edit and send again"><Icon name="edit" size={13} />Edit</button>{/if}
+      {#if reply && idle && !editing}<button class="act" bind:this={editButton} onclick={startEdit} title="Edit and send again"><Icon name="edit" size={14} /><span class="sr">Edit</span></button>{/if}
+      {time(user.created)}
     </span>
   </div>
 
   <div class="body" bind:this={body}>
     {#if live}
+      <Trail steps={live.steps} {details} live narration={app.narration} />
       {#each app.approvals.filter((a) => a.turn === live.id) as request (request.id)}
         <Approval {request} />
       {/each}
       {#if live.text}
         <Reply id={live.id} text={live.text} streaming {details} />
-      {:else if !app.approvals.some((a) => a.turn === live.id)}
-        <p class="thinking">{app.narration}<span class="dots"><i></i><i></i><i></i></span></p>
       {/if}
     {:else if reply}
+      <Trail {details} />
       <Reply id={reply.id} text={reply.content} {details} />
       {#each details?.apps ?? [] as view, i (i)}
         {#if details?.visuals === "off"}
@@ -127,14 +127,10 @@
       {#if idle}<Selection reply={reply.id} within={body} />{/if}
       {#each cards as card (card.id)}<ProposalCard {card} reload={loadCards} />{/each}
       <div class="meta">
-        {#if reply.status === "interrupted"}<span class="stopped">Stopped</span>{/if}
-        {#if model}<span class="mono">{model}</span>{/if}
-        {#if cost}<span>{cost}</span>{/if}
-        {#if seconds}<span>{seconds}</span>{/if}
-        <button class="act" onclick={copy} title="Copy this reply"><Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy"}</button>
+        <button class="act" onclick={copy} title={copied ? "Copied" : "Copy this reply"}><Icon name={copied ? "check" : "copy"} size={15} /><span class="sr">{copied ? "Copied" : "Copy"}</span></button>
         {#if idle}
           <span class="again">
-            <button class="act" bind:this={againButton} onclick={() => (menu = !menu)} aria-expanded={menu} aria-haspopup="menu" title="Answer this again"><Icon name="retry" size={14} />Again</button>
+            <button class="act" bind:this={againButton} onclick={() => (menu = !menu)} aria-expanded={menu} aria-haspopup="menu" title="Answer this again"><Icon name="retry" size={15} /><span class="sr">Again</span></button>
             {#if menu}
               <!-- svelte-ignore a11y_interactive_supports_focus -->
               <div class="menu" role="menu" bind:this={menuBox} onkeydown={menuKeys}>
@@ -143,10 +139,16 @@
               </div>
             {/if}
           </span>
-          <button class="act" onclick={() => app.openCanvas(reply!.id, "Reply", "markdown", reply!.content)} title="Open this reply in the canvas to edit it"><Icon name="edit" size={14} />Canvas</button>
-          {#if details}<button class="act" class:on={why} onclick={() => (why = !why)} aria-expanded={why} title="What shaped this reply"><Icon name="eye" size={14} />Why</button>{/if}
-          <button class="act" onclick={() => app.branch(reply!.id)} title="Carry on from here. Later turns are set aside and can be restored."><Icon name="branch" size={14} />Branch</button>
+          <button class="act" onclick={() => app.openCanvas(reply!.id, "Reply", "markdown", reply!.content)} title="Open this reply in the canvas to edit it"><Icon name="output" size={15} /><span class="sr">Canvas</span></button>
+          {#if details}<button class="act" class:on={why} onclick={() => (why = !why)} aria-expanded={why} title="What shaped this reply"><Icon name="eye" size={15} /><span class="sr">Why</span></button>{/if}
+          <button class="act" onclick={() => app.branch(reply!.id)} title="Carry on from here. Later turns are set aside and can be restored."><Icon name="branch" size={15} /><span class="sr">Branch</span></button>
         {/if}
+        <span class="facts">
+          {#if reply.status === "interrupted"}<span class="stopped">Stopped</span>{/if}
+          {#if model}<span class="mono">{model}</span>{/if}
+          {#if cost}<span>{cost}</span>{/if}
+          {#if seconds}<span>{seconds}</span>{/if}
+        </span>
       </div>
       {#if why && details}<Why {details} />{/if}
       {#each pairs as p (p.q.id)}
@@ -164,30 +166,27 @@
     {/if}
   </div>
 
-  <div class="side">
-    {#if live}
-      <Margin steps={live.steps} {details} live narration={app.narration} />
-    {:else}
-      <Margin {details} />
-    {/if}
-  </div>
 </section>
 
 <style>
-  .turn { display: grid; grid-template-columns: minmax(0, var(--measure)) minmax(220px, 1fr); column-gap: 48px; padding-bottom: 34px; }
-  .owner { grid-column: 1; margin-bottom: 18px; padding: 2px 0 2px 14px; border-left: 2px solid var(--accent-fill); }
-  .owner p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .when { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+  .turn { display: grid; padding-bottom: 30px; }
+  .owner { justify-self: end; display: grid; justify-items: end; max-width: min(85%, 560px); margin-bottom: 14px; }
+  .owner p { margin: 0; padding: 9px 15px; border-radius: 18px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .owner:has(.edit) { justify-self: stretch; justify-items: stretch; max-width: none; }
+  .when { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 10px; min-height: 26px; margin-top: 2px; font-size: 12px; color: var(--ink-3); }
   .file { display: inline-flex; gap: 5px; align-items: center; }
-  .body { grid-column: 1; min-width: 0; }
-  .side { grid-column: 2; grid-row: 1 / span 2; padding-top: 4px; }
-  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 2px; font-size: 12px; color: var(--ink-3); }
-  .meta .mono { font-size: 11.5px; }
+  .body { min-width: 0; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 4px; font-size: 12px; color: var(--ink-3); }
+  .facts { display: inline-flex; gap: 10px; margin-left: 8px; opacity: 0; transition: opacity var(--fast) var(--ease); }
+  .facts .mono { font-size: 11.5px; }
+  .turn:hover .facts, .meta:focus-within .facts { opacity: 1; }
   .stopped { color: var(--accent); }
-  .act { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 7px; margin-left: -7px; border-radius: 7px; opacity: 0; transition: opacity var(--fast) var(--ease); }
-  .turn:hover .act, .act:focus-visible { opacity: 1; }
+  .act { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 7px; color: var(--ink-3); opacity: 0; transition: opacity var(--fast) var(--ease); }
+  .meta .act:first-child { margin-left: -6px; }
+  .turn:hover .act, .turn.last .meta .act, .act:focus-visible, .act[aria-expanded="true"] { opacity: 1; }
   .act:hover { background: var(--hover); color: var(--ink); }
-  .act.on { opacity: 1; margin-left: 0; }
+  .act.on { opacity: 1; color: var(--ink); }
+  .edit .act { display: inline-flex; opacity: 1; padding: 0 10px; }
   .act.strong { background: var(--ink); color: var(--paper); }
   .act:disabled { opacity: .45; }
   .edit textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 1px solid var(--rule-2); border-radius: 10px; background: var(--raised); color: var(--ink); font: inherit; }
@@ -195,7 +194,7 @@
   .edit .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--ink-3); }
   .edit .row span { margin-right: auto; }
   .again { position: relative; }
-  .menu { position: absolute; bottom: 30px; left: -7px; z-index: 20; display: grid; min-width: 200px; padding: 4px; border-radius: 10px; background: var(--raised); box-shadow: var(--shadow-pop); }
+  .menu { position: absolute; bottom: 32px; left: -6px; z-index: 20; display: grid; min-width: 200px; padding: 4px; border-radius: 10px; background: var(--raised); box-shadow: var(--shadow-pop); }
   .menu button { height: 30px; padding: 0 10px; border-radius: 7px; text-align: left; font-size: 13px; color: var(--ink-2); }
   .menu button:hover, .menu button:focus-visible { background: var(--hover); color: var(--ink); }
   .asked { margin: 14px 0 0; padding-left: 14px; border-left: 2px solid var(--rule-2); font-size: 14.5px; }
@@ -207,10 +206,5 @@
   .dots i:nth-child(3) { animation-delay: .3s; }
   @keyframes dot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: .6; } }
-  @media (max-width: 1040px) {
-    .turn { grid-template-columns: minmax(0, 1fr); }
-    .side { grid-column: 1; grid-row: auto; order: 3; }
-    .side :global(.margin) { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--sunk); max-width: none; }
-  }
   .app-off { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-3); }
 </style>
