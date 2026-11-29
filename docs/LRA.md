@@ -60,11 +60,11 @@ When conversation since the last compaction passes three quarters of the owner's
 
 ## Measured recall, 2026-11-26
 
-### 300-turn history, v0.3 against v0.4
+### 300-turn history, Slice 02 code against the Slice 03 rebuild
 
 A fictional owner's 300 turns over work, health logistics, travel, a hardware purchase and a project with open tasks ([persona.json](../tests/data/persona.json)). 24 questions, each kind asked twice, once in different words. A question passes when the needed words reach the model's context and forbidden ones do not (a forgotten fact must not come back; a corrected one must not appear as current). This measures retrieval, not the final answer. Both versions learned through their own code, live, on Groq `gpt-oss-120b`. Compaction ran through its real trigger, with the threshold lowered; it produced 3 episodes, all summarised by the model.
 
-| Question kind | v0.3 before | v0.3 after | v0.4 before | v0.4 after | v0.4 after, 3,000 tokens |
+| Question kind | Slice 02 before | Slice 02 after | Slice 03 before | Slice 03 after | Slice 03 after, 3,000 tokens |
 | --- | --- | --- | --- | --- | --- |
 | Exact identifier | 2/4 | 2/4 | 4/4 | 4/4 | 4/4 |
 | Open task | 3/4 | 3/4 | 4/4 | 4/4 | 4/4 |
@@ -74,11 +74,11 @@ A fictional owner's 300 turns over work, health logistics, travel, a hardware pu
 | Health, travel, hardware | 4/6 | 4/6 | 4/6 | 4/6 | 4/6 |
 | **Total** | **13/24** | **13/24** | **22/24** | **22/24** | **22/24** |
 
-v0.3 queued learning for only 34 of 300 turns, because a keyword rule decided which turns to read, and kept 6 memories. v0.4 read every turn in 31 requests and kept 24 memories and 3 tasks, with no failed requests (105,043 background tokens).
+The Slice 02 code queued learning for only 34 of 300 turns, because a keyword rule decided which turns to read, and kept 6 memories. The Slice 03 rebuild read every turn in 31 requests and kept 24 memories and 3 tasks, with no failed requests (105,043 background tokens).
 
-v0.4's two misses were the flight seat. The learning model recorded a whole sentence as one fact; when the owner later corrected the date, hiding the old fact hid the seat with it. Two fixes followed, tested with fixtures and not yet re-measured live: a correction now hides only the words of the value it replaces when a narrower value was recorded, and a correction's restated fact may keep details from the memory it replaces (never new numbers or codes).
+The rebuild's two misses were the flight seat. The learning model recorded a whole sentence as one fact; when the owner later corrected the date, hiding the old fact hid the seat with it. Two fixes followed, tested with fixtures and not yet re-measured live: a correction now hides only the words of the value it replaces when a narrower value was recorded, and a correction's restated fact may keep details from the memory it replaces (never new numbers or codes).
 
-Run it with `cargo run -p oscar-core --example persona_new`. The v0.3 numbers came from the same runner against v0.3 at commit `022526d`.
+Run it with `cargo run -p oscar-core --example persona_new`. The Slice 02 numbers came from the same runner against commit `022526d`.
 
 ### Forgetting paraphrases, live
 
@@ -112,7 +112,7 @@ Something was kept only if it improved the numbers above, or fixed a failure the
 | Self-contained statements beside exact quotes | EMem, SimpleMem | Kept | No change to retrieval, but needed to carry unchanged details through a correction. |
 | When something happens, separate from when it was said | Temporal Semantic Memory | Kept | Cheap, and shown with every fact; no question here tested it. |
 | Purge every derived copy on forgetting, by provenance | Agentic Unlearning, Forgetting Residue, AfterDeleteBench | Adopted | A test checks every derived table for the forgotten value; the focused check closes paraphrases. |
-| Dense embeddings | EMem, SimpleMem | Adopted (v0.5), small | A local Model2Vec model, fused with word search. +1 question at 1,000 distractors, within noise; no question lost. |
+| Dense embeddings | EMem, SimpleMem | Adopted (Slice 03b), small | A local Model2Vec model, fused with word search. +1 question at 1,000 distractors, within noise; no question lost. |
 
 ## Limits
 

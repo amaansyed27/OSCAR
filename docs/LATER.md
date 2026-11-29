@@ -8,7 +8,7 @@ Any OpenAI-compatible local endpoint (Ollama, LM Studio) as a chat model and a l
 
 ## Re-run the hard recall test with hybrid retrieval
 
-The 40-fact test under 300 unrelated memories got 11/24 with words only. It hasn't been repeated since hybrid recall shipped. Run it before claiming recall at scale.
+The 40-fact test under 300 unrelated memories got 11/24 with words only. It hasn't been repeated since hybrid recall was built. Run it before claiming recall at scale.
 
 ## Per-key API proxy
 

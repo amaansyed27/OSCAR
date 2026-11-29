@@ -28,7 +28,7 @@ npm start
 
 Add a key in Settings → Providers and keys, or put numbered slots in `.env.local` (see [.env.example](.env.example)), for example `GROQ_API_KEY_1`. If your keys are on free accounts, say so with the switch at the top of that page: OSCAR then never picks a model that could cost money. Then press Check models.
 
-`npm run build` makes `target/release/oscar-desktop.exe` and an unsigned NSIS installer under `target/release/bundle/nsis/`.
+`npm run build` makes `target/release/oscar-desktop.exe` and an unsigned NSIS installer under `target/release/bundle/nsis/`, for local testing only. OSCAR has no release yet; the first is planned with Slice 07.
 
 Your conversation and memory live in `%APPDATA%\oscar\oscar.sqlite`, unencrypted, on this computer. Saved keys are encrypted with Windows DPAPI. The provider you chat with receives the evidence for each answer; providers you approve for background work receive turns to learn from. `OSCAR_DATA_DIR` points OSCAR at a separate folder for testing.
 

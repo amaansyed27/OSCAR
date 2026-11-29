@@ -1,6 +1,6 @@
 # Architecture
 
-OSCAR v0.5 is two parts: a Rust core that knows nothing about windows, and a thin desktop shell around a Svelte app.
+OSCAR is two parts: a Rust core that knows nothing about windows, and a thin desktop shell around a Svelte app.
 
 ```
 crates/oscar-core     the core: conversation, memory, providers, routing, tools

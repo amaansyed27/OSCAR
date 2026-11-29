@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-11-29 · **Branch:** `feat/v0.5` (local, ahead of `main`, not pushed, not merged) · **Version:** 0.5.0
+**Updated:** 2026-11-29 · **Where:** Slice 05b (closing), on `main`
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED** (real app or core against a local fixture model), **NOT VERIFIED**.
 
@@ -10,13 +10,13 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 
 | # | Slice | Status |
 |---|---|---|
-| 01 | Desktop conversation + LRA | Built (Codex era), superseded by v0.4 |
-| 02 | Cloud intelligence: BYOK, routing, files, vision, research | Built (Codex era), superseded by v0.4 |
-| 03 | Correction & redesign (v0.4.0) | Merged to main, tagged locally |
-| 03b | Recall at scale (hybrid FTS + potion-base-8M, research in docs/LRA.md) | Built on feat/v0.5 |
-| 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Built on feat/v0.5 |
-| 05 | Automations + Usage v2 | Built on feat/v0.5; chat-created run completion and unattended write approval not seen live |
-| 05b | Rich replies v2 + personalisation | Built on feat/v0.5; UI being reworked with the owner now |
+| 01 | Desktop conversation + LRA | Built (Codex era), superseded by Slice 03 |
+| 02 | Cloud intelligence: BYOK, routing, files, vision, research | Built (Codex era), superseded by Slice 03 |
+| 03 | Correction & redesign | Merged to main |
+| 03b | Recall at scale (hybrid FTS + potion-base-8M, research in docs/LRA.md) | Built, merged to main |
+| 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Built, merged to main |
+| 05 | Automations + Usage v2 | Built, merged to main; chat-created run completion and unattended write approval not seen live |
+| 05b | Rich replies v2 + personalisation | Built, merged to main; UI being reworked with the owner now |
 | 06 | Workers & computer use: private container per Worker, taught routines, approval gates, audit trail | Next |
 | 07 | Ship it: Windows 0.0.1 (installer, onboarding, signed builds, auto-update, export/delete, security pass) | |
 | 08 | Voice: bake-off first (whisper.cpp, faster-whisper, sherpa-onnx, Groq Whisper, Piper, Kokoro, Silero), streaming + barge-in | |
@@ -42,7 +42,7 @@ Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and f
   - When nothing fits at all, the error says the conversation is too long and asks for a model that reads more.
   - Not seen live: a real provider drop is needed to trigger it.
 
-## Verified vs not (v0.5)
+## Verified vs not (Slices 03b–05b)
 
 **VERIFIED-IN-APP**
 - **Folder watch** finishes in 14 s.
@@ -133,7 +133,7 @@ npm run test:rich-ui
 ```powershell
 npm run test:automations-ui
 ```
-Release build and check:
+Local build and check (no release before Slice 07):
 ```powershell
 npm run build; npm run test:release
 ```
