@@ -6,8 +6,7 @@ use anyhow::Result;
 use rusqlite::params;
 use serde_json::{json, Value};
 
-/// Below this share of measured capacity, automations wait so chat keeps the rest.
-pub const DEFER_BELOW: f64 = 0.15;
+// Below the owner's "keep for chat" share (limits.rs, 15% by default), automations wait.
 /// At or below this, automations pause until the owner resumes them.
 pub const PAUSE_AT: f64 = 0.05;
 

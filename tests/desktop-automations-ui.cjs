@@ -185,7 +185,7 @@ const shot = async (page, name) => {
       await shot(page, "pool-paused-light");
       await rail("Settings");
       await page.locator(".sections button", { hasText: "Usage" }).click();
-      await page.locator(".pool .big.low", { hasText: "3%" }).waitFor();
+      await page.locator(".today .big.low", { hasText: "3%" }).waitFor();
       await page.locator(".pool .warn").waitFor();
       quota.left = 95;
       await say("hello again");

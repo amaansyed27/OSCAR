@@ -363,7 +363,10 @@ impl Runtime {
             Action::TrustMcpServer(name) => self.trust_server(name).await,
             Action::UsagePool => {
                 let platform = self.platform.clone();
-                let pool = tokio::task::spawn_blocking(move || platform.pool()).await??;
+                let (pool, spending) = tokio::task::spawn_blocking(move || {
+                    anyhow::Ok((platform.pool()?, platform.spending()?))
+                })
+                .await??;
                 let (now, opened) = (chrono::Utc::now().timestamp(), self.opened);
                 let (windows, history) = self
                     .read(move |s| {
@@ -373,7 +376,7 @@ impl Runtime {
                         ))
                     })
                     .await?;
-                Ok(json!({"pool": pool, "windows": windows, "history": history,
+                Ok(json!({"pool": pool, "spending": spending, "windows": windows, "history": history,
                     "windowsLabel": "OSCAR's own windows, counted from its ledger, not the providers' windows"}))
             }
             Action::Automations => Ok(json!({

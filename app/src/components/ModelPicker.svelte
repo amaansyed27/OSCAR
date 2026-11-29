@@ -8,10 +8,9 @@
   import { AUTO, checkedOn, compact, price, privacy, quota, shortName } from "../lib/models";
   import type { CatalogModel } from "../lib/types";
   import Icon from "./Icon.svelte";
-  import WaterfallEditor from "./WaterfallEditor.svelte";
 
   let { close }: { close: () => void } = $props();
-  /** "" is the first screen; "providers" lists them; "edit:<id>" / "edit:" edits a waterfall; anything else is a provider's id. */
+  /** "" is the first screen; "providers" lists them; anything else is a provider's id. */
   let view = $state("");
   let query = $state("");
   let freeOnly = $state(true);
@@ -28,8 +27,7 @@
     const ids = [...new Set(usable.map((m) => m.provider))];
     return ids.map((id) => ({ id, provider: app.providers.find((p) => p.id === id), count: usable.filter((m) => m.provider === id).length }));
   });
-  const editing = $derived(view.startsWith("edit:") ? view.slice(5) || null : undefined);
-  const shelf = $derived(view && view !== "providers" && editing === undefined ? providers.find((p) => p.id === view) : undefined);
+  const shelf = $derived(view && view !== "providers" ? providers.find((p) => p.id === view) : undefined);
   const listed = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const pool = q ? usable.filter((m) => `${m.name} ${m.model} ${m.provider}`.toLowerCase().includes(q)) : shelf ? usable.filter((m) => m.provider === shelf.id) : [];
@@ -54,6 +52,13 @@
     await app.choose(m ? { model: id, reasoning: levelFor(m) } : { model: id });
     close();
   }
+  /** Waterfalls are made and edited on their own Settings page. */
+  function editWaterfall(id: string) {
+    app.waterfallFocus = id;
+    app.settingsSection = "waterfalls";
+    app.page = "settings";
+    close();
+  }
   function back() {
     query = "";
     view = view === "providers" ? "" : view ? "providers" : "";
@@ -61,11 +66,10 @@
   function keys(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.stopPropagation();
-      if (editing !== undefined) return void (view = "");
       if (view) back();
       else close();
     }
-    if (e.key === "Enter" && editing === undefined && query && listed[0]) void choose(listed[0].id);
+    if (e.key === "Enter" && query && listed[0]) void choose(listed[0].id);
   }
 </script>
 
@@ -88,11 +92,11 @@
             <span class="aside">{p.models.filter((m) => m.enabled).length} models</span>
             {#if on}<span class="tick"><Icon name="check" size={16} /></span>{/if}
           </button>
-          <button class="edit" aria-label="Edit {p.name}" title="Edit" onclick={() => (view = `edit:${p.id}`)}><Icon name="edit" size={14} /></button>
+          <button class="edit" aria-label="Edit {p.name}" title="Edit" onclick={() => editWaterfall(p.id)}><Icon name="edit" size={14} /></button>
         </div>
       {/each}
       {#if profiles.length < 12}
-        <button class="more" onclick={() => (view = "edit:")}><Icon name="plus" size={14} />New waterfall</button>
+        <button class="more" onclick={() => editWaterfall("")}><Icon name="plus" size={14} />New waterfall</button>
       {/if}
       <h5>Thinking <span class="note">for waterfalls</span></h5>
       <div class="seg" role="radiogroup" aria-label="How hard waterfalls think">
@@ -106,8 +110,6 @@
         <span class="aside">{chosenModel ? (app.providers.find((p) => p.id === chosenModel.provider)?.name ?? chosenModel.provider) : `${providers.length} providers`}<Icon name="right" size={14} /></span>
       </button>
     </div>
-  {:else if editing !== undefined}
-    <WaterfallEditor id={editing} done={(sel) => (sel ? choose(sel) : (view = ""))} />
   {:else}
     <div class="top">
       <button class="back" aria-label="Back" onclick={back}><Icon name="left" size={16} /></button>

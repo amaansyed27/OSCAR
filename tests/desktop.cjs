@@ -120,7 +120,7 @@ const step = (name) => console.log(`ok - ${name}`);
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }
     await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
-    for (const [i, title] of ["Providers and keys", "Models", "Usage", "Memory and privacy", "About you", "Appearance"].entries()) {
+    for (const [i, title] of ["Providers and keys", "Models", "Waterfalls", "Usage and limits", "Memory and privacy", "About you", "Style", "Appearance"].entries()) {
       await page.locator(".sections button").nth(i).click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }

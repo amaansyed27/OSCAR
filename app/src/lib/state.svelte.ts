@@ -63,6 +63,8 @@ class App {
   pool = $state<PoolUsage | null>(null);
   /** Which Settings section to open next (the rail's usage meter opens Usage). */
   settingsSection = $state<string | null>(null);
+  /** The waterfall the Waterfalls page opens on: an id, "" for a new one, null for none. */
+  waterfallFocus = $state<string | null>(null);
   #api!: Bridge;
 
   get theme(): "light" | "dark" {
@@ -248,12 +250,13 @@ class App {
     ]);
     Object.assign(this, { models, providers, status, settings });
   }
+  /** Usage in a few characters, for the rail and Settings: dollars once a key can spend, else the free pool. */
   get usageReading(): string {
-    const models = this.usage.flatMap((p) => p.keys.flatMap((k) => k.models));
-    const waiting = this.usage.flatMap((p) => p.keys).filter((k) => k.cooldownSeconds).length + models.filter((m) => m.cooldown_seconds).length;
-    if (waiting) return `${waiting} cooling down`;
-    const today = models.reduce((n, m) => n + m.day, 0);
-    return today ? `${today} today` : "";
+    const spend = this.pool?.spending;
+    if (spend && (spend.paidKeys > 0 || spend.month > 0)) return `$${spend.today.toFixed(2)} today`;
+    const share = this.pool?.pool.fraction;
+    if (share !== null && share !== undefined) return `${Math.round(share * 100)}% left`;
+    return spend?.requestsToday ? `${spend.requestsToday} today` : "";
   }
   async loadTools() {
     const [mcp, skills, calls] = await Promise.all([

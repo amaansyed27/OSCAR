@@ -701,6 +701,7 @@ impl Runtime {
         // Judge only the models this run may use; see `pool::share_for`.
         let platform = self.platform.clone();
         let settings = self.settings().await.ok()?;
+        let settings_keep = settings.limits.keep_for_chat;
         let d = a.draft.clone();
         let (left, limit) = tokio::task::spawn_blocking(move || {
             let model = if d.model.is_empty() {
@@ -738,7 +739,8 @@ impl Runtime {
             });
             return Some(why);
         }
-        if fraction < pool::DEFER_BELOW {
+        let keep = settings_keep as f64 / 100.;
+        if fraction < keep {
             let why =
                 format!("Deferred: the free pool is low ({figures}), so chat keeps the rest.");
             let since = stamp(self.now() - Span::days(1));

@@ -548,6 +548,8 @@ pub async fn stream_with(
 ) -> Result<Streamed> {
     let mut last = anyhow!("No suitable route is available.");
     let spending_ceiling = platform.store().settings().ceiling();
+    // The owner's day and month limits: refuse outright, or leave this much to spend.
+    let allowed = platform.room()?;
     let mut reserved_cost = 0.;
 
     let mut attempts = 0;
@@ -623,6 +625,22 @@ pub async fn stream_with(
         }
         if room < target.spec.output_limit() {
             target.spec.output = Some(room);
+        }
+        if let Some(left) = allowed.dollars {
+            let cost = routing::estimate(&target.spec, input, target.spec.output_limit());
+            if cost.is_none_or(|c| c > 0. && reserved_cost + c > left) {
+                if attempts == 0 {
+                    last = anyhow!(if left <= 0. {
+                        "You've reached your spending limit, and no free model could answer. Raise the limit in Settings, Usage and limits."
+                    } else {
+                        "This answer could go past your spending limit, so paid models were skipped. Raise the limit in Settings, Usage and limits."
+                    });
+                }
+                continue;
+            }
+            if spending_ceiling.is_none() {
+                reserved_cost += cost.unwrap_or(0.);
+            }
         }
         if let Some(ceiling) = spending_ceiling {
             let Some(cost) = routing::estimate(&target.spec, input, target.spec.output_limit())

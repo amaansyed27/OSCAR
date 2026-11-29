@@ -2,6 +2,13 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — Settings rework and limits
+
+- Settings in eight sections with live readings, one shared look (a live hero per page, plain rows, one segmented chooser), and each section opening at its top. New Waterfalls page (the picker's "New waterfall" and pencil open it) and a Style page split from About you. Web search and key rotation move to Providers; the spending ceiling and paid search credits to Usage and limits.
+- Usage and limits: today's free pool, spending and requests at a glance, then the owner's limits — spend a day and a month, requests a day, what automations leave for conversation, background learning tokens, and "use free models" or "stop" at a limit. Enforced before every turn; spending worked out from the ledger and listed prices.
+- The rail's usage item is a ring that empties: the tightest spending limit once a key can spend, else the free pool.
+- Fixed: "Nothing used yet" beside real usage.
+
 ## 2026-11-29 — Model picker, waterfalls and thinking
 
 - Model picker: waterfalls first (Auto Free, Efficient, Super and the owner's own, created, edited and deleted in place), then a hand-picked model chosen provider first. A hand-picked model answers alone; the old fallback list becomes a "My fallbacks" waterfall.

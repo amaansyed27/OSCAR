@@ -1,11 +1,10 @@
 <!--
   Models. The live check says which models really answer on the owner's keys; Auto modes use
-  only those. Below: the owner's waterfalls, the spending ceiling, and every
-  model with its price, check result and quota.
+  only those. Below, every model with its price, check result and quota, shelved by provider.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
-  import { checkedOn, price, privacy, quota, shortName } from "../../lib/models";
+  import { checkedOn, price, privacy, quota } from "../../lib/models";
   import type { CatalogModel } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
@@ -15,7 +14,6 @@
   let query = $state("");
   let freeOnly = $state(true);
   let checkedOnly = $state(false);
-  let ceiling = $state(app.settings?.spending_ceiling ?? "");
 
   const usable = $derived(app.models.filter((m) => m.enabled && (m.kind ?? "chat") === "chat"));
   const verified = $derived(usable.filter((m) => m.verified));
@@ -52,45 +50,25 @@
     return { tone: "bad", text: reason[chat.status] ?? chat.detail };
   }
 
-  const profiles = $derived(app.settings?.waterfall_profiles ?? []);
 </script>
 
 <h2>Models</h2>
-<p class="lede">Only models that answered a live check on your keys are used by Auto modes. Checking uses free calls only.</p>
+<p class="lede">Auto uses only the models that answered a live check on your keys.</p>
 
-<div class="check">
+<div class="hero check">
   <div class="gauge" aria-hidden="true">
     <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="track" /><circle cx="18" cy="18" r="15.5" class="fill" style:stroke-dasharray="{candidates.length ? (verified.length / candidates.length) * 97.4 : 0} 97.4" /></svg>
     <strong>{verified.length}</strong>
   </div>
   <div class="what">
     <b>{verified.length} of {candidates.length} free models answered</b>
-    <span>{running ? (app.checking || "Starting the check…") : (result ?? "Run the check after adding a key, or when models stop answering. It takes a few minutes and pauses between calls.")}</span>
+    <span>{running ? (app.checking || "Starting the check…") : (result ?? "Free calls only. Takes a few minutes.")}</span>
   </div>
   <button class="btn primary" disabled={running} onclick={check}>{running ? "Checking…" : "Check models"}</button>
 </div>
 
 <div class="group">
-  <h3>Your waterfalls</h3>
-  <p class="quiet">A chosen model answers alone. To fall back to other models, pick a waterfall in the model list; create and edit them there too.</p>
-  {#each profiles as p (p.id)}
-    <p class="quiet"><b>{p.name}</b>: {p.models.filter((m) => m.enabled).map((m) => shortName(m.model, app.models)).join(" → ")}</p>
-  {/each}
-</div>
-
-<div class="group">
-  <h3>Spending</h3>
-  <div class="line">
-    <div class="what">
-      <b>Most one answer may cost</b>
-      <span>In US dollars. Leave empty to use free models only. A model with an unknown price is never used under a ceiling.</span>
-    </div>
-    <input class="field money mono" style="width:130px" inputmode="decimal" placeholder="free only" bind:value={ceiling} onchange={() => app.choose({ spending_ceiling: ceiling.trim() })} aria-label="Spending ceiling per answer" />
-  </div>
-</div>
-
-<div class="group">
-  <h3>All models</h3>
+  <h3>All models · {app.models.length}</h3>
   <div class="filters">
     <label class="find"><Icon name="search" size={15} /><input bind:value={query} placeholder="Find a model" aria-label="Find a model" /></label>
     <label class="chk"><input type="checkbox" bind:checked={freeOnly} />Free only</label>
@@ -123,7 +101,7 @@
 </div>
 
 <style>
-  .check { display: flex; align-items: center; gap: 18px; max-width: 760px; margin: 0 0 34px; padding: 18px; border-radius: 14px; border: 1px solid var(--rule); background: var(--raised); }
+  .check { gap: 22px; }
   .gauge { position: relative; width: 64px; height: 64px; flex: none; }
   .gauge svg { width: 100%; height: 100%; transform: rotate(-90deg); }
   .gauge circle { fill: none; stroke-width: 3; }
@@ -134,7 +112,6 @@
   .check .what b { display: block; font-weight: 400; }
   .check .what span { font-size: 13px; color: var(--ink-3); }
   .quiet { color: var(--ink-3); font-size: 14px; margin: 0 0 10px; }
-  .group .money { width: 130px; flex: none; text-align: right; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 8px; }
   .find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--sunk); color: var(--ink-3); flex: 1; max-width: 300px; }
   .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 14px; }

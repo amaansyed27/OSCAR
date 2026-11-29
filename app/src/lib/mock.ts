@@ -173,10 +173,12 @@ const models: CatalogModel[] = [
   model("zai::glm-5.3-flash", "GLM 5.3 Flash", { verified: false, context: null }),
 ];
 
+// "paid": the providers that bill keys carry credit, so spending and its limits show.
+const paid = scene === "paid";
 const provider = (id: string, name: string, data_policy: string, keys: number, bills = false): Provider => ({
   id, name, base: "", protocol: "openai", auth: "bearer", kind: "inference", enabled: true, model_count: models.filter((m) => m.provider === id).length,
   data_policy, bills_free_accounts: bills,
-  credentials: Array.from({ length: scene === "nokey" ? 0 : keys }, (_, i) => ({ id: `${id}-${i}`, nickname: `${name} ${i + 1}`, source: "env", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: "works" })),
+  credentials: Array.from({ length: scene === "nokey" ? 0 : keys }, (_, i) => ({ id: `${id}-${i}`, nickname: `${name} ${i + 1}`, source: "env", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: !(paid && bills), last_check: null, last_check_status: "works" })),
 });
 const providers: Provider[] = [
   provider("groq", "GroqCloud", "Agreement bars training on requests. Content is not kept by default.", 4),
@@ -188,7 +190,9 @@ const providers: Provider[] = [
 ];
 
 let settings: Settings = {
-  model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall_thinking: "auto", waterfall: [], waterfall_profiles: [{ id: "fallbacks", name: "My fallbacks", models: [{ model: "groq::openai/gpt-oss-120b", enabled: true }, { model: "groq::qwen/qwen3.8-27b", enabled: true }] }], spending_ceiling: "",
+  model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall_thinking: "auto", waterfall: [], waterfall_profiles: [{ id: "fallbacks", name: "My fallbacks", models: [{ model: "groq::openai/gpt-oss-120b", enabled: true }, { model: "groq::qwen/qwen3.8-27b", enabled: true }] }], spending_ceiling: paid ? "0.05" : "",
+  limits: paid ? { day_dollars: 2, month_dollars: 20, day_requests: null, keep_for_chat: 15, at_limit: "free" } : { day_dollars: null, month_dollars: null, day_requests: null, keep_for_chat: 15, at_limit: "free" },
+  background_daily_tokens: 60000,
   search_mode: "auto", search_paid_credits: "0", rich_ui: true, theme: "system", learn: true,
   background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
@@ -229,7 +233,7 @@ if (autos.length) {
 type Card = Proposal & { message: number };
 const proposals: Card[] = [];
 const low = scene === "pool-low";
-const pool: PoolUsage = {
+const pool: Omit<PoolUsage, "spending"> = {
   pool: {
     members: [
       { model: "groq::openai/gpt-oss-120b", name: "GPT-OSS 120B", provider: "groq", left: low ? 80 : 912, limit: 1000, source: "measured", resets: "2h14m", countedToday: 88 },
@@ -296,7 +300,7 @@ const automationHandlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actio
     if (p) p.state = "dismissed";
     return null;
   },
-  usagePool: () => pool,
+  usagePool: () => ({ ...pool, spending: { today: paid ? 0.42 : 0, month: paid ? 3.1 : 0, unpriced: false, requestsToday: 162, paidKeys: paid ? 6 : 0, limits: settings.limits } }),
 };
 /** A reply that proposed an automation, as the model would. */
 function proposeInChat(draft: Draft, asked: string[], message: number) {

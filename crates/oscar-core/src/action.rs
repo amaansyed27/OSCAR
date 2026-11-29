@@ -360,6 +360,8 @@ pub struct SettingsPatch {
     pub background_models: Option<bool>,
     pub background_providers: Option<Vec<String>>,
     pub rotate_keys: Option<bool>,
+    pub limits: Option<crate::providers::limits::Limits>,
+    pub background_daily_tokens: Option<usize>,
     #[serde(rename = "inputTokens")]
     pub input_tokens: Option<usize>,
 }

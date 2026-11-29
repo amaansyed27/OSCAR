@@ -220,6 +220,24 @@ export interface Personalization {
   areas?: { name: string; instructions: string }[];
 }
 
+export interface Limits {
+  day_dollars: number | null;
+  month_dollars: number | null;
+  day_requests: number | null;
+  /** Percent of the measured free pool automations leave for conversation. */
+  keep_for_chat: number;
+  at_limit: "free" | "stop";
+}
+export interface Spending {
+  today: number;
+  month: number;
+  /** Some use was on a model with no listed price, so the dollars are a floor. */
+  unpriced: boolean;
+  requestsToday: number;
+  paidKeys: number;
+  limits: Limits;
+}
+
 export interface Settings {
   model: string;
   reasoning: string;
@@ -228,6 +246,10 @@ export interface Settings {
   waterfall: Fallback[];
   waterfall_profiles: Waterfall[];
   spending_ceiling: string;
+  /** What OSCAR may spend and send in a day or month; null is no limit. */
+  limits: Limits;
+  /** Most tokens background learning may use in a day. */
+  background_daily_tokens: number;
   search_mode: SearchMode;
   search_paid_credits: string;
   personalization: Personalization;
@@ -498,6 +520,7 @@ export interface UsageWindow {
 }
 export interface PoolUsage {
   pool: { members: PoolMember[]; left: number; limit: number; fraction: number | null; label: string };
+  spending: Spending;
   windows: UsageWindow[];
   windowsLabel: string;
   history: { day: string; requests: number; rateLimited: number; tokens: number; tokensSource: string; automationRuns: number; automationRequests: number }[];

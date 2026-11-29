@@ -1,12 +1,11 @@
 <!--
-  The free pool as one bar: each model Auto can use is a segment as wide as its reported
+  Under Usage and limits' hero (which gives the pool's headline). The free pool as one bar: each model Auto can use is a segment as wide as its reported
   allowance, filled by what is left. Models whose provider reports nothing are named below
   it with OSCAR's own count, never a guessed allowance. Then OSCAR's own windows and days.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
 
-  $effect(() => void app.loadPool());
   const p = $derived(app.pool);
   const measured = $derived(p?.pool.members.filter((m) => m.limit) ?? []);
   // The shared OpenRouter allowance is one segment however many :free models draw on it.
@@ -21,6 +20,7 @@
   });
   const unreported = $derived(p?.pool.members.filter((m) => !m.limit) ?? []);
   const share = $derived(p?.pool.fraction ?? null);
+  const keep = $derived((app.settings?.limits.keep_for_chat ?? 15) / 100);
   const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n.toLocaleString());
   const peak = $derived(Math.max(1, ...(p?.history.map((d) => d.requests) ?? [1])));
   const days = $derived([...(p?.history ?? [])].reverse());
@@ -29,15 +29,13 @@
 
 {#if p}
   <section class="group pool">
-    <h3>Free pool</h3>
+    <h3>Free pool by model</h3>
     {#if share === null}
-      <p class="big">Not reported</p>
-      <p class="how">No model in the Auto pool reports what is left, so OSCAR shows only what it counted itself. Automations keep to their own limits.</p>
+      <p class="how">No model in the Auto pool reports what is left, so OSCAR shows only what it counted itself.</p>
     {:else}
-      <p class="big" class:low={share < 0.15}><span class="mono">{Math.round(share * 100)}%</span> left today <small>{p.pool.left.toLocaleString()} of {p.pool.limit.toLocaleString()} requests · measured</small></p>
-      <div class="bar" class:low={share < 0.15} role="img" aria-label="{Math.round(share * 100)} percent of the measured free pool left">
+      <div class="bar" class:low={share < keep} role="img" aria-label="{Math.round(share * 100)} percent of the measured free pool left">
         {#each segments as m (m.model)}
-          <span class="seg" style:flex-grow={m.limit} title="{label(m)}: {m.left} of {m.limit} left · {m.source}">
+          <span class="part" style:flex-grow={m.limit} title="{label(m)}: {m.left} of {m.limit} left · {m.source}">
             <i style:width="{((m.left ?? 0) / (m.limit || 1)) * 100}%"></i>
           </span>
         {/each}
@@ -45,7 +43,7 @@
       <div class="keys">
         {#each segments as m (m.model)}<span><b>{label(m)}</b> <span class="mono">{m.left}/{m.limit}</span>{m.resets ? ` · resets ${m.resets}` : ""}</span>{/each}
       </div>
-      {#if share < 0.15}<p class="warn">Automations wait while the pool is below 15% and pause at 5%, so chat keeps what is left.</p>{/if}
+      {#if share < keep}<p class="warn">Automations wait while the pool is below {Math.round(keep * 100)}% and pause at 5%, so conversation keeps what is left.</p>{/if}
     {/if}
     {#if unreported.length}
       <p class="how">Not reported by their provider: {#each unreported as m, i}{i ? ", " : ""}<span>{m.name}</span> <span class="mono">{m.countedToday}</span> counted today{/each}.</p>
@@ -69,7 +67,7 @@
 
   {#if days.length}
     <section class="group">
-      <h3>Last {days.length} days · requests, automations darker</h3>
+      <h3>Last {days.length} days · automations darker</h3>
       <div class="days">
         {#each days as d (d.day)}
           <div class="day" title="{d.day}: {d.requests} requests, {d.automationRequests} by automations, {short(d.tokens)} tokens ({d.tokensSource})">
@@ -83,16 +81,12 @@
 {/if}
 
 <style>
-  .big { margin: 0 0 10px; font-size: 22px; font-weight: 300; }
-  .big .mono { font-size: 22px; }
-  .big small { display: block; font-size: 12.5px; color: var(--ink-3); font-weight: 400; }
-  .big.low { color: var(--accent); }
   .how { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); max-width: 620px; }
   .warn { margin: 8px 0 0; font-size: 13px; color: var(--warn); }
   .bar { display: flex; gap: 3px; height: 10px; }
-  .seg { position: relative; flex-basis: 0; min-width: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
-  .seg i { position: absolute; inset: 0 auto 0 0; background: var(--sage); }
-  .bar.low .seg i { background: var(--accent-fill); }
+  .part { position: relative; flex-basis: 0; min-width: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+  .part i { position: absolute; inset: 0 auto 0 0; background: var(--sage); }
+  .bar.low .part i { background: var(--accent-fill); }
   .keys { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
   .keys b { font-weight: 400; color: var(--ink-2); }
   .windows { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }

@@ -35,8 +35,9 @@ pub struct Settings {
     /// Move to another key of the same provider when one hits its rate limit.
     pub rotate_keys: bool,
     /// Most tokens background work may spend in a day.
-    #[serde(skip)]
     pub background_daily_tokens: usize,
+    /// What OSCAR may spend and send in a day or month (Usage and limits).
+    pub limits: crate::providers::limits::Limits,
     #[serde(rename = "inputTokens")]
     pub input_tokens: usize,
     /// How recall finds memories: by meaning with a local model, or by words alone.
@@ -115,6 +116,7 @@ impl Store {
             background_models: self.value("background_models", true),
             rotate_keys: self.value("rotate_keys", false),
             background_daily_tokens: self.value("background_daily_tokens", 60_000),
+            limits: self.json("limits"),
             background_providers: match self.get("background_providers", "") {
                 saved if saved.is_empty() => BACKGROUND_PROVIDERS.map(String::from).into(),
                 saved => serde_json::from_str(&saved).unwrap_or_default(),
@@ -220,6 +222,12 @@ impl Store {
             if let Some(v) = patch.learn {
                 self.set("learn", v)?;
             }
+            if let Some(v) = &patch.limits {
+                self.set_json("limits", v)?;
+            }
+            if let Some(v) = patch.background_daily_tokens {
+                self.set("background_daily_tokens", v)?;
+            }
             if let Some(v) = patch.rotate_keys {
                 self.set("rotate_keys", v)?;
             }
@@ -245,6 +253,12 @@ impl SettingsPatch {
             if !v.is_empty() && !v.parse::<f64>().is_ok_and(|v| v.is_finite() && v >= 0.) {
                 return Err(anyhow!("Spending ceiling must be a nonnegative number."));
             }
+        }
+        if let Some(v) = &self.limits {
+            v.validate()?;
+        }
+        if self.background_daily_tokens.is_some_and(|n| n > 2_000_000) {
+            return Err(anyhow!("Background work may use at most 2,000,000 tokens a day."));
         }
         if let Some(v) = &self.search_paid_credits {
             if !v.parse::<usize>().is_ok_and(|v| v <= 3) {

@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-11-29 · **Where:** Slice 05b (closing), on `main`
+**Updated:** 2026-11-30 · **Where:** Slice 05b (closing), on `main`
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED** (real app or core against a local fixture model), **NOT VERIFIED**.
 
@@ -32,6 +32,14 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 
 Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → work mode (not designed yet) (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
 
+- **Settings rework and owner limits** (this run). FIXTURE-TESTED in the dev preview at 1280×720, both themes, free and paid scenes (`.oscar/evidence/settings2/`). Core tests, the desktop suite (8 Settings sections open) and the automations UI suite (8/8, pool pause shown on the new Usage page) pass against the fixture. NOT VERIFIED with the owner's real data.
+  - Eight sections, each with a live reading: Providers and keys, Models, Waterfalls (new), Usage and limits, Memory and privacy, About you, Style (new, split from About you), Appearance.
+  - One kit for every page: a hero showing live state, plain rows, one segmented chooser, switches only for on/off. Pages fill the pane; a section now opens at its top (the scroll used to carry over).
+  - Moved: web search and key rotation → Providers; spending ceiling and paid search credits → Usage and limits; waterfalls → their own page. The model picker's "New waterfall" and pencil open that page.
+  - **Owner limits (new, in the core):** spend a day, spend a month, requests a day, what automations leave for conversation (0/15/30/50%, was a fixed 15%), background learning tokens a day, and at a limit "use free models" or "stop". Spending is worked out from the usage ledger and listed prices; free keys on providers that can't bill them cost nothing. A turn that could pass the limit skips paid models. 4 new core tests.
+  - The rail's usage item is now a ring labelled "Usage", always shown: what's left of the tightest spending limit once a key can spend, else of the free pool.
+  - **Decision:** dollar limits stay visible for free-only owners (with "applies once a key has credit"), so they can be set before adding credit.
+  - Not seen: a real paid key reaching a limit (the owner's keys are free). The "paid" mock scene stands in.
 - **Conversation UI rework** (`6a87d70`): centred column, sources lane, folded step line, permission chip.
   - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
   - **Sources lane: NOT VERIFIED visually.** No fixture or copied data had sources.
@@ -105,12 +113,14 @@ Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and f
 - **MCP Apps frames receive Tauri's globals.** Calls from the frame get no answer (tested), but that depends on WebView2 behaviour.
 - **A toast clicked after it has moved to Action Center** may not open OSCAR.
 - **The usage guard reads the whole Auto pool** (by design).
+- **Spending is an estimate from listed prices,** not the provider's bill. A model with no listed price counts as unknown: under a dollar limit it is skipped, and the total is marked "at least".
 - **A stale Windows `OPENROUTER_API_KEY` user variable** still exists. The owner should remove it.
 
 ## Try first
 
-1. The new conversation screen: ask something that triggers a web search, then look for the Sources lane on the right.
-2. Decide on Groq rotation (see Known issues).
+1. Settings: walk the eight sections; open the model picker and use the pencil on "My fallbacks" to land on the Waterfalls page. Set a requests-a-day limit of 1 and send two messages to see the refusal.
+2. The new conversation screen: ask something that triggers a web search, then look for the Sources lane on the right.
+3. Decide on Groq rotation (see Known issues).
 
 ## Commands
 

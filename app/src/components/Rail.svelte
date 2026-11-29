@@ -16,11 +16,20 @@
   let hovered = $state(false);
   let open = $state(false);
   const wide = $derived(app.railPinned || hovered);
-  // The free pool: only what providers reported counts, so with nothing reported it says so.
-  const pool = $derived(app.pool?.pool);
-  const share = $derived(pool?.fraction ?? null);
-  const poolWords = $derived(share === null ? "not reported" : `${Math.round(share * 100)}% left`);
-  const low = $derived(share !== null && share < 0.15);
+  // Usage as a ring that empties: what's left of the tightest spending limit once a key can
+  // spend, else of the measured free pool. Nothing measured leaves the ring open, not full.
+  const spend = $derived(app.pool?.spending);
+  const paid = $derived(!!spend && (spend.paidKeys > 0 || spend.month > 0));
+  const left = $derived.by((): number | null => {
+    const lim = app.settings?.limits;
+    if (paid && spend && lim) {
+      const caps = [lim.day_dollars !== null ? 1 - spend.today / (lim.day_dollars || 1e-9) : null, lim.month_dollars !== null ? 1 - spend.month / (lim.month_dollars || 1e-9) : null].filter((x) => x !== null);
+      if (caps.length) return Math.max(0, Math.min(...caps));
+    }
+    return app.pool?.pool.fraction ?? null;
+  });
+  const low = $derived(left !== null && left < (app.settings?.limits.keep_for_chat ?? 15) / 100);
+  const RING = 2 * Math.PI * 7;
   function openUsage() {
     app.settingsSection = "usage";
     app.page = "settings";
@@ -43,13 +52,14 @@
     </button>
   {/each}
   <span class="spacer"></span>
-  {#if pool}
-    <button class="item meter" class:low onclick={openUsage} title="Free pool: {share === null ? "no provider in the pool reports what is left" : `${pool.left} of ${pool.limit} requests left today, measured`}">
-      <span class="gauge" aria-hidden="true"><i style:height="{(share ?? 0) * 100}%"></i></span>
-      <span class="label">Free pool</span>
-      <span class="reading">{poolWords}</span>
-    </button>
-  {/if}
+  <button class="item meter" class:low onclick={openUsage} title={wide ? undefined : `Usage: ${app.usageReading || "nothing measured yet"}`}>
+    <svg class="ring" viewBox="0 0 18 18" aria-hidden="true">
+      <circle cx="9" cy="9" r="7" class="track" />
+      {#if left !== null}<circle cx="9" cy="9" r="7" class="fill" style:stroke-dasharray="{left * RING} {RING}" />{/if}
+    </svg>
+    <span class="label">Usage</span>
+    <span class="reading">{app.usageReading}</span>
+  </button>
   <button class="item" aria-current={app.page === "settings" ? "page" : undefined} onclick={() => ((app.page = "settings"), (open = false), (hovered = false))} title={wide ? undefined : "Settings"}>
     <Icon name="settings" />
     <span class="label">Settings</span>
@@ -82,10 +92,13 @@
   .wide .label, .wide .reading { opacity: 1; }
   .reading { justify-self: end; font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
   .spacer { flex: 1; }
-  /* The pool gauge: a short upright bar that drains; a full-width row reading once wide. */
-  .gauge { justify-self: center; position: relative; width: 6px; height: 18px; border-radius: 3px; background: var(--rule-2); overflow: hidden; }
-  .gauge i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--sage); transition: height var(--mid) var(--ease); }
-  .low .gauge i { background: var(--accent-fill); }
+  /* The usage ring: empties clockwise from the top as the day is used. */
+  .ring { justify-self: center; width: 18px; height: 18px; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 2.25; }
+  .ring .track { stroke: var(--rule-2); }
+  .ring .fill { stroke: var(--sage); stroke-linecap: round; transition: stroke-dasharray var(--mid) var(--ease); }
+  .low .ring .fill { stroke: var(--accent-fill); }
+  @media (prefers-reduced-motion: reduce) { .ring .fill { transition: none; } }
   .low .reading { color: var(--accent); }
   .pin { color: var(--ink-3); }
   /* Narrow windows: the rail folds into a small Orb button that opens the same list. */
