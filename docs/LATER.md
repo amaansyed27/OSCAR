@@ -43,5 +43,4 @@ An OSCAR version, if we do it:
 
 ## Open owner decisions carried over
 
-- **Audit B, finding 5:** should MCP tool descriptions and earlier history taint the turn? Today they don't.
 - **Toast clicks:** a toast clicked after Windows moved it to Action Center may not open OSCAR. Accepted for now.

@@ -30,7 +30,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 
 ## Current work (live fixes with the owner)
 
-Order agreed: ~~Groq key rotation~~ (owner's call) → ~~fallback context-size gap~~ (fixed) → work mode (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
+Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → work mode (not designed yet) (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
 
 - **Conversation UI rework** (`6a87d70`): centred column, sources lane, folded step line, permission chip.
   - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
@@ -88,13 +88,15 @@ Order agreed: ~~Groq key rotation~~ (owner's call) → ~~fallback context-size g
 - **Key rotation (`rotate_keys`) stays off** on the owner's data and in tests.
 - **The per-key proxy idea is the owner's** (see docs/LATER.md). Its code is never built, changed or removed by the agent.
 - **Generated UI (DIL-style) is parked** in docs/LATER.md.
+- **Audit B finding 5 is closed (owner, 2026-11-29).** MCP tool descriptions and earlier history don't taint the turn, as in normal AI chats.
+  - The hold-on-change check guards descriptions: a server whose descriptions change waits until it is trusted again.
+  - Tainting on descriptions would make Secure mode ask about almost everything.
 
 ## Known issues and risks
 
 - **Groq multi-key rotation:** not a bug. With `rotate_keys` off (the agreed setting), a 429 holds every Groq key, because the limit is per account. With it on, the next request moves keys, but the turn that hit the limit falls back to another model instead of retrying on the next key. Pooling separate free accounts is against Groq's terms. Waiting on the owner's call.
 - **Models with no published context size** still count as 8192 (the size the live check proves), so long conversations skip them. Measuring a larger proven size is possible later.
 - **MCP Apps frames receive Tauri's globals.** Calls from the frame get no answer (tested), but that depends on WebView2 behaviour.
-- **MCP tool descriptions and history don't taint the turn** (audit B, finding 5). This needs an owner decision.
 - **A toast clicked after it has moved to Action Center** may not open OSCAR.
 - **The usage guard reads the whole Auto pool** (by design).
 - **A stale Windows `OPENROUTER_API_KEY` user variable** still exists. The owner should remove it.
