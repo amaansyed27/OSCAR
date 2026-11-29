@@ -236,6 +236,7 @@ export interface Spending {
   requestsToday: number;
   paidKeys: number;
   limits: Limits;
+  byProvider?: { today: Record<string, number>; month: Record<string, number> };
 }
 
 export interface Settings {
@@ -252,6 +253,7 @@ export interface Settings {
   background_daily_tokens: number;
   search_mode: SearchMode;
   search_paid_credits: string;
+  search_provider: string;
   personalization: Personalization;
   rich_ui: boolean;
   theme: Theme;
@@ -436,6 +438,7 @@ export interface Actions {
   confirmProposal: [{ id: number; grants: string[]; draft?: Draft }, Automation];
   dismissProposal: [number, null];
   usagePool: [null, PoolUsage];
+  searchUsage: [null, SearchUsage];
 }
 
 export type PollSource = { kind: "url"; url: string } | { kind: "search"; query: string } | { kind: "tool"; tool: string; arguments: unknown };
@@ -523,6 +526,23 @@ export interface PoolUsage {
   spending: Spending;
   windows: UsageWindow[];
   windowsLabel: string;
-  history: { day: string; requests: number; rateLimited: number; tokens: number; tokensSource: string; automationRuns: number; automationRequests: number }[];
+  history: { day: string; requests: number; rateLimited: number; tokens: number; tokensSource: string; automationRuns: number; automationRequests: number; providers?: Record<string, number> }[];
+  breakdown?: { order: string[]; topModels: { provider: string; model: string; requests: number }[]; days: number };
+}
+export interface SearchKey {
+  provider: string;
+  id: string;
+  nickname: string;
+  enabled: boolean;
+  used?: number | null;
+  limit?: number | null;
+  planUsed?: number | null;
+  planLimit?: number | null;
+  counted?: string;
+  problem?: string;
+}
+export interface SearchUsage {
+  engine: string | null;
+  keys: SearchKey[];
 }
 export type ActionName = keyof Actions;

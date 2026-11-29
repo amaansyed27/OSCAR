@@ -1,6 +1,6 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Canvas, Activity, Automation, PoolUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "memories" | "automations" | "tools" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -61,6 +61,8 @@ class App {
   /** A run a toast or the tray asked to show; the Automations page opens it. */
   openRun = $state<{ automation: number; run: number } | null>(null);
   pool = $state<PoolUsage | null>(null);
+  /** Each search key's credits this month; read when Search or the usage popover opens. */
+  search = $state<SearchUsage | null>(null);
   /** Which Settings section to open next (the rail's usage meter opens Usage). */
   settingsSection = $state<string | null>(null);
   /** The waterfall the Waterfalls page opens on: an id, "" for a new one, null for none. */
@@ -147,6 +149,17 @@ class App {
   async loadAutomations() {
     const a = await this.call("automations", null).catch(() => null);
     if (a) Object.assign(this, { automations: a.automations, running: a.running });
+  }
+  async loadSearch() {
+    this.search = await this.call("searchUsage", null).catch(() => this.search);
+  }
+  /** Search credits left this month on the provider web search uses, summed over its keys. */
+  get searchCredits(): { left: number; of: number; provider: string } | null {
+    const engine = this.search?.engine;
+    const keys = this.search?.keys.filter((k) => k.provider === engine && k.enabled && typeof k.limit === "number") ?? [];
+    if (!engine || !keys.length) return null;
+    const of = keys.reduce((a, k) => a + (k.limit ?? 0), 0);
+    return { left: Math.max(0, of - keys.reduce((a, k) => a + (k.used ?? 0), 0)), of, provider: engine };
   }
   /** The free pool and OSCAR's own windows. */
   async loadPool() {

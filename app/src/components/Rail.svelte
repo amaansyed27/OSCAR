@@ -6,6 +6,8 @@
   import { app, type Page } from "../lib/state.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import Orb from "./Orb.svelte";
+  import Stack from "./settings/Stack.svelte";
+  import { poolParts, spendParts, usd } from "../lib/usage";
 
   const items: { page: Page; icon: IconName; label: string; reading: () => string }[] = [
     { page: "conversation", icon: "chat", label: "Conversation", reading: () => (app.busy ? app.narration : "") },
@@ -30,16 +32,49 @@
   });
   const low = $derived(left !== null && left < (app.settings?.limits.keep_for_chat ?? 15) / 100);
   const RING = 2 * Math.PI * 7;
+  // The ring's arcs: what each provider used of the free pool, in its colour, so the ring
+  // reads like the Usage bars. Spending owners see the tightest limit as one arc instead.
+  const pool = $derived(poolParts());
+  const arcs = $derived.by(() => {
+    if (paid || left === null || !pool.total) return [];
+    let at = 0;
+    return pool.parts.filter((p) => p.of && p.of > p.used).map((p) => {
+      const len = (((p.of ?? 0) - p.used) / pool.total) * RING;
+      const arc = { id: p.id, color: p.color, len, at };
+      at += len;
+      return arc;
+    });
+  });
+  let pop = $state(false);
+  let popPool = $state(false);
+  let popTimer: ReturnType<typeof setTimeout> | undefined;
+  const today = $derived(spendParts("today", app.settings?.limits.day_dollars ?? null));
+  const search = $derived(app.searchCredits);
+  function togglePop() {
+    pop = !pop;
+    clearTimeout(popTimer);
+    popPool = false;
+    // Once the popover has grown, the pool bar unstacks by itself.
+    if (pop) {
+      void app.loadPool();
+      void app.loadSearch();
+      popTimer = setTimeout(() => (popPool = true), 260);
+    }
+  }
   function openUsage() {
     app.settingsSection = "usage";
     app.page = "settings";
-    open = hovered = false;
+    open = hovered = pop = false;
+  }
+  function away(e: MouseEvent) {
+    if (pop && !(e.target as HTMLElement).closest(".usagepop, .meter")) pop = false;
   }
 </script>
 
+<svelte:window onclick={away} onkeydown={(e) => e.key === "Escape" && (pop = false)} />
 <button class="fold" class:open aria-label="Open navigation" onclick={() => (open = true)}><Orb state={app.orb} size={26} /></button>
 <div class="slot" class:pinned={app.railPinned}>
-<nav class="rail" class:wide class:open class:pinned={app.railPinned} aria-label="Main" onmouseenter={() => (hovered = true)} onmouseleave={() => ((hovered = false), (open = false))}>
+<nav class="rail" class:wide class:open class:pinned={app.railPinned} aria-label="Main" onmouseenter={() => (hovered = true)} onmouseleave={() => ((hovered = pop), (open = false))}>
   <div class="brand">
     <Orb state={app.orb} size={30} label="OSCAR, {app.narration}" />
     <span class="wordmark" aria-hidden={!wide}>OSCAR</span>
@@ -52,10 +87,12 @@
     </button>
   {/each}
   <span class="spacer"></span>
-  <button class="item meter" class:low onclick={openUsage} title={wide ? undefined : `Usage: ${app.usageReading || "nothing measured yet"}`}>
+  <button class="item meter" class:low class:on={pop} aria-expanded={pop} onclick={togglePop} title={wide ? undefined : `Usage: ${app.usageReading || "nothing measured yet"}`}>
     <svg class="ring" viewBox="0 0 18 18" aria-hidden="true">
       <circle cx="9" cy="9" r="7" class="track" />
-      {#if left !== null}<circle cx="9" cy="9" r="7" class="fill" style:stroke-dasharray="{left * RING} {RING}" />{/if}
+      {#if arcs.length}
+        {#each arcs as a (a.id)}<circle cx="9" cy="9" r="7" class="arc" style:stroke={a.color} style:stroke-dasharray="{Math.max(0.01, a.len - 0.6)} {RING}" style:stroke-dashoffset={-a.at} />{/each}
+      {:else if left !== null}<circle cx="9" cy="9" r="7" class="fill" style:stroke-dasharray="{left * RING} {RING}" />{/if}
     </svg>
     <span class="label">Usage</span>
     <span class="reading">{app.usageReading}</span>
@@ -69,6 +106,23 @@
     <span class="label">{app.railPinned ? "Unpin" : "Keep open"}</span>
   </button>
 </nav>
+{#if pop}
+  <div class="usagepop" role="dialog" aria-label="Usage today" style:left="{wide ? 228 : 68}px">
+    <h5><span>Today</span><span>{app.usageReading}</span></h5>
+    <Stack compact title="Free pool" value={left === null || paid ? (app.pool?.pool.fraction != null ? `${Math.round(app.pool.pool.fraction * 100)}%` : "—") : `${Math.round(left * 100)}%`} valueSub="left" parts={pool.parts} total={pool.total} low={low && !paid} bind:open={popPool} />
+    {#if paid}
+      <Stack compact title="Spent today" value={usd(app.pool?.spending.today ?? 0)} valueSub={app.settings?.limits.day_dollars != null ? `of ${usd(app.settings.limits.day_dollars)}` : ""} parts={today.parts} total={today.total} />
+    {/if}
+    {#if search}
+      <div class="credits">
+        <span>Search credits</span>
+        <span class="cb"><i style:width="{Math.min(100, (search.left / (search.of || 1)) * 100)}%"></i></span>
+        <span class="mono">{search.left.toLocaleString()} left</span>
+      </div>
+    {/if}
+    <button class="go" onclick={openUsage}>Open Usage and limits →</button>
+  </div>
+{/if}
 </div>
 
 <style>
@@ -97,8 +151,26 @@
   .ring circle { fill: none; stroke-width: 2.25; }
   .ring .track { stroke: var(--rule-2); }
   .ring .fill { stroke: var(--sage); stroke-linecap: round; transition: stroke-dasharray var(--mid) var(--ease); }
+  .ring .arc { transition: stroke-dasharray var(--mid) var(--ease), stroke-dashoffset var(--mid) var(--ease); }
   .low .ring .fill { stroke: var(--accent-fill); }
-  @media (prefers-reduced-motion: reduce) { .ring .fill { transition: none; } }
+  /* Clicked, the ring spins a full turn as the popover grows out of it. */
+  .ring { transition: transform 560ms var(--spring); }
+  .meter.on .ring { transform: rotate(270deg); }
+  .meter.on { background: var(--hover); color: var(--ink); }
+  .usagepop {
+    position: absolute; bottom: 62px; z-index: 30; width: 380px; padding: 14px 18px 12px; border-radius: 16px;
+    background: var(--raised); box-shadow: var(--shadow-pop); transform-origin: 0 100%;
+    animation: grow-pop 320ms var(--spring) both;
+  }
+  @keyframes grow-pop { from { opacity: 0; transform: scale(.2); } }
+  .usagepop h5 { display: flex; justify-content: space-between; margin: 0 0 2px; font-weight: 400; font-size: 12px; color: var(--ink-3); }
+  .credits { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); font-size: 13px; }
+  .cb { height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+  .cb i { display: block; height: 100%; border-radius: 3px; background: var(--blue); }
+  .credits .mono { color: var(--ink-3); font-size: 11.5px; }
+  .go { display: block; width: 100%; text-align: left; padding: 8px 0 2px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--accent); }
+  .go:hover { color: var(--ink); }
+  @media (prefers-reduced-motion: reduce) { .ring .fill, .ring .arc, .ring { transition: none; } .usagepop { animation: none; } }
   .low .reading { color: var(--accent); }
   .pin { color: var(--ink-3); }
   /* Narrow windows: the rail folds into a small Orb button that opens the same list. */

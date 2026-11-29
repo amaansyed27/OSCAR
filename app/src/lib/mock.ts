@@ -186,14 +186,26 @@ const providers: Provider[] = [
   provider("gemini", "Google AI Studio", "Unpaid use: Google may use content to improve products, and people may review it.", 3),
   provider("openrouter", "OpenRouter", "Depends on the host. OSCAR asks for hosts that do not collect data.", 4, true),
   provider("zai", "Z.ai", "No policy checked.", 2, true),
-  { ...provider("tavily", "Tavily", "Search queries are sent to Tavily.", 3), kind: "search" },
+  { ...provider("tavily", "Tavily Search", "Search queries are sent to Tavily.", 3), kind: "search" },
+  { ...provider("brave", "Brave Search", "Search queries are sent to Brave.", 1), kind: "search" },
+  { ...provider("exa", "Exa", "Search queries are sent to Exa.", 0), kind: "search" },
+  provider("cerebras", "Cerebras", "Agreement bars training on requests.", 0),
+  provider("mistral", "Mistral", "Free tier: content may be used to improve models.", 0),
+  provider("anthropic", "Anthropic", "API content is not used for training by default.", 0, true),
+  provider("custom-openai", "Your own OpenAI-style endpoint", "Depends on the endpoint.", 0),
 ];
+// One Groq key answered a moment ago (its dot breathes); another is resting for five minutes.
+if (scene !== "nokey") {
+  const groq = providers[0]!.credentials;
+  groq[0]!.last_success = new Date().toISOString();
+  groq[1]!.cooldown_until = Date.now() / 1000 + 300;
+}
 
 let settings: Settings = {
   model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall_thinking: "auto", waterfall: [], waterfall_profiles: [{ id: "fallbacks", name: "My fallbacks", models: [{ model: "groq::openai/gpt-oss-120b", enabled: true }, { model: "groq::qwen/qwen3.8-27b", enabled: true }] }], spending_ceiling: paid ? "0.05" : "",
   limits: paid ? { day_dollars: 2, month_dollars: 20, day_requests: null, keep_for_chat: 15, at_limit: "free" } : { day_dollars: null, month_dollars: null, day_requests: null, keep_for_chat: 15, at_limit: "free" },
   background_daily_tokens: 60000,
-  search_mode: "auto", search_paid_credits: "0", rich_ui: true, theme: "system", learn: true,
+  search_mode: "auto", search_paid_credits: "0", search_provider: "", rich_ui: true, theme: "system", learn: true,
   background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
@@ -253,10 +265,29 @@ const pool: Omit<PoolUsage, "spending"> = {
     { window: "week", label: "Last 7 days", since: 0, requests: 640, rateLimited: 9, tokens: 1520000, tokensSource: "estimated", automationRequests: 70, automationTokens: 160000 },
   ],
   windowsLabel: "OSCAR's own windows, counted from its ledger, not the providers' windows",
-  history: [162, 140, 98, 0, 120, 75, 44, 88, 130].map((requests, i) => ({
-    day: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), requests, rateLimited: [3, 1, 0, 0, 2, 0, 0, 1, 2][i] ?? 0,
-    tokens: requests * 2480, tokensSource: "measured", automationRuns: Math.round(requests / 28), automationRequests: Math.round(requests / 9),
-  })),
+  // A month of use: busier on weekdays, a quiet gap, and OpenRouter arriving later.
+  history: Array.from({ length: 30 }, (_, i) => {
+    const wave = [162, 140, 98, 0, 120, 75, 44, 88, 130, 151, 60, 22, 0, 0, 95, 118, 132, 101, 77, 64, 40, 55, 90, 112, 70, 30, 0, 48, 66, 80][i] ?? 0;
+    const split: [string, number][] = [["groq", 0.52], ["openrouter", i < 18 ? 0.22 : 0], ["nvidia", 0.14], ["gemini", 0.08], ["zai", i % 3 ? 0.04 : 0.1]];
+    const sum = split.reduce((n, [, f]) => n + f, 0);
+    const providers = Object.fromEntries(split.filter(([, f]) => f).map(([p, f]) => [p, Math.round((wave * f) / sum)]));
+    return {
+      day: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), requests: wave, rateLimited: wave ? i % 4 : 0, providers,
+      tokens: wave * 2480, tokensSource: "measured", automationRuns: Math.round(wave / 28), automationRequests: Math.round(wave / 6),
+    };
+  }).filter((d) => d.requests),
+  breakdown: {
+    order: ["groq", "nvidia", "openrouter", "gemini", "zai"],
+    days: 30,
+    topModels: [
+      { provider: "groq", model: "groq::openai/gpt-oss-120b", requests: 912 },
+      { provider: "groq", model: "groq::llama-3.3-70b-versatile", requests: 388 },
+      { provider: "openrouter", model: "openrouter::deepseek/deepseek-chat:free", requests: 301 },
+      { provider: "nvidia", model: "nvidia::mistralai/mistral-large-4", requests: 244 },
+      { provider: "gemini", model: "gemini::gemini-3.5-flash", requests: 120 },
+      { provider: "zai", model: "zai::glm-5.3-flash", requests: 96 },
+    ],
+  },
 };
 const saveAuto = (s: { id?: number; draft: Draft }): Automation => {
   const old = autos.find((a) => a.id === s.id);
@@ -300,7 +331,8 @@ const automationHandlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actio
     if (p) p.state = "dismissed";
     return null;
   },
-  usagePool: () => ({ ...pool, spending: { today: paid ? 0.42 : 0, month: paid ? 3.1 : 0, unpriced: false, requestsToday: 162, paidKeys: paid ? 6 : 0, limits: settings.limits } }),
+  usagePool: () => ({ ...pool, spending: { today: paid ? 0.42 : 0, month: paid ? 3.1 : 0, unpriced: false, requestsToday: 162, paidKeys: paid ? 6 : 0, limits: settings.limits,
+    byProvider: paid ? { today: { openrouter: 0.31, zai: 0.11 }, month: { openrouter: 2.4, zai: 0.7 } } : { today: {} as Record<string, number>, month: {} as Record<string, number> } } }),
 };
 /** A reply that proposed an automation, as the model would. */
 function proposeInChat(draft: Draft, asked: string[], message: number) {
@@ -444,6 +476,15 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   skills: () => [],
   plugins: () => [],
   usage: () => [],
+  searchUsage: () => ({
+    engine: settings.search_provider || "tavily",
+    keys: [
+      { provider: "tavily", id: "tavily-0", nickname: "Tavily 1", enabled: true, used: 412, limit: 1000, planUsed: 412, planLimit: 1000, counted: "by the provider" },
+      { provider: "tavily", id: "tavily-1", nickname: "Tavily 2", enabled: true, used: 88, limit: 1000, planUsed: 88, planLimit: 1000, counted: "by the provider" },
+      { provider: "tavily", id: "tavily-2", nickname: "Tavily 3", enabled: true, used: 0, limit: 1000, planUsed: 0, planLimit: 1000, counted: "by the provider" },
+      { provider: "brave", id: "brave-0", nickname: "Brave Search 1", enabled: true, used: 37, limit: 1000, counted: "by OSCAR" },
+    ],
+  }),
   ...automationHandlers,
   answerApproval: () => null,
   importAttachment: (f) => ({ id: crypto.randomUUID(), name: f.name, mime: "application/octet-stream", bytes: Math.round(f.data.length * 0.75), chunks: 1 }),

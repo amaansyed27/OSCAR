@@ -32,7 +32,7 @@
 <div class="hero">
   <div class="say">
     <small>Answering now</small>
-    <b class="now">{name}</b>
+    {#key name}<b class="now"><i class="drop" aria-hidden="true"></i>{name}</b>{/key}
     {isWaterfall(selected) ? "A waterfall" : "A hand-picked model, answering alone"}
   </div>
   <div class="think">
@@ -67,7 +67,7 @@
       <div class="built">
         <div class="name-row">
           <span class="title">{builtIn.name}</span>
-          {#if selected === builtIn.id}<span class="using">Answering now</span>
+          {#if selected === builtIn.id}<span class="using"><i class="live"></i>Answering now</span>
           {:else}<button class="btn" onclick={() => app.choose({ model: builtIn.id })}>Use this</button>{/if}
         </div>
         <p>{builtIn.hint}</p>
@@ -88,7 +88,14 @@
 
 <style>
   .hero small, .think small { display: block; font-size: 12px; color: var(--ink-3); margin-bottom: 2px; }
-  .now { font-size: 24px !important; font-weight: 300 !important; }
+  .now { position: relative; display: inline-block; font-size: 24px !important; font-weight: 300 !important; animation: land 520ms var(--spring) 260ms both; }
+  /* A drop falls onto the name; it lands, ripples, and the name settles in. */
+  .drop { position: absolute; left: -18px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50% 50% 50% 0; background: var(--blue); opacity: 0; animation: fall 520ms cubic-bezier(.5, 0, .9, .5) both; }
+  .drop::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 1.5px solid var(--blue); opacity: 0; animation: ripple 700ms var(--ease) 480ms; }
+  @keyframes fall { 0% { opacity: 0; transform: translateY(-46px) rotate(-45deg); } 20% { opacity: 1; } 85% { opacity: 1; transform: translateY(0) rotate(-45deg); } 100% { opacity: 0; transform: translateY(2px) rotate(-45deg) scale(1.6, .4); } }
+  @keyframes ripple { from { opacity: .9; transform: scale(.6); } to { opacity: 0; transform: scale(5); } }
+  @keyframes land { from { opacity: 0; transform: translateY(-10px); } }
+  @media (prefers-reduced-motion: reduce) { .now, .drop, .drop::after { animation: none; } .drop { display: none; } }
   .think { display: grid; gap: 4px; }
   .split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; max-width: 980px; }
   .list { display: flex; flex-direction: column; gap: 2px; }
@@ -100,7 +107,11 @@
   .w small { font-size: 11.5px; color: var(--ink-3); font-family: "DM Mono", monospace; }
   .w:hover { background: var(--hover); color: var(--ink); }
   .w[aria-current="true"] { background: var(--sunk); color: var(--ink); }
-  .live { width: 7px; height: 7px; border-radius: 50%; background: var(--sage); flex: none; }
+  .live { position: relative; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--sage); flex: none; }
+  .live::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--sage); animation: ring 900ms var(--ease) both; }
+  @keyframes ring { from { transform: scale(1); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
+  .using { display: inline-flex; align-items: center; gap: 7px; }
+  @media (prefers-reduced-motion: reduce) { .live::after { animation: none; opacity: 0; } }
   .new { color: var(--accent); }
   .open { min-width: 0; }
   .built { display: grid; gap: 12px; justify-items: start; }

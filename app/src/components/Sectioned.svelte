@@ -1,12 +1,34 @@
 <!--
   A page of sections: the list flush to the left (each with a live reading), the section beside it.
-  Settings and Tools share it so their rows, buttons and fields read the same.
+  Settings and Tools share it so their rows, buttons and fields read the same. Sections may be
+  grouped and carry an icon; with `find`, a box at the top narrows the list as you type.
 -->
 <script lang="ts" generics="S extends string">
   import type { Snippet } from "svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
 
-  let { title, sections, current = $bindable(), children }: { title: string; sections: { id: S; label: string; reading: () => string }[]; current: S; children: Snippet } = $props();
+  type Item = { id: S; label: string; reading: () => string; group?: string; icon?: IconName; words?: string };
+  let { title, sections, current = $bindable(), find = false, children }: { title: string; sections: Item[]; current: S; find?: boolean; children: Snippet } = $props();
   let pane = $state<HTMLElement>();
+  let query = $state("");
+  const shown = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    return q ? sections.filter((s) => `${s.label} ${s.words ?? ""} ${s.group ?? ""}`.toLowerCase().includes(q)) : sections;
+  });
+  const groups = $derived.by(() => {
+    const out: { name: string; items: Item[] }[] = [];
+    for (const s of shown) {
+      const name = s.group ?? "";
+      const last = out.at(-1);
+      if (last && last.name === name) last.items.push(s);
+      else out.push({ name, items: [s] });
+    }
+    return out;
+  });
+  function pick(e: KeyboardEvent) {
+    if (e.key === "Enter" && shown[0]) (current = shown[0].id), (query = "");
+    if (e.key === "Escape") query = "";
+  }
   // A new section starts at its top, not where the last one was scrolled to.
   $effect(() => {
     void current;
@@ -17,11 +39,19 @@
 <main class="sectioned">
   <nav class="sections" aria-label="{title} sections">
     <h1>{title}</h1>
-    {#each sections as s (s.id)}
-      <button aria-current={current === s.id ? "page" : undefined} onclick={() => (current = s.id)}>
-        <span>{s.label}</span><small>{s.reading()}</small>
-      </button>
+    {#if find}
+      <label class="find"><Icon name="search" size={15} /><input bind:value={query} onkeydown={pick} placeholder="Search settings" aria-label="Search settings" /></label>
+    {/if}
+    {#each groups as g (g.name)}
+      {#if g.name}<h2 class="gname">{g.name}</h2>{/if}
+      {#each g.items as s (s.id)}
+        <button class:iconed={!!s.icon} aria-current={current === s.id ? "page" : undefined} onclick={() => ((current = s.id), (query = ""))}>
+          {#if s.icon}<span class="ic"><Icon name={s.icon} size={16} /></span>{/if}
+          <span class="lb">{s.label}</span><small>{s.reading()}</small>
+        </button>
+      {/each}
     {/each}
+    {#if find && !shown.length}<p class="none">Nothing called “{query}”.</p>{/if}
   </nav>
   <div class="pane scroll" bind:this={pane}>
     {#key current}
@@ -37,6 +67,21 @@
   .sections button { display: grid; gap: 0; padding: 8px 10px; border-radius: 9px; text-align: left; color: var(--ink-2); font-size: 14px; }
   .sections small { font-size: 12px; color: var(--ink-3); }
   .sections button:hover { background: var(--hover); color: var(--ink); }
+  .sections { overflow-y: auto; scrollbar-width: none; }
+  .find { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 2px 10px; padding: 0 10px; border-radius: 9px; background: var(--sunk); color: var(--ink-3); flex: none; }
+  .find:focus-within { box-shadow: 0 0 0 1px var(--rule-2); }
+  .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 13.5px; }
+  .gname { margin: 14px 10px 4px; font-weight: 400; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-4); }
+  .find + .gname { margin-top: 4px; }
+  /* An iconed row: icon, name, and its live reading pushed to the right. */
+  .sections button.iconed { grid-template-columns: 18px 1fr auto; align-items: center; gap: 11px; padding: 7px 10px; flex: none; }
+  .sections button.iconed small { justify-self: end; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ic { display: grid; place-items: center; color: var(--ink-3); transition: transform var(--mid) var(--spring), color var(--fast) var(--ease); }
+  .sections button:hover .ic { transform: scale(1.14) rotate(-8deg); color: var(--ink); }
+  .sections [aria-current="page"] .ic { color: var(--accent); }
+  .lb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .none { margin: 6px 10px; font-size: 13px; color: var(--ink-3); }
+  @media (prefers-reduced-motion: reduce) { .ic { transition: none; } .sections button:hover .ic { transform: none; } }
   .sections [aria-current="page"] { background: var(--sunk); color: var(--ink); }
   .pane { min-width: 0; }
   .inner { padding: 36px 48px 64px; animation: rise var(--mid) var(--ease); }
@@ -80,7 +125,8 @@
     .sections { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px 10px; }
     h1 { display: none; }
     .sections button { white-space: nowrap; }
-    .sections small { display: none; }
+    .sections small, .gname, .find, .ic { display: none; }
+    .sections button.iconed { display: block; }
     .inner { padding: 24px 20px 48px; }
   }
   @media (max-width: 560px) { .sections { padding-left: 52px; } }

@@ -44,3 +44,9 @@ An OSCAR version, if we do it:
 ## Open owner decisions carried over
 
 - **Toast clicks:** a toast clicked after Windows moved it to Action Center may not open OSCAR. Accepted for now.
+
+## Search engines and usage purposes
+
+- **SearXNG** (self-hosted, free): needs a localhost exception in `network::cloud_url`, which blocks local addresses today.
+- **Serper:** its API wasn't checked against live docs, so it isn't added.
+- **A purpose column in the usage ledger** (conversation, automation, memory tidying, title, check), so "Where it went" on Usage can split more than conversation vs automations.

@@ -32,14 +32,18 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 
 Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → work mode (not designed yet) (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
 
-- **Settings rework and owner limits** (this run). FIXTURE-TESTED in the dev preview at 1280×720, both themes, free and paid scenes (`.oscar/evidence/settings2/`). Core tests, the desktop suite (8 Settings sections open) and the automations UI suite (8/8, pool pause shown on the new Usage page) pass against the fixture. NOT VERIFIED with the owner's real data.
-  - Eight sections, each with a live reading: Providers and keys, Models, Waterfalls (new), Usage and limits, Memory and privacy, About you, Style (new, split from About you), Appearance.
-  - One kit for every page: a hero showing live state, plain rows, one segmented chooser, switches only for on/off. Pages fill the pane; a section now opens at its top (the scroll used to carry over).
-  - Moved: web search and key rotation → Providers; spending ceiling and paid search credits → Usage and limits; waterfalls → their own page. The model picker's "New waterfall" and pencil open that page.
-  - **Owner limits (new, in the core):** spend a day, spend a month, requests a day, what automations leave for conversation (0/15/30/50%, was a fixed 15%), background learning tokens a day, and at a limit "use free models" or "stop". Spending is worked out from the usage ledger and listed prices; free keys on providers that can't bill them cost nothing. A turn that could pass the limit skips paid models. 4 new core tests.
-  - The rail's usage item is now a ring labelled "Usage", always shown: what's left of the tightest spending limit once a key can spend, else of the free pool.
-  - **Decision:** dollar limits stay visible for free-only owners (with "applies once a key has credit"), so they can be set before adding credit.
-  - Not seen: a real paid key reaching a limit (the owner's keys are free). The "paid" mock scene stands in.
+- **Settings rework, round 2: usage by provider, Search, splits and motion** (this run). Core and UI. FIXTURE-TESTED: the dev preview at 1280×720 in both themes, free and paid scenes (`.oscar/evidence/settings3/`); core tests (77 + suites); the desktop suite (all nine Settings sections open) and the automations UI suite (8/8, the low pool shown on the new Usage bars). NOT VERIFIED with the owner's real data or keys.
+  - **Sidebar:** grouped (You · Thinking · Spending · App), an icon and a live reading per item, and a search box (Enter opens the first match). Opens on About you.
+  - **Usage and limits:** Today / History. Today is a one-line status and at most three bars (free pool; spent today and this month once a key can spend) in provider colours. Click a bar and it unstacks: each provider drops into its own row and stretches to its own scale. Three main limits; the rest fold away (free owners see $0 and their spending limits folded). History: 7 or 30 days of stacked columns by provider that rise in, the most-used models, and where requests went (conversation vs automations).
+  - **Provider colours** are given in order of first use (from the usage ledger) and stay fixed; six tokens per theme.
+  - **The rail's usage ring** draws what's left per provider in those colours. Clicking it spins the ring and grows a popover from it: the pool bar unstacks by itself, then spent today (paid), search credits, and "Open Usage and limits →".
+  - **Search (new page):** credits left this month as a row of notches (one drops out per search); when to search as three cards; which engine; per-key monthly usage; paid search credits (moved from Usage).
+  - **Brave and Exa** join Tavily (core). Brave: `GET /res/v1/web/search`; Exa: `POST /search`, both read back as Tavily's shape. OSCAR counts their searches per month itself (Brave about 1,000 from its $5 credit, Exa about 800 from $10), so the counts are OSCAR's, not the provider's. NOT VERIFIED live: no Brave or Exa key was used.
+  - **Providers and keys:** a split. Providers on the left with a dot per key (it breathes when the key answered in the last 3 minutes), "Add a provider" at the foot, with Free tier / Paid / Your own endpoint shelves. A resting key shows a ring that fills as its rest runs out. Search keys live on Search. Key rotation stays here, unchanged.
+  - **Models:** a split. Providers with "N of M answering" and a bar; one-line model rows; Answering / Free / All; switched-off and failed models fold away; Find searches every provider. "Check again" sweeps a band of light down the rows while the check runs.
+  - **Fun touches:** Memory fans the four newest memories as cards (hover spreads them). Style rewrites its sample answer word by word as the dials move (an illustration, not a model call). Waterfalls drops a water drop onto "Answering now" with a ripple. Appearance's miniatures type their lines and the Orb breathes on hover. Everything holds still under reduced motion.
+  - **Decision:** "Where it went" shows only conversation vs automations, because the ledger has no purpose column (memory tidying counts as conversation). Parked in LATER.
+  - Still from round 1: the owner limits in the core (spend a day/month, requests a day, keep for conversation, background tokens, at a limit). Not seen with a real paid key.
 - **Conversation UI rework** (`6a87d70`): centred column, sources lane, folded step line, permission chip.
   - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
   - **Sources lane: NOT VERIFIED visually.** No fixture or copied data had sources.
@@ -113,12 +117,13 @@ Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and f
 - **MCP Apps frames receive Tauri's globals.** Calls from the frame get no answer (tested), but that depends on WebView2 behaviour.
 - **A toast clicked after it has moved to Action Center** may not open OSCAR.
 - **The usage guard reads the whole Auto pool** (by design).
+- **Brave and Exa credits are OSCAR's own count,** not the provider's. Searches made with the same key elsewhere aren't seen.
 - **Spending is an estimate from listed prices,** not the provider's bill. A model with no listed price counts as unknown: under a dollar limit it is skipped, and the total is marked "at least".
 - **A stale Windows `OPENROUTER_API_KEY` user variable** still exists. The owner should remove it.
 
 ## Try first
 
-1. Settings: walk the eight sections; open the model picker and use the pencil on "My fallbacks" to land on the Waterfalls page. Set a requests-a-day limit of 1 and send two messages to see the refusal.
+1. Settings: click the usage ring on the rail, then a bar on Usage and limits to unstack it; try History at 30 days. On Search, check the Tavily keys' monthly counts against Tavily's dashboard. On Models, press Check again.
 2. The new conversation screen: ask something that triggers a web search, then look for the Sources lane on the right.
 3. Decide on Groq rotation (see Known issues).
 

@@ -1,10 +1,13 @@
 <!--
-  Models. The live check says which models really answer on the owner's keys; Auto modes use
-  only those. Below, every model with its price, check result and quota, shelved by provider.
+  Models, as a split: providers on the left, each saying how many of its models answer;
+  the chosen provider's models on the right as one-line rows. Switched-off models and ones
+  that didn't answer fold away. Typing in Find searches every provider at once.
+  "Check again" sweeps a light down the rows while the live check runs.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import { checkedOn, price, privacy, quota } from "../../lib/models";
+  import { colorOf } from "../../lib/colors";
   import type { CatalogModel } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
@@ -12,21 +15,32 @@
   let running = $state(false);
   let result = $state<string | null>(null);
   let query = $state("");
-  let freeOnly = $state(true);
-  let checkedOnly = $state(false);
+  let show = $state<"answering" | "free" | "all">("answering");
+  let picked = $state<string | null>(null);
+  let folded = $state(false);
 
-  const usable = $derived(app.models.filter((m) => m.enabled && (m.kind ?? "chat") === "chat"));
+  const chat = $derived(app.models.filter((m) => (m.kind ?? "chat") === "chat"));
+  const usable = $derived(chat.filter((m) => m.enabled));
   const verified = $derived(usable.filter((m) => m.verified));
   const candidates = $derived(usable.filter((m) => price(m).free));
-  const shelves = $derived.by(() => {
-    const q = query.trim().toLowerCase();
-    const shown = app.models.filter(
-      (m) => (!freeOnly || price(m).free) && (!checkedOnly || m.verified) && (!q || `${m.name} ${m.model}`.toLowerCase().includes(q)),
-    );
-    const map = new Map<string, CatalogModel[]>();
-    for (const m of shown) map.set(m.provider, [...(map.get(m.provider) ?? []), m]);
-    return [...map].map(([id, ms]) => ({ id, provider: app.providers.find((p) => p.id === id), models: ms.sort((a, b) => Number(b.verified) - Number(a.verified) || a.name.localeCompare(b.name)) }));
+  const providers = $derived.by(() => {
+    const ids = [...new Set(app.models.map((m) => m.provider))];
+    return ids
+      .map((id) => {
+        const ms = app.models.filter((m) => m.provider === id);
+        return { id, name: app.providers.find((p) => p.id === id)?.name ?? id, total: ms.length, ok: ms.filter((m) => m.verified && m.enabled).length };
+      })
+      .sort((a, b) => b.ok - a.ok || a.name.localeCompare(b.name));
   });
+  const current = $derived(picked ?? providers[0]?.id ?? null);
+  const q = $derived(query.trim().toLowerCase());
+  const pool = $derived(q ? app.models.filter((m) => `${m.name} ${m.model}`.toLowerCase().includes(q)) : app.models.filter((m) => m.provider === current));
+  const quiet = (m: CatalogModel) => !m.enabled || (!m.verified && status(m).tone === "bad");
+  const passes = (m: CatalogModel) => (show === "all" ? true : show === "free" ? price(m).free : m.verified);
+  const rows = $derived(pool.filter((m) => !quiet(m) && passes(m)).sort((a, b) => Number(b.verified) - Number(a.verified) || a.name.localeCompare(b.name)));
+  const rest = $derived(pool.filter((m) => quiet(m) && (show !== "free" || price(m).free)));
+  const hidden = $derived(pool.length - rows.length - rest.length);
+  const here = $derived(app.providers.find((p) => p.id === current));
 
   async function check() {
     running = true;
@@ -43,67 +57,105 @@
     }
   }
   function status(m: CatalogModel): { tone: "ok" | "bad" | "none"; text: string } {
-    if (m.verified) return { tone: "ok", text: `Checked ${checkedOn(m) ?? ""}`.trim() };
-    const chat = m.checks.find((c) => c.probe === "chat");
-    if (!chat) return { tone: "none", text: "Not checked" };
-    const reason: Record<string, string> = { "rate-limited": "Busy at check time", "auth-failed": "Key refused", unsupported: "Not available on this key", billing: "Needs a paid plan", failed: "Didn't answer" };
-    return { tone: "bad", text: reason[chat.status] ?? chat.detail };
+    if (m.verified) return { tone: "ok", text: `Answered ${checkedOn(m) ?? ""}`.trim() };
+    const c = m.checks.find((x) => x.probe === "chat");
+    if (!c) return { tone: "none", text: "Not checked" };
+    const reason: Record<string, string> = { "rate-limited": "Busy at check time", "auth-failed": "Key refused", unsupported: "Not on this key", billing: "Needs a paid plan", failed: "Didn't answer" };
+    return { tone: "bad", text: reason[c.status] ?? c.detail };
   }
-
+  const toggle = async (m: CatalogModel, v: boolean) => (await app.call("toggleModel", { id: m.id, enabled: v }), await app.refresh());
 </script>
 
 <h2>Models</h2>
 <p class="lede">Auto uses only the models that answered a live check on your keys.</p>
 
 <div class="hero check">
-  <div class="gauge" aria-hidden="true">
+  <div class="gauge" class:spin={running} aria-hidden="true">
     <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="track" /><circle cx="18" cy="18" r="15.5" class="fill" style:stroke-dasharray="{candidates.length ? (verified.length / candidates.length) * 97.4 : 0} 97.4" /></svg>
     <strong>{verified.length}</strong>
   </div>
   <div class="what">
-    <b>{verified.length} of {candidates.length} free models answered</b>
+    <b>{verified.length} of {candidates.length} free models answering</b>
     <span>{running ? (app.checking || "Starting the check…") : (result ?? "Free calls only. Takes a few minutes.")}</span>
   </div>
-  <button class="btn primary" disabled={running} onclick={check}>{running ? "Checking…" : "Check models"}</button>
+  <button class="btn primary" disabled={running} onclick={check}><Icon name="retry" size={15} />{running ? "Checking…" : "Check again"}</button>
 </div>
 
-<div class="group">
-  <h3>All models · {app.models.length}</h3>
-  <div class="filters">
-    <label class="find"><Icon name="search" size={15} /><input bind:value={query} placeholder="Find a model" aria-label="Find a model" /></label>
-    <label class="chk"><input type="checkbox" bind:checked={freeOnly} />Free only</label>
-    <label class="chk"><input type="checkbox" bind:checked={checkedOnly} />Checked only</label>
+{#if providers.length}
+  <div class="bar">
+    <label class="find"><Icon name="search" size={15} /><input bind:value={query} placeholder="Find in every provider" aria-label="Find a model" onkeydown={(e) => e.key === "Escape" && (query = "")} /></label>
+    <div class="seg" role="group" aria-label="Which models to show">
+      <button aria-pressed={show === "answering"} onclick={() => (show = "answering")}>Answering</button>
+      <button aria-pressed={show === "free"} onclick={() => (show = "free")}>Free</button>
+      <button aria-pressed={show === "all"} onclick={() => (show = "all")}>All</button>
+    </div>
   </div>
-  {#each shelves as shelf (shelf.id)}
-    {@const pol = privacy(shelf.provider)}
-    <section class="shelf">
-      <h4>{shelf.provider?.name ?? shelf.id}<span class:trains={pol.trains}>{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span></h4>
-      {#each shelf.models as m (m.id)}
-        {@const s = status(m)}
-        {@const cost = price(m)}
-        {@const left = quota(m)}
-        <div class="model" class:disabled={!m.enabled}>
-          <div class="what">
-            <b>{m.name}</b>
-            <span>
-              <i class:free={cost.free} class:paid={!cost.free && cost.known}>{cost.text}</i>
-              <i class="st {s.tone}">{s.text}</i>
-              {#if left}<i>{left.text}</i>{/if}
-              {#if m.kind && m.kind !== "chat"}<i>{m.kind}</i>{/if}
-            </span>
-          </div>
-          <Switch on={m.enabled} label="Offer {m.name}" change={async (v) => (await app.call("toggleModel", { id: m.id, enabled: v }), await app.refresh())} />
-        </div>
+
+  <div class="split" class:sweeping={running}>
+    <nav class="list" aria-label="Providers" class:dim={!!q}>
+      {#each providers as p (p.id)}
+        <button class="pick" aria-current={!q && current === p.id ? "true" : undefined} onclick={() => ((picked = p.id), (query = ""), (folded = false))}>
+          <i class="swatch" style:background={colorOf(p.id)}></i>
+          <span class="pn">{p.name}<small>{p.ok} of {p.total} answering</small></span>
+          <span class="mini" aria-hidden="true"><i style:width="{p.total ? (p.ok / p.total) * 100 : 0}%" style:background={colorOf(p.id)}></i></span>
+        </button>
       {/each}
+    </nav>
+
+    <section class="detail">
+      {#key q ? "q" : current}
+        <div class="in">
+          <header class="dh">
+            {#if q}
+              <h3>“{query.trim()}”<small>{pool.length} {pool.length === 1 ? "model" : "models"} across every provider</small></h3>
+            {:else if here}
+              {@const pol = privacy(here)}
+              <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span> · {pool.length} models</small></h3>
+            {/if}
+          </header>
+          <div class="rows">
+            {#each rows as m, i (m.id)}
+              {@render row(m, i)}
+            {:else}
+              <p class="quiet">{show === "answering" ? "Nothing here has answered yet. Try Free or All, or check again." : "No model matches."}</p>
+            {/each}
+          </div>
+          {#if rest.length}
+            <button class="fold" aria-expanded={folded} onclick={() => (folded = !folded)}>
+              <Icon name={folded ? "down" : "chevron"} size={15} />{rest.length} switched off or didn't answer
+            </button>
+            {#if folded}<div class="rows faint">{#each rest as m, i (m.id)}{@render row(m, i)}{/each}</div>{/if}
+          {/if}
+          {#if hidden > 0 && show !== "all"}<p class="more">{hidden} more under <button class="link" onclick={() => (show = "all")}>All</button></p>{/if}
+        </div>
+      {/key}
     </section>
-  {/each}
-  {#if !shelves.length}<p class="quiet">{app.models.length ? "No model matches these filters." : "No models yet. Add a provider key first."}</p>{/if}
-</div>
+  </div>
+{:else}
+  <p class="quiet">No models yet. Add a provider key first.</p>
+{/if}
+
+{#snippet row(m: CatalogModel, i: number)}
+  {@const s = status(m)}
+  {@const cost = price(m)}
+  {@const left = quota(m)}
+  <div class="model" class:off={!m.enabled} style:--i={i}>
+    {#if q}<i class="swatch" style:background={colorOf(m.provider)} title={m.provider}></i>{:else}<span class="st-dot {s.tone}"></span>{/if}
+    <b title={m.model}>{m.name}</b>
+    <span class:free={cost.free} class:paid={!cost.free && cost.known} title={cost.text}>{cost.free ? "Free" : cost.known ? cost.text.replace(" per 1M", "") : "Price unknown"}</span>
+    <span class="st {s.tone}" title={s.text}>{s.text}</span>
+    <span class="qt" title={left?.text}>{#if left}<i style:width="{left.share * 100}%"></i>{/if}</span>
+    <Switch on={m.enabled} label="Offer {m.name}" change={(v) => toggle(m, v)} />
+  </div>
+{/snippet}
 
 <style>
   .check { gap: 22px; }
+  .check .btn { display: inline-flex; align-items: center; gap: 7px; }
   .gauge { position: relative; width: 64px; height: 64px; flex: none; }
   .gauge svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .gauge.spin svg { animation: turn 1.2s linear infinite; }
+  @keyframes turn { to { transform: rotate(270deg); } }
   .gauge circle { fill: none; stroke-width: 3; }
   .track { stroke: var(--rule); }
   .fill { stroke: var(--sage); stroke-linecap: round; transition: stroke-dasharray 500ms var(--ease); }
@@ -111,25 +163,71 @@
   .check .what { flex: 1; }
   .check .what b { display: block; font-weight: 400; }
   .check .what span { font-size: 13px; color: var(--ink-3); }
-  .quiet { color: var(--ink-3); font-size: 14px; margin: 0 0 10px; }
-  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 8px; }
-  .find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--sunk); color: var(--ink-3); flex: 1; max-width: 300px; }
-  .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 14px; }
-  .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
-  .chk input { accent-color: var(--sage); }
-  .shelf { margin-top: 14px; }
-  h4 { display: flex; justify-content: space-between; margin: 0 0 4px; font-weight: 400; font-size: 13px; color: var(--ink-2); }
-  h4 span { font-size: 12px; color: var(--sage); }
-  h4 span.trains { color: var(--warn); }
-  .model { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-top: 1px solid var(--rule); }
-  .model.disabled b { color: var(--ink-3); }
-  .model .what { flex: 1; min-width: 0; }
-  .model b { font-weight: 400; font-size: 14.5px; }
-  .model span { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--ink-3); }
-  i { font-style: normal; }
+
+  .bar { display: flex; align-items: center; gap: 14px; max-width: 980px; margin: 0 0 12px; }
+  .find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--sunk); color: var(--ink-3); flex: 1; max-width: 340px; }
+  .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 14px; color: var(--ink); }
+
+  .split { max-width: 980px; display: grid; grid-template-columns: 240px 1fr; min-height: 360px; margin-bottom: 30px; border: 1px solid var(--rule); border-radius: 16px; overflow: hidden; position: relative; }
+  .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-right: 1px solid var(--rule); background: var(--sunk); overflow-y: auto; max-height: 560px; transition: opacity var(--fast); }
+  .list.dim { opacity: .55; }
+  .pick { display: grid; grid-template-columns: 10px 1fr; grid-template-rows: auto auto; align-items: center; column-gap: 11px; padding: 8px 10px; border-radius: 10px; text-align: left; color: var(--ink-2); transition: background var(--fast) var(--ease); }
+  .pick:hover { background: var(--hover); color: var(--ink); }
+  .pick[aria-current="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--lift, 0 1px 2px rgb(0 0 0 / .1)); }
+  .pn { min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pn small { display: block; font-size: 12px; color: var(--ink-3); }
+  .mini { grid-column: 2; height: 3px; margin-top: 5px; border-radius: 2px; background: var(--rule); overflow: hidden; }
+  .mini i { display: block; height: 100%; transition: width 500ms var(--spring); }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .pick .swatch { grid-row: 1; }
+
+  .detail { min-width: 0; background: var(--paper); overflow-y: auto; max-height: 560px; }
+  .in { padding: 16px 22px; animation: slide var(--mid) var(--ease); }
+  @keyframes slide { from { opacity: 0; transform: translateX(10px); } }
+  .dh h3 { margin: 0 0 8px; font-weight: 400; font-size: 19px; }
+  .dh small { display: block; font-size: 12.5px; color: var(--ink-3); }
+  .pol { color: var(--sage); }
+  .pol.trains { color: var(--warn); }
+  .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 96px 130px 56px auto; align-items: center; gap: 14px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
+  .model b { font-weight: 400; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model.off b { color: var(--ink-3); }
+  .model > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rule-2); }
+  .st-dot.ok { background: var(--sage); }
+  .st-dot.bad { background: var(--accent-fill); }
   .free { color: var(--sage); }
   .paid { color: var(--warn); }
   .st.ok { color: var(--sage); }
   .st.bad { color: var(--accent); }
-  @media (max-width: 640px) { .check { flex-wrap: wrap; } }
+  /* What's left of the provider's quota for this model, as a small gauge; the numbers are in its tooltip. */
+  .qt { height: 4px; border-radius: 2px; background: var(--rule); }
+  .qt:empty { background: none; }
+  .qt i { display: block; height: 100%; border-radius: 2px; background: var(--sage); }
+  .faint { opacity: .75; }
+  .fold { margin-top: 10px; }
+  .more { font-size: 13px; color: var(--ink-3); margin: 10px 0 0; }
+  .link { color: var(--accent); }
+  .quiet { color: var(--ink-3); font-size: 14px; margin: 6px 0; }
+
+  /* Check again: a band of light runs down the rows, one after another, while the check works. */
+  .sweeping .model::after {
+    content: ""; position: absolute; inset: 0 -22px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--sage) 30%, transparent), transparent);
+    background-size: 40% 100%; background-repeat: no-repeat;
+    animation: scan 1.6s var(--ease) infinite; animation-delay: calc(var(--i) * 70ms);
+  }
+  @keyframes scan { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+  .sweeping .pick .mini i { animation: pulse 1.2s var(--ease) infinite; }
+  @keyframes pulse { 50% { opacity: .4; } }
+
+  @media (max-width: 900px) {
+    .split { grid-template-columns: 1fr; }
+    .list { flex-direction: row; overflow-x: auto; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); }
+    .pn small, .mini { display: none; }
+    .model { grid-template-columns: 10px 1fr auto auto; }
+    .model .qt, .model .st { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gauge.spin svg, .in, .sweeping .model::after, .sweeping .pick .mini i { animation: none; }
+  }
 </style>

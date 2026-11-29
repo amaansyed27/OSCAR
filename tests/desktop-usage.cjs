@@ -22,12 +22,12 @@ if (!process.env.OSCAR_DATA_DIR) throw new Error("Set OSCAR_DATA_DIR to the prob
       await page.reload();
       await page.waitForFunction((t) => document.documentElement.dataset.theme === t, t);
       await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
-      await page.locator(".sections button").nth(2).click();
+      await page.locator(".sections button", { hasText: "Usage" }).click();
       await page.waitForTimeout(1200);
       await page.mouse.move(600, 600);
       await page.screenshot({ path: path.join(out, `usage-${t}.png`) });
       if (t === "light") {
-        const shelves = await page.locator(".shelf").allInnerTexts();
+        const shelves = await page.locator(".stack").allInnerTexts();
         for (const s of shelves) console.log(s.replace(/\n+/g, " | "));
       }
     }

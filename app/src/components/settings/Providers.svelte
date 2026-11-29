@@ -1,21 +1,24 @@
 <!--
-  Providers and keys. The hero is every key at a glance; each connected provider is one row
-  that opens to its keys. Others wait under "Add a provider". Then web search and key rotation.
+  Providers and keys, as a split: the providers you use on the left (each with a dot per key),
+  "Add a provider" at the foot of that list, and the chosen one on the right. A key's dot
+  blinks when it answered in the last few minutes; a resting key refills like a timer.
+  Search keys live on the Search page.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import { privacy } from "../../lib/models";
-  import type { CredentialSummary, Provider, SearchMode } from "../../lib/types";
+  import { colorOf } from "../../lib/colors";
+  import type { CredentialSummary, Provider } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
 
-  const FREE_TIERS = ["groq", "gemini", "nvidia", "openrouter", "ollama", "tavily"];
+  const FREE_TIERS = ["groq", "gemini", "nvidia", "openrouter", "ollama", "cerebras", "huggingface", "sambanova"];
+  const OWN = ["custom-openai", "custom-anthropic", "azure", "bedrock", "vertex", "baseten", "cloudflare"];
   const rank = (id: string) => (FREE_TIERS.includes(id) ? FREE_TIERS.indexOf(id) : FREE_TIERS.length);
   const s = $derived(app.settings!);
-  const connected = $derived(app.providers.filter((p) => p.credentials.length));
-  const others = $derived(
-    app.providers.filter((p) => !p.credentials.length).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)),
-  );
+  const inference = $derived(app.providers.filter((p) => p.kind !== "search" && p.protocol !== "restricted"));
+  const connected = $derived(inference.filter((p) => p.credentials.length));
+  const others = $derived(inference.filter((p) => !p.credentials.length).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)));
   const allKeys = $derived(connected.flatMap((p) => p.credentials));
   const envKeys = $derived(allKeys.filter((c) => c.source.startsWith("env")));
   const allFree = $derived(envKeys.length > 0 && envKeys.every((c) => c.free_account));
@@ -24,14 +27,31 @@
     for (const c of allKeys) t[health(c).tone]++;
     return t;
   });
-  let open = $state<string | null>(null);
+  let picked = $state<string | null>(null);
+  const current = $derived(picked ?? connected[0]?.id ?? "add");
+  const p = $derived(current === "add" ? null : app.providers.find((x) => x.id === current) ?? null);
+  let shelf = $state<"free" | "paid" | "own">("free");
+  const shelfList = $derived(others.filter((o) => (shelf === "free" ? FREE_TIERS.includes(o.id) : shelf === "own" ? OWN.includes(o.id) : !FREE_TIERS.includes(o.id) && !OWN.includes(o.id))));
   let adding = $state<string | null>(null);
   let secret = $state("");
   let nickname = $state("");
   let saving = $state(false);
   let message = $state<{ provider: string; text: string; ok: boolean } | null>(null);
-  let showOthers = $state(false);
   let checking = $state<string | null>(null);
+  // Resting keys refill against the rest they had when this page opened.
+  let now = $state(Date.now() / 1000);
+  const restFrom = new Map<string, number>();
+  $effect(() => {
+    const t = setInterval(() => (now = Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  });
+  function rest(c: CredentialSummary): number | null {
+    const left = c.cooldown_until - now;
+    if (left <= 0 || left > 86400) return null;
+    if (!restFrom.has(c.id)) restFrom.set(c.id, left);
+    return 1 - left / (restFrom.get(c.id) || left);
+  }
+  const recent = (c: CredentialSummary) => !!c.last_success && Date.now() - new Date(c.last_success).getTime() < 180_000;
 
   async function checkNow(provider: string) {
     checking = provider;
@@ -51,28 +71,27 @@
     await app.call("credentialAction", change).catch((e) => (message = { provider: "", text: (e as Error).message, ok: false }));
     await app.refresh();
   }
-  async function save(p: Provider) {
+  async function save(target: Provider) {
     saving = true;
     try {
-      await app.call("saveCredential", { provider: p.id, secret: secret.trim(), nickname: nickname.trim() || undefined });
+      await app.call("saveCredential", { provider: target.id, secret: secret.trim(), nickname: nickname.trim() || undefined });
       secret = "";
       nickname = "";
       adding = null;
-      open = p.id;
-      const found = p.kind === "inference" ? await app.call("discoverModels", { provider: p.id }).catch(() => null) : null;
-      message = { provider: p.id, ok: true, text: found ? `Saved. ${found.models} models found. Check which ones answer on this key:` : "Saved." };
+      picked = target.id;
+      const found = await app.call("discoverModels", { provider: target.id }).catch(() => null);
+      message = { provider: target.id, ok: true, text: found ? `Saved. ${found.models} models found. Check which ones answer on this key:` : "Saved." };
       await app.refresh();
     } catch (e) {
-      message = { provider: p.id, ok: false, text: (e as Error).message };
+      message = { provider: target.id, ok: false, text: (e as Error).message };
     } finally {
       saving = false;
     }
   }
   function health(c: CredentialSummary): { tone: "ok" | "off" | "wait" | "bad" | "new"; text: string } {
-    const now = Date.now() / 1000;
     if (!c.enabled) return { tone: "off", text: "Off" };
     if (c.cooldown_until > now + 86400) return { tone: "bad", text: c.last_error ?? "Refused by the provider" };
-    if (c.cooldown_until > now) return { tone: "wait", text: `Resting until ${new Date(c.cooldown_until * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` };
+    if (c.cooldown_until > now) return { tone: "wait", text: `Resting · ${Math.ceil((c.cooldown_until - now) / 60)} min` };
     if (c.last_error) return { tone: "bad", text: c.last_error };
     if (c.last_success || c.last_check_status === "works") return { tone: "ok", text: "Works" };
     return { tone: "new", text: "Not used yet" };
@@ -80,16 +99,10 @@
   const slot = (c: CredentialSummary) => c.source.replace(/^environment:|^env:?/, "");
   const from = (c: CredentialSummary) => (c.source.startsWith("env") ? `.env.local${slot(c) ? ` · ${slot(c)}` : ""}` : "saved in OSCAR");
   const label = (c: CredentialSummary, i: number) => (c.source.startsWith("env") && (c.nickname === slot(c) || !c.nickname) ? `Key ${i + 1}` : c.nickname);
-  const rule = (p: Provider) =>
-    p.kind === "search" ? "Web search" : p.bills_free_accounts ? "Can bill a key with credit" : "Never bills a free key";
   const tallyText = $derived(
     [tally.wait && `${tally.wait} resting`, tally.bad && `${tally.bad} refused`, tally.off && `${tally.off} off`, tally.new && `${tally.new} not used yet`].filter(Boolean).join(" · ") || "All answering",
   );
-  const modes: { id: SearchMode; label: string }[] = [
-    { id: "auto", label: "When needed" },
-    { id: "on", label: "Always" },
-    { id: "off", label: "Never" },
-  ];
+  const working = (x: Provider) => x.credentials.filter((c) => health(c).tone === "ok").length;
 </script>
 
 <h2>Providers and keys</h2>
@@ -97,14 +110,7 @@
 
 {#if allKeys.length}
   <div class="hero">
-    <div>
-      <div class="big"><span>{tally.ok}</span><small> of {allKeys.length} keys working</small></div>
-      <div class="dots" aria-hidden="true">
-        {#each connected as p (p.id)}
-          <span class="pdots" title={p.name}>{#each p.credentials as c (c.id)}<i class="dot {health(c).tone}"></i>{/each}</span>
-        {/each}
-      </div>
-    </div>
+    <div class="big"><span>{tally.ok}</span><small> of {allKeys.length} keys working</small></div>
     <div class="say"><b>{connected.length} {connected.length === 1 ? "provider" : "providers"}</b>{tallyText}</div>
     {#if envKeys.length}
       <label class="freeacc">
@@ -115,88 +121,96 @@
   </div>
 {:else}
   <div class="hero start">
-    <div class="say"><b>Start with one free key.</b>Groq is the quickest: sign in, create a key, paste it below. Google AI Studio, NVIDIA and OpenRouter also give free keys.</div>
+    <div class="say"><b>Start with one free key.</b>Groq is the quickest: sign in, create a key, paste it under Add a provider. Google AI Studio, NVIDIA and OpenRouter also give free keys.</div>
   </div>
 {/if}
 
-{#if connected.length}
-  <div class="group">
-    <h3>Connected</h3>
-    {#each connected as p (p.id)}
-      {@const pol = privacy(p)}
-      {@const isOpen = open === p.id}
-      <div class="prow" class:open={isOpen}>
-        <button class="phead" aria-expanded={isOpen} onclick={() => (open = isOpen ? null : p.id)}>
-          <Icon name={isOpen ? "down" : "chevron"} size={15} />
-          <span class="pname">{p.name}</span>
-          <span class="pdots">{#each p.credentials as c (c.id)}<i class="dot {health(c).tone}" title={health(c).text}></i>{/each}</span>
-          <span class="meta">{rule(p)}</span>
-          <span class="meta pol" class:trains={pol.trains} title={pol.text}>{pol.trains ? "May train" : "No training"}</span>
-          <span class="meta n">{p.kind === "search" ? "search" : `${p.model_count} ${p.model_count === 1 ? "model" : "models"}`}</span>
-        </button>
-        {#if isOpen}
-          <div class="body">
-            <ul class="keys">
-              {#each p.credentials as c, i (c.id)}
-                {@const h = health(c)}
-                <li>
-                  <span class="dot {h.tone}" aria-hidden="true"></span>
-                  <span class="name">{label(c, i)}<small>{from(c)}</small></span>
-                  <span class="state {h.tone}" title={h.text}>{h.text}</span>
-                  <label class="tog">Free <Switch on={c.free_account} label="{c.nickname} is on a free account" change={(v) => act({ id: c.id, free_account: v })} /></label>
-                  <label class="tog">On <Switch on={!!c.enabled} label="Use {c.nickname}" change={(v) => act({ id: c.id, enabled: v })} /></label>
-                  {#if !c.source.startsWith("env")}
-                    <button class="icon" aria-label="Delete {c.nickname}" title="Delete this key" onclick={() => act({ id: c.id, remove: true })}><Icon name="clear" size={16} /></button>
-                  {:else}<span class="icon"></span>{/if}
-                </li>
-              {/each}
-            </ul>
-            <div class="foot">
-              {#if p.docs}<button class="link" onclick={() => app.openLink(p.docs!)}>Docs</button>{/if}
-              <span class="push"></span>
-              {#if adding !== p.id}<button class="link" onclick={() => ((adding = p.id), (secret = ""))}>+ Add another key</button>{/if}
+<div class="split">
+  <nav class="list" aria-label="Providers">
+    {#each connected as x (x.id)}
+      <button class="pick" aria-current={current === x.id ? "true" : undefined} onclick={() => ((picked = x.id), (adding = null))}>
+        <i class="swatch" style:background={colorOf(x.id)}></i>
+        <span class="pn">{x.name}<small>{working(x)} of {x.credentials.length} working</small></span>
+        <span class="pdots">{#each x.credentials as c (c.id)}<i class="dot {health(c).tone}" class:blink={recent(c)}></i>{/each}</span>
+      </button>
+    {/each}
+    <button class="pick add" aria-current={current === "add" ? "true" : undefined} onclick={() => (picked = "add")}>
+      <span class="plus"><Icon name="plus" size={15} /></span>
+      <span class="pn">Add a provider<small>{others.length ? `${others.length} more` : "All added"}</small></span>
+    </button>
+  </nav>
+
+  <section class="detail">
+    {#key current}
+      <div class="in">
+        {#if p}
+          {@const pol = privacy(p)}
+          <header class="dh">
+            <i class="swatch big" style:background={colorOf(p.id)}></i>
+            <div>
+              <h3>{p.name}</h3>
+              <p>
+                <span>{p.bills_free_accounts ? "Can bill a key with credit" : "Never bills a free key"}</span>
+                <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span>
+                <span class="mono">{p.model_count} {p.model_count === 1 ? "model" : "models"}</span>
+              </p>
             </div>
-            {@render addForm(p)}
-          </div>
+            {#if p.docs}<button class="btn" onclick={() => app.openLink(p.docs!)}>Docs</button>{/if}
+          </header>
+          <ul class="keys">
+            {#each p.credentials as c, i (c.id)}
+              {@const h = health(c)}
+              {@const r = rest(c)}
+              <li>
+                {#if r !== null}
+                  <span class="timer" style:--f={r} title={h.text} aria-label={h.text}></span>
+                {:else}
+                  <span class="dot {h.tone}" class:blink={recent(c)} aria-hidden="true"></span>
+                {/if}
+                <span class="name">{label(c, i)}<small>{from(c)}</small></span>
+                <span class="state {h.tone}" title={h.text}>{h.text}</span>
+                <label class="tog">Free <Switch on={c.free_account} label="{c.nickname} is on a free account" change={(v) => act({ id: c.id, free_account: v })} /></label>
+                <label class="tog">On <Switch on={!!c.enabled} label="Use {c.nickname}" change={(v) => act({ id: c.id, enabled: v })} /></label>
+                {#if !c.source.startsWith("env")}
+                  <button class="icon" aria-label="Delete {c.nickname}" title="Delete this key" onclick={() => act({ id: c.id, remove: true })}><Icon name="clear" size={16} /></button>
+                {:else}<span class="icon"></span>{/if}
+              </li>
+            {/each}
+          </ul>
+          {#if adding !== p.id}<button class="link more" onclick={() => ((adding = p.id), (secret = ""))}>+ Add another key</button>{/if}
+          {@render addForm(p)}
+        {:else}
+          <header class="dh">
+            <div><h3>Add a provider</h3><p>Paste a key and OSCAR finds its models.</p></div>
+            <div class="seg" role="group" aria-label="Kind of provider">
+              <button aria-pressed={shelf === "free"} onclick={() => (shelf = "free")}>Free tier</button>
+              <button aria-pressed={shelf === "paid"} onclick={() => (shelf = "paid")}>Paid</button>
+              <button aria-pressed={shelf === "own"} onclick={() => (shelf = "own")}>Your own endpoint</button>
+            </div>
+          </header>
+          {#each shelfList as o (o.id)}
+            {@const pol = privacy(o)}
+            <div class="orow" class:open={adding === o.id}>
+              <div class="oh">
+                <span class="on">{o.name}</span>
+                <span class="meta pol" class:trains={pol.trains}>{pol.trains ? "May train" : "No training"}</span>
+                <span class="push"></span>
+                {#if o.docs}<button class="link" onclick={() => app.openLink(o.docs!)}>Get a key</button>{/if}
+                {#if adding !== o.id}<button class="btn" onclick={() => ((adding = o.id), (secret = ""))}>Add key</button>{/if}
+              </div>
+              {@render addForm(o)}
+            </div>
+          {:else}
+            <p class="quiet">Every provider of this kind is already added.</p>
+          {/each}
         {/if}
       </div>
-    {/each}
-  </div>
-{/if}
-
-{#if others.length}
-  <div class="group">
-    {#if connected.length}
-      <button class="fold" aria-expanded={showOthers} onclick={() => (showOthers = !showOthers)}>
-        <Icon name={showOthers ? "down" : "chevron"} size={15} />Add a provider · {others.length} more
-      </button>
-    {:else}<h3>Add a provider</h3>{/if}
-    {#if showOthers || !connected.length}
-      {#each others as p (p.id)}
-        <div class="prow">
-          <div class="phead static">
-            <span class="pname">{p.name}</span>
-            {#if FREE_TIERS.includes(p.id)}<span class="meta tier">free tier</span>{/if}
-            {#if p.kind === "search"}<span class="meta">search</span>{/if}
-            <span class="push"></span>
-            {#if p.docs}<button class="link" onclick={() => app.openLink(p.docs!)}>Docs</button>{/if}
-            {#if adding !== p.id}<button class="btn" onclick={() => ((adding = p.id), (secret = ""))}>Add key</button>{/if}
-          </div>
-          {@render addForm(p)}
-        </div>
-      {/each}
-    {/if}
-  </div>
-{/if}
+    {/key}
+  </section>
+</div>
 
 <div class="group">
-  <h3>Web search</h3>
-  <div class="line">
-    <div class="what"><b>Search the web</b></div>
-    <div class="seg" role="group" aria-label="When to search the web">
-      {#each modes as m (m.id)}<button aria-pressed={s.search_mode === m.id} onclick={() => app.choose({ search_mode: m.id })}>{m.label}</button>{/each}
-    </div>
-  </div>
+  <h3>When a key is busy</h3>
   <div class="line">
     <div class="what">
       <b>Move to another key at a limit</b>
@@ -206,72 +220,96 @@
   </div>
 </div>
 
-{#snippet addForm(p: Provider)}
-  {#if adding === p.id}
-    <form class="add" onsubmit={(e) => (e.preventDefault(), save(p))}>
-      <input class="field" type="password" autocomplete="off" placeholder="Paste the {p.name} key" bind:value={secret} aria-label="{p.name} key" />
+{#snippet addForm(target: Provider)}
+  {#if adding === target.id}
+    <form class="add" onsubmit={(e) => (e.preventDefault(), save(target))}>
+      <input class="field" type="password" autocomplete="off" placeholder="Paste the {target.name} key" bind:value={secret} aria-label="{target.name} key" />
       <input class="field nick" placeholder="Name (optional)" bind:value={nickname} aria-label="Key name" />
       <button class="btn primary" disabled={saving || secret.trim().length < 8}>{saving ? "Saving…" : "Save"}</button>
       <button type="button" class="btn" onclick={() => (adding = null)}>Cancel</button>
     </form>
   {/if}
-  {#if checking === p.id}
+  {#if checking === target.id}
     <p class="msg">{app.checking || "Starting the check…"}</p>
-  {:else if message?.provider === p.id}
+  {:else if message?.provider === target.id}
     <p class="msg" class:bad={!message.ok}>
       {message.text}
-      {#if message.text.endsWith(":")}<button class="btn primary go" onclick={() => checkNow(p.id)}>Check models</button>{/if}
+      {#if message.text.endsWith(":")}<button class="btn primary go" onclick={() => checkNow(target.id)}>Check models</button>{/if}
     </p>
   {/if}
 {/snippet}
 
 <style>
-  .dots { display: flex; gap: 10px; margin-top: 8px; }
-  .pdots { display: inline-flex; gap: 4px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink-4, var(--rule-2)); }
+  .freeacc { display: flex; align-items: center; gap: 14px; padding-left: 24px; border-left: 1px solid var(--rule-2); }
+  .freeacc b { display: block; font-weight: 400; }
+  .freeacc small { font-size: 12.5px; color: var(--ink-3); }
+  .start { background: var(--accent-soft); }
+
+  .split { max-width: 980px; display: grid; grid-template-columns: 250px 1fr; min-height: 340px; margin-bottom: 34px; border: 1px solid var(--rule); border-radius: 16px; overflow: hidden; }
+  .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-right: 1px solid var(--rule); background: var(--sunk); }
+  .pick { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; text-align: left; color: var(--ink-2); transition: background var(--fast) var(--ease); }
+  .pick:hover { background: var(--hover); color: var(--ink); }
+  .pick[aria-current="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--lift, 0 1px 2px rgb(0 0 0 / .1)); }
+  .pn { min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pn small { display: block; font-size: 12px; color: var(--ink-3); }
+  .add.pick { margin-top: auto; }
+  .plus { display: grid; place-items: center; width: 10px; color: var(--accent); }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .swatch.big { width: 14px; height: 14px; border-radius: 4px; margin-top: 7px; }
+  .pdots { display: inline-flex; gap: 3px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--rule-2); }
+  .keys .dot { width: 9px; height: 9px; }
   .dot.ok { background: var(--sage); }
   .dot.wait { background: var(--warn); }
   .dot.bad { background: var(--accent-fill); }
   .dot.new { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
   .dot.off { background: var(--rule-2); }
-  .freeacc { display: flex; align-items: center; gap: 14px; padding-left: 24px; border-left: 1px solid var(--rule-2); }
-  .freeacc b { display: block; font-weight: 400; }
-  .freeacc small { font-size: 12.5px; color: var(--ink-3); }
-  .start { background: var(--accent-soft); }
-  .prow { border-top: 1px solid var(--rule); }
-  .prow:last-child { border-bottom: 1px solid var(--rule); }
-  .phead { width: 100%; display: flex; align-items: center; gap: 14px; min-height: 48px; text-align: left; color: var(--ink-3); }
-  button.phead:hover .pname { color: var(--accent); }
-  .pname { color: var(--ink); font-size: 14.5px; min-width: 150px; }
-  .static .pname { min-width: 0; }
-  .phead > .pdots { min-width: 60px; }
-  .meta { font-size: 12.5px; color: var(--ink-3); }
-  .meta.n { margin-left: auto; font-family: "DM Mono", monospace; font-size: 12px; }
+  /* Used in the last few minutes: the dot breathes, like a light on a router. */
+  .dot.blink { animation: blink 1.6s var(--ease) infinite; }
+  @keyframes blink { 50% { opacity: .35; transform: scale(.75); } }
+  /* A resting key: a ring that fills as its rest runs out. */
+  .timer { width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--warn) calc(var(--f) * 360deg), var(--rule-2) 0); mask: radial-gradient(circle, transparent 3px, #000 3.5px); transition: background 1s linear; }
+
+  .detail { min-width: 0; background: var(--paper); }
+  .in { padding: 18px 22px 16px; animation: slide var(--mid) var(--ease); }
+  @keyframes slide { from { opacity: 0; transform: translateX(10px); } }
+  .dh { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 10px; }
+  .dh > div:not(.seg) { flex: 1; min-width: 0; }
+  .dh h3 { margin: 0; font-weight: 400; font-size: 19px; }
+  .dh p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 2px 0 0; font-size: 12.5px; color: var(--ink-3); }
   .pol { color: var(--sage); }
   .pol.trains { color: var(--warn); }
-  .tier { color: var(--sage); }
-  .body { padding: 0 0 12px 29px; animation: rise var(--fast) var(--ease); }
   .keys { list-style: none; margin: 0; padding: 0; }
-  .keys li { display: grid; grid-template-columns: 8px 1fr minmax(0, 220px) auto auto 30px; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid var(--rule); }
+  .keys li { display: grid; grid-template-columns: 12px 1fr minmax(0, 190px) auto auto 30px; align-items: center; gap: 14px; padding: 9px 0; border-top: 1px solid var(--rule); }
   .name { min-width: 0; font-size: 14px; }
   .name small { display: block; font-size: 12px; color: var(--ink-3); font-family: "DM Mono", monospace; }
   .state { font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .state.bad { color: var(--accent); }
   .state.ok { color: var(--sage); }
+  .state.wait { color: var(--warn); }
   .tog { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-3); }
   .icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-3); }
   button.icon:hover { background: var(--hover); color: var(--accent); }
-  .foot { display: flex; gap: 14px; padding-top: 8px; border-top: 1px solid var(--rule); }
+  .orow { border-top: 1px solid var(--rule); }
+  .oh { display: flex; align-items: center; gap: 12px; min-height: 46px; }
+  .on { font-size: 14.5px; }
+  .meta { font-size: 12.5px; color: var(--ink-3); }
   .link { font-size: 13px; color: var(--accent); }
+  .more { margin-top: 10px; }
   .push { flex: 1; }
-  .add { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 6px; }
-  .add .field { flex: 2 1 260px; width: auto; }
-  .add .nick { flex: 1 1 140px; }
+  .add:not(.pick) { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 6px; }
+  .add .field { flex: 2 1 240px; width: auto; }
+  .add .nick { flex: 1 1 130px; }
   .msg { margin: 6px 0 4px; font-size: 13px; color: var(--sage); }
   .msg.bad { color: var(--accent); }
   .go { margin-left: 8px; height: 30px; }
-  .fold { display: inline-flex; align-items: center; gap: 8px; }
-  @keyframes rise { from { opacity: 0; transform: translateY(-2px); } }
-  @media (max-width: 900px) { .meta:not(.n) { display: none; } .keys li { grid-template-columns: 8px 1fr auto auto 30px; } .state { display: none; } }
-  @media (prefers-reduced-motion: reduce) { .body { animation: none; } }
+  .quiet { color: var(--ink-3); font-size: 14px; }
+  @media (max-width: 900px) {
+    .split { grid-template-columns: 1fr; }
+    .list { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule); }
+    .pick .pdots, .pn small { display: none; }
+    .keys li { grid-template-columns: 12px 1fr auto auto 30px; }
+    .state { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .dot.blink, .in { animation: none; } .timer { transition: none; } }
 </style>

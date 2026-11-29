@@ -13,33 +13,38 @@
   import You from "./settings/You.svelte";
   import Style from "./settings/Style.svelte";
   import Appearance from "./settings/Appearance.svelte";
+  import Search from "./settings/Search.svelte";
+  import type { IconName } from "./Icon.svelte";
 
-  type Section = "providers" | "models" | "waterfalls" | "usage" | "privacy" | "you" | "style" | "appearance";
-  const keys = $derived(app.providers.reduce((n, p) => n + p.credentials.filter((c) => c.enabled).length, 0));
+  type Section = "providers" | "models" | "waterfalls" | "search" | "usage" | "privacy" | "you" | "style" | "appearance";
+  const keys = $derived(app.providers.filter((p) => p.kind !== "search").reduce((n, p) => n + p.credentials.filter((c) => c.enabled).length, 0));
   const checked = $derived(app.models.filter((m) => m.verified && m.enabled).length);
   const STYLES: Record<string, string> = { "": "Natural", friendly: "Friendly", professional: "Professional", candid: "Candid", efficient: "Efficient", quirky: "Quirky", cynical: "Cynical" };
-  const sections: { id: Section; label: string; reading: () => string }[] = [
-    { id: "providers", label: "Providers and keys", reading: () => (keys ? `${keys} ${keys === 1 ? "key" : "keys"}` : "none yet") },
-    { id: "models", label: "Models", reading: () => `${checked} checked` },
-    { id: "waterfalls", label: "Waterfalls", reading: () => shortName(app.settings?.model ?? "", app.models, app.settings?.waterfall_profiles) },
-    { id: "usage", label: "Usage and limits", reading: () => app.usageReading },
-    { id: "privacy", label: "Memory and privacy", reading: () => (app.settings?.learn ? `learning · ${app.status?.memories ?? 0}` : "not learning") },
-    { id: "you", label: "About you", reading: () => app.settings?.personalization.name || "" },
-    { id: "style", label: "Style", reading: () => STYLES[app.settings?.personalization.style ?? ""] ?? "Natural" },
-    { id: "appearance", label: "Appearance", reading: () => ({ system: "System", light: "Light", dark: "Dark" })[app.settings?.theme ?? "system"] },
+  const SEARCH: Record<string, string> = { off: "Never", auto: "When it helps", on: "Every answer" };
+  const sections: { id: Section; label: string; reading: () => string; group: string; icon: IconName; words: string }[] = [
+    { group: "You", id: "you", icon: "user", label: "About you", reading: () => app.settings?.personalization.name || "", words: "name background projects profile instructions" },
+    { group: "You", id: "style", icon: "wand", label: "Style", reading: () => STYLES[app.settings?.personalization.style ?? ""] ?? "Natural", words: "tone personality warmth emoji length" },
+    { group: "You", id: "privacy", icon: "brain", label: "Memory and privacy", reading: () => (app.settings?.learn ? `${app.status?.memories ?? 0} kept` : "not learning"), words: "learn forget clear fresh background recall" },
+    { group: "Thinking", id: "providers", icon: "key", label: "Providers and keys", reading: () => (keys ? `${keys} ${keys === 1 ? "key" : "keys"}` : "none yet"), words: "api key add provider rotation local" },
+    { group: "Thinking", id: "models", icon: "cpu", label: "Models", reading: () => `${checked} answering`, words: "check free model switch" },
+    { group: "Thinking", id: "waterfalls", icon: "falls", label: "Waterfalls", reading: () => shortName(app.settings?.model ?? "", app.models, app.settings?.waterfall_profiles), words: "fallback auto order" },
+    { group: "Thinking", id: "search", icon: "radar", label: "Search", reading: () => SEARCH[app.settings?.search_mode ?? "auto"] ?? "", words: "web tavily brave exa credits sources" },
+    { group: "Spending", id: "usage", icon: "wallet", label: "Usage and limits", reading: () => app.usageReading, words: "limit spend dollars requests pool history" },
+    { group: "App", id: "appearance", icon: "theme", label: "Appearance", reading: () => ({ system: "System", light: "Light", dark: "Dark" })[app.settings?.theme ?? "system"], words: "theme dark light" },
   ];
-  let section = $state<Section>((app.settingsSection as Section) ?? "providers");
+  let section = $state<Section>((app.settingsSection as Section) ?? "you");
   $effect(() => {
     if (app.settingsSection) (section = app.settingsSection as Section), (app.settingsSection = null);
   });
   $effect(() => void app.loadPool());
 </script>
 
-<Sectioned title="Settings" {sections} bind:current={section}>
+<Sectioned title="Settings" {sections} find bind:current={section}>
   {#if app.settings}
     {#if section === "providers"}<Providers />
     {:else if section === "models"}<Models />
     {:else if section === "waterfalls"}<Waterfalls />
+    {:else if section === "search"}<Search />
     {:else if section === "usage"}<Usage />
     {:else if section === "privacy"}<Privacy />
     {:else if section === "you"}<You />

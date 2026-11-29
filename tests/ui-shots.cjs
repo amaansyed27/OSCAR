@@ -40,8 +40,8 @@ const sizes = { desktop: [1280, 800], narrow: [860, 900], phone: [400, 820] };
       await page.waitForTimeout(600);
       await page.screenshot({ path: path.join(out, `memories-${theme}.png`) });
       await page.click(".rail .item[title='Settings'], .rail .item:has-text('Settings')");
-      for (const [i, name] of ["providers", "models", "privacy", "you", "appearance"].entries()) {
-        await page.click(`.sections button:nth-of-type(${i + 1})`);
+      for (const [label, name] of [["Providers", "providers"], ["Models", "models"], ["Search", "search"], ["Usage", "usage"], ["Memory", "privacy"], ["About you", "you"], ["Appearance", "appearance"]]) {
+        await page.locator(".sections button", { hasText: label }).click();
         await page.waitForTimeout(450);
         await page.screenshot({ path: path.join(out, `settings-${name}-${theme}.png`) });
       }

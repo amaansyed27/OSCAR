@@ -69,9 +69,10 @@ const questions = [
     await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(out, "memories-light.png") });
     await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+    await page.locator(".sections button", { hasText: "Providers" }).click();
     await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(out, "settings-providers-light.png") });
-    await page.locator(".sections button").nth(1).click();
+    await page.locator(".sections button", { hasText: "Models" }).click();
     await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(out, "settings-models-light.png") });
     await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();

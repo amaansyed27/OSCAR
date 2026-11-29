@@ -2,6 +2,15 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — Usage by provider, Search page, splits
+
+- Settings sidebar grouped (You, Thinking, Spending, App), with icons, live readings and a search box.
+- Usage and limits: Today and History. Bars in provider colours (given by first use) unstack into per-provider rows on click; history shows 7 or 30 days stacked by provider, the most-used models and conversation vs automations. Core reports spending and history per provider.
+- The rail's ring shows what's left per provider; clicking it opens a popover that grows from the ring.
+- Search page: credits left as notches, when to search, which engine, per-key usage, paid credits. Brave and Exa added beside Tavily (OSCAR counts their searches).
+- Providers and Models as splits: key dots that breathe when used, a refilling rest ring, Free tier / Paid / Your own endpoint shelves; models as one-line rows with a fold and a "Check again" sweep.
+- Motion: fanned memory cards, Style's sample rewriting as dials move, a drop onto the chosen waterfall, miniatures that type on hover. Still under reduced motion.
+
 ## 2026-11-30 — Settings rework and limits
 
 - Settings in eight sections with live readings, one shared look (a live hero per page, plain rows, one segmented chooser), and each section opening at its top. New Waterfalls page (the picker's "New waterfall" and pencil open it) and a Style page split from About you. Web search and key rotation move to Providers; the spending ceiling and paid search credits to Usage and limits.

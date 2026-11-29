@@ -13,6 +13,9 @@
   --shadow-pop: 0 18px 48px -20px rgb(25 27 29 / .4), 0 0 0 1px var(--rule-2);
   --ease: cubic-bezier(.2, .8, .2, 1);
   --fast: 160ms; --mid: 220ms;
+  --spring: cubic-bezier(.34, 1.4, .5, 1);
+  /* Provider colours, given out in the order providers are first used. */
+  --p1: #2f5fa8; --p2: #59715c; --p3: #c9951a; --p4: #c47855; --p5: #6aa9cf; --p6: #8a6fb0;
   --measure: 720px; --lane: 260px; --bubble: #efe8e0;
   color-scheme: light;
 }
@@ -20,6 +23,7 @@
   --paper: #151617; --ink: #ece7e1; --ink-2: rgb(236 231 225 / .72); --ink-3: rgb(236 231 225 / .56); --ink-4: rgb(236 231 225 / .3);
   --rule: rgb(236 231 225 / .09); --rule-2: rgb(236 231 225 / .16); --raised: #1d1f21; --sunk: #101112; --hover: rgb(236 231 225 / .06);
   --accent: #e0997a; --accent-fill: #c47855; --accent-soft: rgb(224 153 122 / .14);
+  --p1: #a8daf9; --p2: #8faa92; --p3: #fed14a; --p4: #e0997a; --p5: #6f93d8; --p6: #c3a6e6;
   --bubble: #26282a; --sage: #8faa92; --sage-soft: rgb(143 170 146 / .14); --blue: #a8daf9; --warn: #e2b25c;
   --shadow: 0 1px 0 rgb(0 0 0 / .3), 0 14px 30px -18px rgb(0 0 0 / .75);
   --shadow-pop: 0 22px 52px -18px rgb(0 0 0 / .8), 0 0 0 1px var(--rule-2);
