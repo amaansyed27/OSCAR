@@ -101,9 +101,14 @@
   // Follow the newest words while they arrive (text, views loading, images), unless the
   // owner has scrolled up to read.
   let content = $state<HTMLDivElement>();
+  // The stream's scrollbar gutter, so the composer lines up without clipping its menus.
+  let gutter = $state(0);
   $effect(() => {
     if (!content) return;
-    const watch = new ResizeObserver(() => pinned && scroller?.scrollTo({ top: scroller.scrollHeight }));
+    const watch = new ResizeObserver(() => {
+      if (scroller) gutter = scroller.offsetWidth - scroller.clientWidth;
+      if (pinned) scroller?.scrollTo({ top: scroller.scrollHeight });
+    });
     watch.observe(content);
     return () => watch.disconnect();
   });
@@ -172,7 +177,7 @@
       </div>
     </div>
 
-    <footer>
+    <footer style:--gutter="{gutter}px">
       <div class="col write">
         {#if !pinned}
           <button class="latest" onclick={() => toBottom(true)}><Icon name="down" size={15} />Latest</button>
@@ -198,9 +203,11 @@
   /* One grid for the stream and the composer so they line up: gutter, column, lane. */
   .grid, footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(0, 1fr); column-gap: 32px; }
   .lane .grid, .lane footer { grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(var(--lane), 1fr); }
-  .stream, footer { padding-left: 32px; padding-right: 32px; scrollbar-gutter: stable; }
+  .stream, footer { padding-left: 32px; padding-right: 32px; }
+  .stream { scrollbar-gutter: stable; }
+  footer { padding-right: calc(32px + var(--gutter, 0px)); }
   .stream { padding-top: 12px; padding-bottom: 12px; }
-  footer { overflow: hidden; padding-bottom: 18px; }
+  footer { padding-bottom: 18px; }
   .col { grid-column: 2; min-width: 0; }
   .side { grid-column: 3; position: sticky; top: 0; align-self: start; max-width: 320px; }
   .write { position: relative; }
@@ -215,6 +222,7 @@
   @keyframes pulse { 50% { opacity: .5; } }
   @media (max-width: 560px) {
     .stream, footer, .hello { padding-left: 16px; padding-right: 16px; }
+    footer { padding-right: calc(16px + var(--gutter, 0px)); }
     .grid, footer { column-gap: 0; }
     header { padding-left: 56px; }
     footer { padding-bottom: 12px; }
