@@ -36,7 +36,7 @@ Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and f
   - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
   - **Sources lane: NOT VERIFIED visually.** No fixture or copied data had sources.
   - Owner review pending.
-- **Model picker, waterfalls and thinking** (`c2c7dd1` and the commit after it). FIXTURE-TESTED in the dev preview at 1280×720, both themes (`.oscar/evidence/picker/`, `.oscar/evidence/thinking/`); core tests pass. NOT VERIFIED in the release app, which still runs older code.
+- **Model picker, waterfalls and thinking** (`c2c7dd1` and the commit after it). FIXTURE-TESTED in the dev preview at 1280×720, both themes (`.oscar/evidence/picker/`, `.oscar/evidence/thinking/`); core tests pass. NOT VERIFIED in the desktop app (`tauri dev`); OSCAR is not installed until a later slice.
   - Picker: waterfalls first, with Off/Auto/Deep; then provider → model. The owner's waterfalls are created, edited (order, per-step thinking level) and deleted inside the picker.
   - **Decision:** a hand-picked model answers alone. Old fallbacks fold into a "My fallbacks" waterfall on start-up, so nothing set up is lost.
   - Thinking levels per model: waterfalls map Off/Auto/Deep onto each model's own levels; the composer chip shows the chosen model's levels, or hides when it has none. Qwen 3.8 27B's levels reach the owner's data after "Check models".
