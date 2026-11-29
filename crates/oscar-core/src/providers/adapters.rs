@@ -221,9 +221,10 @@ pub fn request_body_with(
                 if json_mode && spec.model.starts_with("openai/gpt-oss-") {
                     body["reasoning_format"] = json!("hidden");
                 }
-                // Other Groq thinkers put raw <think> text in the answer unless told not to.
+                // Other Groq thinkers put raw <think> text in the answer unless told otherwise;
+                // parsed streams it apart, in delta.reasoning (checked live 2026-11-29).
                 if target.reasoning.is_some() && !spec.model.starts_with("openai/gpt-oss-") {
-                    body["reasoning_format"] = json!("hidden");
+                    body["reasoning_format"] = json!(if json_mode { "hidden" } else { "parsed" });
                 }
                 body["stream_options"] = json!({"include_usage":true});
                 if !stream {
@@ -312,6 +313,27 @@ pub fn event_text(protocol: Protocol, event: &Value) -> Option<String> {
             .as_str()
             .map(String::from),
     }
+}
+/// The thinking part of a streamed event, kept apart from the answer.
+pub fn event_thought(protocol: Protocol, event: &Value) -> Option<String> {
+    let text = match protocol {
+        Protocol::Anthropic => event["delta"]["thinking"].as_str().map(String::from),
+        Protocol::Gemini => event["candidates"][0]["content"]["parts"].as_array().map(|a| {
+            a.iter()
+                .filter(|p| p["thought"] == true)
+                .filter_map(|p| p["text"].as_str())
+                .collect::<String>()
+        }),
+        Protocol::Responses => (event["type"] == "response.reasoning_summary_text.delta")
+            .then(|| event["delta"].as_str().map(String::from))
+            .flatten(),
+        Protocol::Ollama => event["message"]["thinking"].as_str().map(String::from),
+        _ => {
+            let d = &event["choices"][0]["delta"];
+            d["reasoning"].as_str().or(d["reasoning_content"].as_str()).map(String::from)
+        }
+    };
+    text.filter(|t| !t.is_empty())
 }
 pub fn completion_text(protocol: Protocol, value: &Value) -> String {
     match protocol {
@@ -508,6 +530,9 @@ pub struct Streamed {
     pub target: Target,
 }
 
+/// Thinking kept with a reply, at most; the rest is dropped, never the answer.
+const MAX_THOUGHT: usize = 40_000;
+
 /// The least room a reply may have when a model's context is tight.
 const MIN_ANSWER: usize = 1024;
 
@@ -648,6 +673,7 @@ pub async fn stream_with(
         let (mut content, mut done, mut usage) = (String::new(), false, json!({}));
         let mut output_limit = false;
         let mut calls = vec![];
+        let (mut thought, mut thinking) = (String::new(), None::<(std::time::Instant, std::time::Instant)>);
         loop {
             let next = tokio::select! {_=cancel.cancelled()=>return Err(anyhow!("Stopped")),b=stream.next()=>b};
             let Some(bytes) = next else { break };
@@ -679,6 +705,11 @@ pub async fn stream_with(
                 }
                 for call in event.calls {
                     tools::assemble(&mut calls, call);
+                }
+                if !event.thought.is_empty() && thought.len() < MAX_THOUGHT {
+                    thought.push_str(&event.thought);
+                    let now = std::time::Instant::now();
+                    thinking = Some((thinking.map_or(now, |(start, _)| start), now));
                 }
                 if !event.text.is_empty() {
                     content.push_str(&event.text);
@@ -721,6 +752,10 @@ pub async fn stream_with(
         usage["provider"] = json!(target.spec.provider);
         usage["model"] = json!(target.spec.model);
         usage["credential"] = json!(cid);
+        if !thought.trim().is_empty() {
+            usage["thought"] = json!(thought.trim());
+            usage["thought_ms"] = json!(thinking.map_or(0, |(a, b)| (b - a).as_millis() as u64));
+        }
         usage["estimated_cost"] = routing::estimate(
             &target.spec,
             usage["prompt_tokens"].as_u64().unwrap_or(input as u64) as usize,

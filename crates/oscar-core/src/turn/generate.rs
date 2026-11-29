@@ -238,9 +238,16 @@ fn merge(total: &mut Value, step: &Value) {
             _ => json!(a.as_f64().unwrap_or(0.) + b.as_f64().unwrap_or(0.)),
         };
         total[k] = match k.as_str() {
-            "prompt_tokens" | "completion_tokens" | "estimated_cost" if v.is_number() => {
+            "prompt_tokens" | "completion_tokens" | "estimated_cost" | "thought_ms" if v.is_number() => {
                 sum(&total[k], v)
             }
+            // Thinking across tool steps reads as one trail.
+            "thought" => match total[k].as_str() {
+                Some(before) => json!(format!("{before}
+
+{}", v.as_str().unwrap_or(""))),
+                None => v.clone(),
+            },
             _ => v.clone(),
         };
     }

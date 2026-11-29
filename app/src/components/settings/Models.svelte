@@ -72,7 +72,7 @@
 
 <div class="group">
   <h3>Your waterfalls</h3>
-  <p class="quiet">A chosen model answers alone. To fall back to other models, pick a waterfall in the model list.</p>
+  <p class="quiet">A chosen model answers alone. To fall back to other models, pick a waterfall in the model list; create and edit them there too.</p>
   {#each profiles as p (p.id)}
     <p class="quiet"><b>{p.name}</b>: {p.models.filter((m) => m.enabled).map((m) => shortName(m.model, app.models)).join(" → ")}</p>
   {/each}

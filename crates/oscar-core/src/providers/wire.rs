@@ -1,9 +1,11 @@
-use super::{adapters::event_text, tools, Protocol};
+use super::{adapters::{event_text, event_thought}, tools, Protocol};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 #[derive(Default, Debug)]
 pub struct Event {
     pub text: String,
+    /// What the model thought before answering, when the provider streams it.
+    pub thought: String,
     pub done: bool,
     pub output_limit: bool,
     pub usage: Value,
@@ -92,7 +94,7 @@ impl Decoder {
                     .as_str()
                     .unwrap_or("")
                     .to_owned();
-                events.push(Event{calls:vec![],text,output_limit:data["messageStop"]["stopReason"]=="max_tokens",done:!data["messageStop"].is_null(),usage:if data["metadata"]["usage"].is_object(){json!({"prompt_tokens":data["metadata"]["usage"]["inputTokens"],"completion_tokens":data["metadata"]["usage"]["outputTokens"]})}else{Value::Null}});
+                events.push(Event{calls:vec![],thought:String::new(),text,output_limit:data["messageStop"]["stopReason"]=="max_tokens",done:!data["messageStop"].is_null(),usage:if data["metadata"]["usage"].is_object(){json!({"prompt_tokens":data["metadata"]["usage"]["inputTokens"],"completion_tokens":data["metadata"]["usage"]["outputTokens"]})}else{Value::Null}});
             }
             return Ok(events);
         }
@@ -192,6 +194,7 @@ impl Decoder {
         Ok(Event {
             calls: tools::deltas(self.protocol, &v),
             text: event_text(self.protocol, &v).unwrap_or_default(),
+            thought: event_thought(self.protocol, &v).unwrap_or_default(),
             output_limit,
             done: v["type"] == "message_stop"
                 || v["type"] == "response.completed"
@@ -313,6 +316,27 @@ mod tests {
         assert_eq!(events[0].text, "partial");
         assert!(events[1].output_limit);
         assert!(!events[1].done);
+    }
+    #[test]
+    fn thinking_streams_apart_from_the_answer() {
+        let mut d = Decoder::new(Protocol::OpenAi);
+        let events = d
+            .push(b"data: {\"choices\":[{\"delta\":{\"reasoning\":\"91 = 7 x 13\"}}]}
+
+data: {\"choices\":[{\"delta\":{\"content\":\"No.\"}}]}
+
+")
+            .unwrap();
+        assert_eq!(events[0].thought, "91 = 7 x 13");
+        assert_eq!(events[0].text, "");
+        assert_eq!(events[1].text, "No.");
+        let mut a = Decoder::new(Protocol::Anthropic);
+        let events = a
+            .push(b"data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm\"}}
+
+")
+            .unwrap();
+        assert_eq!(events[0].thought, "hm");
     }
     #[test]
     fn hidden_reasoning_exhaustion_is_distinct_from_visible_truncation() {

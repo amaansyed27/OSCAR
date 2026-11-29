@@ -77,7 +77,10 @@ if (scene !== "empty" && scene !== "nokey") {
       { source: 73, text: "Booked the Kochi flight for 14 December.", replaced: true },
       { source: 58, text: "Still need to finish the pitch slides and record the demo video.", replaced: false },
     ],
-    usage: { provider: "groq", model: "openai/gpt-oss-120b", prompt_tokens: 3102, completion_tokens: 96, estimated_cost: 0 },
+    usage: {
+      provider: "groq", model: "openai/gpt-oss-120b", prompt_tokens: 3102, completion_tokens: 96, estimated_cost: 0, thought_ms: 4200,
+      thought: "Two questions. The flight: memory #166 says it moved to 16 December, IndiGo 6E-532, seat 21A, and #73 (the 14th) was corrected by it, so give the 16th and mention the move.\n\nThe hackathon: #58 lists two things, the pitch slides and the demo video. Is the video done? The checklist from yesterday has it ticked. So one thing is still open: the slides. Show it as a checklist so it can be ticked here, and offer to hold time for it.",
+    },
   });
   if (scene === "long") {
     say("user", "Compare the three laptops I shortlisted for the thesis work, and write the script I'd use to benchmark them.", day(26, 9, 10));
@@ -326,6 +329,8 @@ async function reply(user: Message): Promise<Message> {
   emit({ type: "activity", id, tool: "recall", label: null, ok: null });
   await wait(700);
   emit({ type: "activity", id, tool: "recall", label: "Searched memory for “Prof. Rao”", ok: true });
+  // A thinking model is quiet before its first word; the preview lingers so the Orb shows it.
+  await wait(scene === "streaming" ? 9000 : 1800);
   const text = "Here's a short draft you can send.\n\n> Dear Prof. Rao, I have attached the current thesis draft, including the revised related-work chapter. I would be grateful for your comments before Friday's review.\n\nWant it more formal, or shall I add the chapter list?";
   let sent = "";
   for (const word of text.split(/(?<=\s)/)) {
@@ -335,7 +340,7 @@ async function reply(user: Message): Promise<Message> {
     await wait(28);
   }
   const assistant: Message = { id, role: "assistant", content: sent, created: new Date().toISOString(), status: stopped ? "interrupted" : "complete", attachments: [], elapsed_ms: 2600 };
-  details.set(id, { elapsed_ms: 2600, activity: [{ tool: "recall", label: "Searched memory for “Prof. Rao”", ok: true }], memories: [{ source: 279, text: "Still pending: email Prof. Rao the thesis draft by Friday.", replaced: false }], usage: { provider: "groq", model: "openai/gpt-oss-120b", prompt_tokens: 2810, completion_tokens: 71, estimated_cost: 0 } });
+  details.set(id, { elapsed_ms: 2600, activity: [{ tool: "recall", label: "Searched memory for “Prof. Rao”", ok: true }], memories: [{ source: 279, text: "Still pending: email Prof. Rao the thesis draft by Friday.", replaced: false }], usage: { provider: "groq", model: "openai/gpt-oss-120b", prompt_tokens: 2810, completion_tokens: 71, estimated_cost: 0, thought_ms: 1800, thought: "Memory #279: the thesis draft is due to Prof. Rao by Friday. Keep it short and polite, mention the revised related-work chapter, and ask before Friday's review." } });
   messages.push({ ...user, status: "complete" }, assistant);
   emit({ type: "complete", user: { ...user, status: "complete" }, assistant });
   return assistant;

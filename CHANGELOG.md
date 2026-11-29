@@ -2,6 +2,14 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-29 — Model picker, waterfalls and thinking
+
+- Model picker: waterfalls first (Auto Free, Efficient, Super and the owner's own, created, edited and deleted in place), then a hand-picked model chosen provider first. A hand-picked model answers alone; the old fallback list becomes a "My fallbacks" waterfall.
+- Thinking follows the API: waterfalls think Off, Auto or Deep, mapped to each model's own levels; a chosen model shows its own levels in the composer, or none. Groq Qwen 3.8 27B gets its five levels.
+- Thinking trace: thinking streamed apart from the answer (Groq `delta.reasoning`, checked live; Anthropic, Gemini, Responses and Ollama fields too), saved with the reply and shown folded as "Thought for Ns".
+- The Orb thinks: before the first word its sun takes laps round the orb with changing faces, beside a word from OSCAR's own list. Still under reduced motion.
+- Screen-reader labels no longer make the page taller than the window.
+
 ## 2026-11-29 — Conversation UI and docs consolidation
 
 - Conversation screen: centred column, sources lane, folded step line, permission chip in the composer.

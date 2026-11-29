@@ -45,6 +45,9 @@ export interface ReplyDetails {
     completion_tokens?: number;
     estimated_cost?: number | null;
     answer_requests?: number;
+    /** What the model thought before answering, when its provider streams it. */
+    thought?: string;
+    thought_ms?: number;
   };
   vision_helper?: { provider: string; model: string; views: number } | null;
   decision?: { task: string; search: boolean; complex: boolean; reasoning: string; explanation: string };

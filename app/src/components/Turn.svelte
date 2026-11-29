@@ -5,6 +5,7 @@
   import type { Message } from "../lib/types";
   import Icon from "./Icon.svelte";
   import Trail from "./Trail.svelte";
+  import Thought from "./Thought.svelte";
   import McpApp from "./McpApp.svelte";
   import Reply from "./Reply.svelte";
   import Approval from "./Approval.svelte";
@@ -116,6 +117,7 @@
       {/if}
     {:else if reply}
       <Trail {details} />
+      <Thought {details} />
       <Reply id={reply.id} text={reply.content} {details} />
       {#each details?.apps ?? [] as view, i (i)}
         {#if details?.visuals === "off"}

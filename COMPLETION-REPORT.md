@@ -36,6 +36,12 @@ Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and f
   - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
   - **Sources lane: NOT VERIFIED visually.** No fixture or copied data had sources.
   - Owner review pending.
+- **Model picker, waterfalls and thinking** (`c2c7dd1` and the commit after it). FIXTURE-TESTED in the dev preview at 1280×720, both themes (`.oscar/evidence/picker/`, `.oscar/evidence/thinking/`); core tests pass. NOT VERIFIED in the release app, which still runs older code.
+  - Picker: waterfalls first, with Off/Auto/Deep; then provider → model. The owner's waterfalls are created, edited (order, per-step thinking level) and deleted inside the picker.
+  - **Decision:** a hand-picked model answers alone. Old fallbacks fold into a "My fallbacks" waterfall on start-up, so nothing set up is lost.
+  - Thinking levels per model: waterfalls map Off/Auto/Deep onto each model's own levels; the composer chip shows the chosen model's levels, or hides when it has none. Qwen 3.8 27B's levels reach the owner's data after "Check models".
+  - Thinking trace: Groq streams it in `delta.reasoning` (checked live 2026-11-29: `tests/live_reasoning.rs`, two free requests). Saved in the reply's usage and shown folded as "Thought for Ns". Other providers' fields are parsed but NOT VERIFIED live.
+  - The Orb's thinking lap and OSCAR's word list (`app/src/lib/musings.ts`). The Kit says the sun shouldn't loop as a distraction, so it runs only before the first word and holds still under reduced motion.
 - **Fallback context-size gap: fixed** (FIXTURE-TESTED, `tests/fallback.rs`, 3 tests; a mutation check confirms the rate-limit test catches the old code).
   - A fallback with a tight context now answers with a smaller reply budget (at least 1,024 tokens) instead of being refused. Evidence is never cut.
   - A skipped model no longer hides the real error. Before, a 429 followed by a too-small fallback lost the turn, because the wait-and-retry never ran. Now OSCAR waits and retries.

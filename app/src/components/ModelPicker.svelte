@@ -8,9 +8,10 @@
   import { AUTO, checkedOn, compact, price, privacy, quota, shortName } from "../lib/models";
   import type { CatalogModel } from "../lib/types";
   import Icon from "./Icon.svelte";
+  import WaterfallEditor from "./WaterfallEditor.svelte";
 
   let { close }: { close: () => void } = $props();
-  /** "" is the first screen; "providers" lists them; anything else is a provider's id. */
+  /** "" is the first screen; "providers" lists them; "edit:<id>" / "edit:" edits a waterfall; anything else is a provider's id. */
   let view = $state("");
   let query = $state("");
   let freeOnly = $state(true);
@@ -27,7 +28,8 @@
     const ids = [...new Set(usable.map((m) => m.provider))];
     return ids.map((id) => ({ id, provider: app.providers.find((p) => p.id === id), count: usable.filter((m) => m.provider === id).length }));
   });
-  const shelf = $derived(view && view !== "providers" ? providers.find((p) => p.id === view) : undefined);
+  const editing = $derived(view.startsWith("edit:") ? view.slice(5) || null : undefined);
+  const shelf = $derived(view && view !== "providers" && editing === undefined ? providers.find((p) => p.id === view) : undefined);
   const listed = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const pool = q ? usable.filter((m) => `${m.name} ${m.model} ${m.provider}`.toLowerCase().includes(q)) : shelf ? usable.filter((m) => m.provider === shelf.id) : [];
@@ -59,10 +61,11 @@
   function keys(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.stopPropagation();
+      if (editing !== undefined) return void (view = "");
       if (view) back();
       else close();
     }
-    if (e.key === "Enter" && query && listed[0]) void choose(listed[0].id);
+    if (e.key === "Enter" && editing === undefined && query && listed[0]) void choose(listed[0].id);
   }
 </script>
 
@@ -79,12 +82,18 @@
       {/each}
       {#each profiles as p (p.id)}
         {@const on = selected === `waterfall:${p.id}`}
-        <button class="row" class:on onclick={() => choose(`waterfall:${p.id}`)}>
-          <span class="name">{p.name}</span>
-          <span class="aside">{p.models.filter((m) => m.enabled).length} models</span>
-          {#if on}<span class="tick"><Icon name="check" size={16} /></span>{/if}
-        </button>
+        <div class="own">
+          <button class="row" class:on onclick={() => choose(`waterfall:${p.id}`)}>
+            <span class="name">{p.name}</span>
+            <span class="aside">{p.models.filter((m) => m.enabled).length} models</span>
+            {#if on}<span class="tick"><Icon name="check" size={16} /></span>{/if}
+          </button>
+          <button class="edit" aria-label="Edit {p.name}" title="Edit" onclick={() => (view = `edit:${p.id}`)}><Icon name="edit" size={14} /></button>
+        </div>
       {/each}
+      {#if profiles.length < 12}
+        <button class="more" onclick={() => (view = "edit:")}><Icon name="plus" size={14} />New waterfall</button>
+      {/if}
       <h5>Thinking <span class="note">for waterfalls</span></h5>
       <div class="seg" role="radiogroup" aria-label="How hard waterfalls think">
         {#each thinking as t}
@@ -97,6 +106,8 @@
         <span class="aside">{chosenModel ? (app.providers.find((p) => p.id === chosenModel.provider)?.name ?? chosenModel.provider) : `${providers.length} providers`}<Icon name="right" size={14} /></span>
       </button>
     </div>
+  {:else if editing !== undefined}
+    <WaterfallEditor id={editing} done={(sel) => (sel ? choose(sel) : (view = ""))} />
   {:else}
     <div class="top">
       <button class="back" aria-label="Back" onclick={back}><Icon name="left" size={16} /></button>
@@ -199,7 +210,12 @@
   hr { border: 0; border-top: 1px solid var(--rule); margin: 8px 4px 4px; }
   .levels { border-top: 1px solid var(--rule); padding: 0 6px 8px; }
   .none { margin: 18px 12px; color: var(--ink-3); font-size: 13.5px; }
-  .more { margin: 8px 10px 4px; font-size: 13px; color: var(--accent); }
+  .more { display: inline-flex; align-items: center; gap: 6px; margin: 6px 10px 4px; font-size: 13px; color: var(--accent); }
+  .own { position: relative; }
+  .own .row:not(.on) .aside, .own .row.on .aside { right: 64px; }
+  .edit { position: absolute; right: 34px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--ink-3); opacity: 0; transition: opacity var(--fast) var(--ease); }
+  .own:hover .edit, .edit:focus-visible { opacity: 1; }
+  .edit:hover { background: var(--sunk); color: var(--ink); }
   @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
   @media (prefers-reduced-motion: reduce) { .picker { animation: none; } }
 </style>

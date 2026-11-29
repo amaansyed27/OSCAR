@@ -7,6 +7,7 @@
   import { app, stepLabel, type LiveStep } from "../lib/state.svelte";
   import type { ReplyDetails } from "../lib/types";
   import Icon from "./Icon.svelte";
+  import Musing from "./Musing.svelte";
   let { details, steps, live = false, narration = "" }: { details?: ReplyDetails; steps?: LiveStep[]; live?: boolean; narration?: string } = $props();
   const activity = $derived(steps ?? details?.activity ?? []);
   const memories = $derived(details?.memories ?? []);
@@ -30,7 +31,10 @@
 
 {#if live || any}
   <div class="trail" class:live>
-    {#if any}
+    {#if live && app.orb === "thinking"}
+      <Musing />
+      {#if summary}<button class="line more" onclick={() => (open = !open)} aria-expanded={open}><span>{summary}</span><span class="chev" class:open><Icon name="chevron" size={13} /></span></button>{/if}
+    {:else if any}
       <button class="line" onclick={() => (open = !open)} aria-expanded={open}>
         {#if live}<span class="spin" aria-hidden="true"></span>{/if}
         <span>{live ? narration : summary}</span>
@@ -68,6 +72,7 @@
   .trail { margin: 0 0 10px; font-size: 13px; color: var(--ink-3); }
   .line { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; margin: 0; text-align: left; }
   button.line:hover { color: var(--ink); }
+  .more { display: flex; color: var(--ink-3); }
   .now, .live .line { color: var(--ink-2); }
   .chev { display: inline-grid; transition: transform var(--fast) var(--ease); }
   .chev.open { transform: rotate(90deg); }
