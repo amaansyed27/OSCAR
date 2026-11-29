@@ -212,7 +212,7 @@ impl Runtime {
     }
     pub(crate) async fn web_allowed(&self) -> bool {
         let mode = self.settings().await.map(|s| s.search_mode);
-        mode.is_ok_and(|m| m != SearchMode::Off) && self.platform.credential("tavily", None).is_ok()
+        mode.is_ok_and(|m| m != SearchMode::Off) && crate::providers::search::engine(&self.platform).is_some()
     }
     /// Saves partial text without holding up the stream. Memory changing underneath
     /// a reply makes its evidence stale, so the reply stops.

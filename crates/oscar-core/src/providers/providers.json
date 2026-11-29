@@ -429,6 +429,32 @@
     "documentation_checked": "2026-11-07"
   },
   {
+    "id": "brave",
+    "name": "Brave Search",
+    "base": "https://api.search.brave.com",
+    "protocol": "search",
+    "env": "BRAVE_API_KEY",
+    "docs": "https://api-dashboard.search.brave.com/app/documentation/web-search/get-started",
+    "auth": "bearer",
+    "enabled": true,
+    "kind": "search",
+    "notes": "$5 of credit a month, then $5 per 1,000 searches. OSCAR counts its own searches and stops at 1,000 a month unless paid search is allowed.",
+    "documentation_checked": "2026-11-30"
+  },
+  {
+    "id": "exa",
+    "name": "Exa",
+    "base": "https://api.exa.ai",
+    "protocol": "search",
+    "env": "EXA_API_KEY",
+    "docs": "https://docs.exa.ai/reference/search",
+    "auth": "bearer",
+    "enabled": true,
+    "kind": "search",
+    "notes": "$10 of credit a month. OSCAR counts its own searches and stops at 800 a month unless paid search is allowed.",
+    "documentation_checked": "2026-11-30"
+  },
+  {
     "id": "zai-coding",
     "name": "Z.ai Coding Plan",
     "base": "",

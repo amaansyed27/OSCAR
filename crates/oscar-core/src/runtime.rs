@@ -450,6 +450,24 @@ impl Runtime {
             }
             Action::Usage => self.platform.usage(),
             Action::RefreshUsage(provider) => self.platform.refresh_usage(&provider).await,
+            Action::SearchUsage => {
+                use crate::providers::search;
+                let mut keys = vec![];
+                for provider in search::ENGINES {
+                    for c in self.platform.credentials(provider)? {
+                        let on = c.enabled != 0;
+                        let usage = if on { search::usage(&self.platform, provider, Some(&c.id)).await } else { Err(anyhow::anyhow!("Switched off")) };
+                        keys.push(match usage {
+                            Ok(u) => json!({"provider": provider, "id": c.id, "nickname": c.nickname, "enabled": on,
+                                "used": u["key"]["usage"], "limit": u["key"]["limit"],
+                                "planUsed": u["account"]["plan_usage"], "planLimit": u["account"]["plan_limit"],
+                                "counted": u["counted"].as_str().unwrap_or("by the provider")}),
+                            Err(e) => json!({"provider": provider, "id": c.id, "nickname": c.nickname, "enabled": on, "problem": e.to_string()}),
+                        });
+                    }
+                }
+                Ok(json!({"engine": search::engine(&self.platform), "keys": keys}))
+            }
             Action::Tasks => output(self.read(|s| s.tasks(true, 12)).await?),
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
 

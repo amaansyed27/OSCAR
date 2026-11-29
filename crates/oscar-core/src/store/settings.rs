@@ -25,6 +25,8 @@ pub struct Settings {
     pub spending_ceiling: String,
     pub search_mode: SearchMode,
     pub search_paid_credits: String,
+    /// Which search provider web search uses; empty is the first with a key.
+    pub search_provider: String,
     pub personalization: Personalization,
     pub rich_ui: bool,
     pub theme: Theme,
@@ -109,6 +111,7 @@ impl Store {
             spending_ceiling: self.get("spending_ceiling", ""),
             search_mode: self.value("search_mode", SearchMode::Auto),
             search_paid_credits: self.get("search_paid_credits", "0"),
+            search_provider: self.get("search_provider", ""),
             personalization: self.json("personalization"),
             rich_ui: self.value("rich_ui", true),
             theme: self.value("theme", Theme::System),
@@ -187,6 +190,7 @@ impl Store {
             }
             for (key, value) in [
                 ("search_paid_credits", &patch.search_paid_credits),
+                ("search_provider", &patch.search_provider),
                 ("reasoning", &patch.reasoning),
                 ("waterfall_thinking", &patch.waterfall_thinking),
                 ("spending_ceiling", &patch.spending_ceiling),
@@ -259,6 +263,11 @@ impl SettingsPatch {
         }
         if self.background_daily_tokens.is_some_and(|n| n > 2_000_000) {
             return Err(anyhow!("Background work may use at most 2,000,000 tokens a day."));
+        }
+        if let Some(v) = &self.search_provider {
+            if !["", "tavily", "brave", "exa"].contains(&v.as_str()) {
+                return Err(anyhow!("Search provider is Tavily, Brave or Exa."));
+            }
         }
         if let Some(v) = &self.search_paid_credits {
             if !v.parse::<usize>().is_ok_and(|v| v <= 3) {

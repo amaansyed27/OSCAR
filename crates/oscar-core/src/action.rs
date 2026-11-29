@@ -57,6 +57,8 @@ pub enum Action {
     Usage,
     /// Asks a provider with a usage endpoint for its own figures.
     RefreshUsage(String),
+    /// Each search key's credits this month, and which provider web search uses.
+    SearchUsage,
     Diagnostics,
 
     // Attachments
@@ -345,6 +347,7 @@ pub enum Preview {
 pub struct SettingsPatch {
     pub search_mode: Option<SearchMode>,
     pub search_paid_credits: Option<String>,
+    pub search_provider: Option<String>,
     pub reasoning: Option<String>,
     /// How hard waterfalls think: off, auto or deep.
     pub waterfall_thinking: Option<String>,
