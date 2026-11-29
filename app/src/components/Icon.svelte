@@ -2,7 +2,7 @@
 <script lang="ts" module>
   import {
     MessageCircle, Archive, Settings, Paperclip, Globe, Gauge, ArrowUp, Square, Check, X, File, Image,
-    ChevronRight, ChevronDown, Pin, Search, RefreshCw, Pencil, GitBranch, Download, Copy, Eye, Wrench,
+    ChevronRight, ChevronLeft, ChevronDown, Lightbulb, Pin, Search, RefreshCw, Pencil, GitBranch, Download, Copy, Eye, Wrench,
     Sparkle, Clock, Trash2, Hand, ShieldCheck, TriangleAlert, PanelRight, Ellipsis, Plus, Link, FileText, BookOpen,
   } from "@lucide/svelte";
   const icons = {
@@ -11,7 +11,7 @@
     down: ChevronDown, pin: Pin, search: Search, retry: RefreshCw, edit: Pencil, branch: GitBranch,
     download: Download, copy: Copy, eye: Eye, tools: Wrench, spark: Sparkle, clock: Clock, clear: Trash2,
     hand: Hand, shield: ShieldCheck, alert: TriangleAlert, panel: PanelRight, more: Ellipsis, plus: Plus, link: Link,
-    output: FileText, sources: BookOpen,
+    output: FileText, sources: BookOpen, right: ChevronRight, left: ChevronLeft, think: Lightbulb,
   } as const;
   export type IconName = keyof typeof icons;
 </script>

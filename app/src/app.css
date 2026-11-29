@@ -35,6 +35,6 @@ button { background: none; border: 0; cursor: pointer; padding: 0; }
 :focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; border-radius: 6px; }
 ::selection { background: var(--accent-soft); }
 .mono { font-family: "DM Mono", ui-monospace, monospace; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }

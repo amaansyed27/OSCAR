@@ -220,6 +220,8 @@ export interface Personalization {
 export interface Settings {
   model: string;
   reasoning: string;
+  /** How hard waterfalls think. A chosen model uses its own levels in `reasoning`. */
+  waterfall_thinking: "off" | "auto" | "deep";
   waterfall: Fallback[];
   waterfall_profiles: Waterfall[];
   spending_ceiling: string;

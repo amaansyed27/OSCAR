@@ -161,7 +161,7 @@ const model = (id: string, name: string, extra: Partial<CatalogModel> = {}): Cat
 const models: CatalogModel[] = [
   model("groq::openai/gpt-oss-120b", "GPT OSS 120B", { reasoning: ["low", "medium", "high"], input_price: 0.15, output_price: 0.6, quota: { requests_left: 941, requests_limit: 1000, tokens_left: 162_000, tokens_limit: 200_000, updated: Date.now() / 1000 } }),
   model("groq::openai/gpt-oss-20b", "GPT OSS 20B", { reasoning: ["low", "medium", "high"], input_price: 0.075, output_price: 0.3 }),
-  model("groq::qwen/qwen3.8-27b", "Qwen 3.8 27B", { vision: true }),
+  model("groq::qwen/qwen3.8-27b", "Qwen 3.8 27B", { vision: true, reasoning: ["none", "default", "low", "medium", "high"] }),
   model("nvidia::nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super VL", { vision: true }),
   model("nvidia::mistralai/mistral-large-4-1t-a52b", "Mistral Large 4"),
   model("gemini::gemini-3.5-flash", "Gemini 3.5 Flash", { verified: false, context: 1_048_576, vision: true }),
@@ -185,7 +185,7 @@ const providers: Provider[] = [
 ];
 
 let settings: Settings = {
-  model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall: [], waterfall_profiles: [], spending_ceiling: "",
+  model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall_thinking: "auto", waterfall: [], waterfall_profiles: [{ id: "fallbacks", name: "My fallbacks", models: [{ model: "groq::openai/gpt-oss-120b", enabled: true }, { model: "groq::qwen/qwen3.8-27b", enabled: true }] }], spending_ceiling: "",
   search_mode: "auto", search_paid_credits: "0", rich_ui: true, theme: "system", learn: true,
   background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },

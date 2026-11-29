@@ -159,6 +159,33 @@ pub fn select_reasoning(spec: &Spec, choice: &str, decision: &Decision) -> Resul
     Ok(Some(choice.into()))
 }
 
+/// A waterfall's Off, Auto or Deep, in each model's own levels. Off is the least thinking
+/// the model allows (some always think); Deep is its highest. Auto keeps a level the owner
+/// set on that step, or lets the message decide. A model with no levels gets none.
+pub fn waterfall_reasoning(
+    spec: &Spec,
+    mode: &str,
+    own: Option<&str>,
+    decision: &Decision,
+) -> Option<String> {
+    let has = |l: &str| spec.reasoning.iter().any(|s| s == l);
+    let pick = |order: &[&str]| order.iter().find(|l| has(l)).map(|l| l.to_string());
+    match mode {
+        "off" => {
+            pick(&["none", "off", "minimal", "low"]).or_else(|| spec.reasoning.first().cloned())
+        }
+        "deep" => pick(&["high", "xhigh", "max"]).or_else(|| spec.reasoning.last().cloned()),
+        _ => match own {
+            Some(l) if has(l) => Some(l.into()),
+            _ => spec
+                .reasoning
+                .iter()
+                .find(|s| *s == &decision.reasoning)
+                .cloned(),
+        },
+    }
+}
+
 /// Providers that cannot charge an account without a payment method. On these, a free
 /// account is free whatever the list price says. Others can bill a key that holds credit.
 /// The context the live check uses; a model that passed it can read at least this much.
@@ -307,12 +334,13 @@ impl Platform {
                     .ok_or_else(|| anyhow!("This waterfall no longer exists."))?
                     .models
                     .clone(),
+                // A chosen model answers alone; falling back is what a waterfall is for.
                 None => {
                     match self.spec(selection) {
                         Ok(spec) => chosen.push((spec, None)),
                         Err(e) => unavailable = Some(e),
                     }
-                    settings.waterfall.clone()
+                    vec![]
                 }
             };
             for step in steps.into_iter().filter(|f| f.enabled) {
@@ -360,13 +388,14 @@ impl Platform {
             {
                 continue;
             }
-            let level = match &step {
-                Some(s) => s.reasoning.as_deref().unwrap_or("auto"),
-                None if automatic.is_some() => "auto",
-                None => &settings.reasoning,
+            let reasoning = if step.is_none() && automatic.is_none() {
+                select_reasoning(&spec, &settings.reasoning, &decision)?
+            } else {
+                let own = step.as_ref().and_then(|s| s.reasoning.as_deref());
+                waterfall_reasoning(&spec, &settings.waterfall_thinking, own, &decision)
             };
             targets.push(Target {
-                reasoning: select_reasoning(&spec, level, &decision)?,
+                reasoning,
                 spec,
                 provider,
                 credential,

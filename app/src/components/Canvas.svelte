@@ -205,7 +205,7 @@
   .hint { flex: 1; }
   kbd { font-family: "DM Mono", monospace; font-size: 11px; padding: 1px 5px; border-radius: 4px; background: var(--sunk); color: var(--ink-2); }
   .status { color: var(--sage); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   button:focus-visible, select:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; }
   @keyframes in { from { opacity: 0; transform: translateX(12px); } }
   @media (prefers-reduced-motion: reduce) { .canvas { animation: none; } }

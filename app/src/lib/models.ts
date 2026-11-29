@@ -1,5 +1,5 @@
 // How models are described to the owner: price on their own keys, live check, privacy, quota.
-import type { CatalogModel, Provider } from "./types";
+import type { CatalogModel, Provider, Waterfall } from "./types";
 
 export const AUTO = [
   { id: "auto:free", name: "Auto Free", hint: "The best checked free model for each message. Never paid." },
@@ -7,9 +7,13 @@ export const AUTO = [
   { id: "auto:super", name: "Auto Super", hint: "The strongest model with recorded quality evidence." },
 ] as const;
 
-export function shortName(selection: string, models: CatalogModel[]): string {
+/** Waterfalls try models in order: the three built in, then the owner's own. */
+export const isWaterfall = (selection: string) => selection.startsWith("auto:") || selection.startsWith("waterfall:");
+
+export function shortName(selection: string, models: CatalogModel[], profiles: Waterfall[] = []): string {
   const auto = AUTO.find((a) => a.id === selection);
   if (auto) return auto.name;
+  if (selection.startsWith("waterfall:")) return profiles.find((p) => `waterfall:${p.id}` === selection)?.name ?? "Waterfall";
   const m = models.find((x) => x.id === selection);
   // Listings without a display name repeat the id; show the part after the vendor.
   const name = m?.name && m.name !== m.model ? m.name : (selection.split("::").pop() ?? "");

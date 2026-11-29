@@ -43,6 +43,71 @@ fn numbered_credentials_and_duplicates() {
 }
 
 #[test]
+fn waterfall_thinking_speaks_each_models_own_levels() {
+    let decision = routing::decide("Write a note", SearchMode::Off, false, false);
+    let mut qwen = Spec::manual("groq", "qwen/qwen3.8-27b");
+    qwen.reasoning = ["none", "default", "low", "medium", "high"]
+        .map(String::from)
+        .into();
+    let mut oss = Spec::manual("groq", "openai/gpt-oss-120b");
+    oss.reasoning = ["low", "medium", "high"].map(String::from).into();
+    let plain = Spec::manual("groq", "llama");
+    let level = |s: &Spec, mode, own| routing::waterfall_reasoning(s, mode, own, &decision);
+    assert_eq!(level(&qwen, "off", None).as_deref(), Some("none"));
+    // GPT-OSS always thinks; Off is its least.
+    assert_eq!(level(&oss, "off", None).as_deref(), Some("low"));
+    assert_eq!(level(&qwen, "deep", None).as_deref(), Some("high"));
+    assert_eq!(
+        level(&oss, "auto", Some("medium")).as_deref(),
+        Some("medium")
+    );
+    assert_eq!(level(&plain, "deep", None), None);
+}
+
+#[test]
+fn a_chosen_model_answers_alone_and_old_fallbacks_become_a_waterfall() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("oscar.sqlite");
+    {
+        let s = Store::open(&file).unwrap();
+        s.set("model", "groq::openai/gpt-oss-20b").unwrap();
+        s.set("waterfall", json!([{"model":"groq::openai/gpt-oss-120b"}]))
+            .unwrap();
+    }
+    let s = Store::open(&file).unwrap();
+    let settings = s.settings();
+    assert!(settings.waterfall.is_empty());
+    let mine = &settings.waterfall_profiles[0];
+    assert_eq!(
+        (mine.id.as_str(), mine.name.as_str()),
+        ("fallbacks", "My fallbacks")
+    );
+    let order: Vec<_> = mine.models.iter().map(|m| m.model.as_str()).collect();
+    assert_eq!(
+        order,
+        ["groq::openai/gpt-oss-20b", "groq::openai/gpt-oss-120b"]
+    );
+
+    let (_dir, platform) = platform();
+    platform
+        .store
+        .lock()
+        .unwrap()
+        .set("waterfall", json!([{"model":"groq::openai/gpt-oss-120b"}]))
+        .unwrap();
+    let (targets, _) = platform
+        .targets(
+            "groq::openai/gpt-oss-20b",
+            "Write a note",
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+    assert_eq!(targets.len(), 1, "no hidden fallback behind a chosen model");
+}
+
+#[test]
 fn office_visual_review_reads_only_supported_embedded_images() {
     use std::io::Write;
     let dir = tempfile::tempdir().unwrap();

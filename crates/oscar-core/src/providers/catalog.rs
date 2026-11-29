@@ -639,6 +639,13 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
             spec.reasoning = vec!["low".into(), "medium".into(), "high".into()];
             spec.reasoning_parameter = Some("reasoning_effort".into());
         }
+        // console.groq.com/docs/reasoning, read 2026-11-29: Qwen 3.8 27B takes these five.
+        if model == "qwen/qwen3.8-27b" {
+            spec.reasoning = ["none", "default", "low", "medium", "high"]
+                .map(String::from)
+                .into();
+            spec.reasoning_parameter = Some("reasoning_effort".into());
+        }
     }
     // Prices per token, where listed (Groq, OpenRouter).
     if item["pricing"].is_object() {

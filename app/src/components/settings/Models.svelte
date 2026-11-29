@@ -1,12 +1,12 @@
 <!--
   Models. The live check says which models really answer on the owner's keys; Auto modes use
-  only those. Below: what to try when the chosen model fails, the spending ceiling, and every
+  only those. Below: the owner's waterfalls, the spending ceiling, and every
   model with its price, check result and quota.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import { checkedOn, price, privacy, quota, shortName } from "../../lib/models";
-  import type { CatalogModel, Fallback } from "../../lib/types";
+  import type { CatalogModel } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
 
@@ -52,15 +52,7 @@
     return { tone: "bad", text: reason[chat.status] ?? chat.detail };
   }
 
-  const fallbacks = $derived(app.settings?.waterfall ?? []);
-  let adding = $state("");
-  const setFallbacks = (waterfall: Fallback[]) => app.choose({ waterfall });
-  function move(i: number, by: number) {
-    const list = [...fallbacks];
-    const [item] = list.splice(i, 1);
-    if (item) list.splice(i + by, 0, item);
-    void setFallbacks(list);
-  }
+  const profiles = $derived(app.settings?.waterfall_profiles ?? []);
 </script>
 
 <h2>Models</h2>
@@ -79,30 +71,11 @@
 </div>
 
 <div class="group">
-  <h3>When the chosen model fails</h3>
-  {#if fallbacks.length}
-    <ol class="chain">
-      {#each fallbacks as f, i (f.model)}
-        <li>
-          <span class="n mono">{i + 1}</span>
-          <span class="name">{shortName(f.model, app.models)}</span>
-          <button class="mini" aria-label="Move up" disabled={i === 0} onclick={() => move(i, -1)}>↑</button>
-          <button class="mini" aria-label="Move down" disabled={i === fallbacks.length - 1} onclick={() => move(i, 1)}>↓</button>
-          <Switch on={f.enabled} label="Use {f.model} as a fallback" change={(v) => setFallbacks(fallbacks.map((x, j) => (j === i ? { ...x, enabled: v } : x)))} />
-          <button class="mini" aria-label="Remove" onclick={() => setFallbacks(fallbacks.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
-        </li>
-      {/each}
-    </ol>
-  {:else}
-    <p class="quiet">Nothing set: if the chosen model fails, OSCAR says so and keeps your message.</p>
-  {/if}
-  <div class="addrow">
-    <select class="field" bind:value={adding} aria-label="Add a fallback model">
-      <option value="">Add a checked model…</option>
-      {#each verified.filter((m) => !fallbacks.some((f) => f.model === m.id)) as m (m.id)}<option value={m.id}>{m.name} · {app.providers.find((p) => p.id === m.provider)?.name ?? m.provider}</option>{/each}
-    </select>
-    <button class="btn" disabled={!adding} onclick={() => (setFallbacks([...fallbacks, { model: adding, enabled: true }]), (adding = ""))}>Add</button>
-  </div>
+  <h3>Your waterfalls</h3>
+  <p class="quiet">A chosen model answers alone. To fall back to other models, pick a waterfall in the model list.</p>
+  {#each profiles as p (p.id)}
+    <p class="quiet"><b>{p.name}</b>: {p.models.filter((m) => m.enabled).map((m) => shortName(m.model, app.models)).join(" → ")}</p>
+  {/each}
 </div>
 
 <div class="group">
@@ -160,15 +133,6 @@
   .check .what { flex: 1; }
   .check .what b { display: block; font-weight: 400; }
   .check .what span { font-size: 13px; color: var(--ink-3); }
-  .chain { list-style: none; margin: 0 0 10px; padding: 0; }
-  .chain li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--rule); }
-  .n { width: 18px; color: var(--ink-3); }
-  .chain .name { flex: 1; }
-  .mini { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--ink-3); }
-  .mini:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
-  .mini:disabled { opacity: .3; }
-  .addrow { display: flex; gap: 8px; }
-  .addrow select { max-width: 420px; }
   .quiet { color: var(--ink-3); font-size: 14px; margin: 0 0 10px; }
   .group .money { width: 130px; flex: none; text-align: right; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 8px; }

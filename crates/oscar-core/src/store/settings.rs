@@ -18,6 +18,8 @@ const CONTEXT_SIZES: [usize; 3] = [8000, 16000, 32000];
 pub struct Settings {
     pub model: String,
     pub reasoning: String,
+    /// How hard waterfalls think: off, auto or deep. A chosen model uses `reasoning`.
+    pub waterfall_thinking: String,
     pub waterfall: Vec<Fallback>,
     pub waterfall_profiles: Vec<Waterfall>,
     pub spending_ceiling: String,
@@ -100,6 +102,7 @@ impl Store {
         Settings {
             model,
             reasoning: self.get("reasoning", "auto"),
+            waterfall_thinking: self.get("waterfall_thinking", "auto"),
             waterfall: self.json("waterfall"),
             waterfall_profiles: self.json("waterfall_profiles"),
             spending_ceiling: self.get("spending_ceiling", ""),
@@ -120,6 +123,39 @@ impl Store {
             recall: Recall::default(),
             permission_mode: self.json("permission_mode"),
         }
+    }
+    /// A chosen model no longer falls back silently. Fallbacks saved the old way become a
+    /// waterfall the owner can pick, so nothing they set up is lost.
+    pub(super) fn fold_fallbacks(&self) -> Result<()> {
+        let fallbacks: Vec<Fallback> = self.json("waterfall");
+        if fallbacks.is_empty() {
+            return Ok(());
+        }
+        let mut profiles: Vec<Waterfall> = self.json("waterfall_profiles");
+        if !profiles.iter().any(|p| p.id == "fallbacks") {
+            let mut models = vec![];
+            let chosen = self.get("model", "");
+            if chosen.contains("::") {
+                models.push(Fallback {
+                    model: chosen,
+                    enabled: true,
+                    credential: None,
+                    reasoning: None,
+                });
+            }
+            for f in fallbacks {
+                if !models.iter().any(|m| m.model == f.model) {
+                    models.push(f);
+                }
+            }
+            profiles.push(Waterfall {
+                id: "fallbacks".into(),
+                name: "My fallbacks".into(),
+                models,
+            });
+            self.set_json("waterfall_profiles", &profiles)?;
+        }
+        self.set_json("waterfall", &Vec::<Fallback>::new())
     }
     pub fn draft_attachments(&self) -> Vec<String> {
         self.json("draft_attachments")
@@ -150,6 +186,7 @@ impl Store {
             for (key, value) in [
                 ("search_paid_credits", &patch.search_paid_credits),
                 ("reasoning", &patch.reasoning),
+                ("waterfall_thinking", &patch.waterfall_thinking),
                 ("spending_ceiling", &patch.spending_ceiling),
                 ("model", &patch.model),
             ] {
@@ -212,6 +249,11 @@ impl SettingsPatch {
         if let Some(v) = &self.search_paid_credits {
             if !v.parse::<usize>().is_ok_and(|v| v <= 3) {
                 return Err(anyhow!("Search budget must be 0–3 credits."));
+            }
+        }
+        if let Some(v) = &self.waterfall_thinking {
+            if !["off", "auto", "deep"].contains(&v.as_str()) {
+                return Err(anyhow!("Waterfall thinking is off, auto or deep."));
             }
         }
         if let Some(v) = &self.waterfall {

@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { shortName, price } from "../lib/models";
+  import { isWaterfall, shortName, price } from "../lib/models";
   import type { AttachmentRef, SearchMode } from "../lib/types";
   import Icon from "./Icon.svelte";
   import ModelPicker from "./ModelPicker.svelte";
@@ -19,7 +19,10 @@
   let dragging = $state(false);
 
   const model = $derived(app.currentModel);
-  const efforts = $derived(model?.reasoning ?? []);
+  const waterfall = $derived(isWaterfall(app.settings?.model ?? ""));
+  // Waterfalls think Off, Auto or Deep; a chosen model thinks in its own levels, or not at all.
+  const efforts = $derived(waterfall ? ["off", "auto", "deep"] : (model?.reasoning ?? []));
+  const effort = $derived(waterfall ? (app.settings?.waterfall_thinking ?? "auto") : (app.settings?.reasoning ?? ""));
   const cost = $derived(model ? price(model) : null);
   const keyless = $derived(app.status?.configured === false);
   const canSend = $derived(!!text.trim() && !uploading && !app.busy && !keyless);
@@ -100,8 +103,8 @@
   }
   function cycleEffort() {
     if (!efforts.length) return;
-    const i = efforts.indexOf(app.settings?.reasoning ?? "");
-    void app.choose({ reasoning: efforts[(i + 1) % efforts.length] });
+    const next = efforts[(efforts.indexOf(effort) + 1) % efforts.length];
+    void app.choose(waterfall ? { waterfall_thinking: next as "off" | "auto" | "deep" } : { reasoning: next });
   }
   const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 </script>
@@ -146,15 +149,15 @@
         <Icon name="globe" /><span class="lbl">{searchLabel[app.settings.search_mode]}</span>
       </button>
       {#if efforts.length > 1}
-        <button class="tool" title="How long the model thinks before answering" onclick={cycleEffort}>
-          <Icon name="dial" /><span class="lbl">Thinks {app.settings.reasoning}</span>
+        <button class="tool" class:off={effort === "off" || effort === "none"} title={waterfall ? "How hard the waterfall's models think: Off, Auto or Deep" : `${model?.name} thinks at: ${efforts.join(", ")}`} onclick={cycleEffort}>
+          <Icon name="think" /><span class="lbl">Thinking: {effort}</span>
         </button>
       {/if}
       <span class="push"></span>
       <div class="model">
         <button class="tool chip" aria-haspopup="dialog" aria-expanded={picking} onclick={() => (picking = !picking)} title={cost?.text}>
           <span class="dot" class:paid={cost && !cost.free} class:unchecked={model && !model.verified}></span>
-          <span class="mono">{shortName(app.settings.model, app.models)}</span>
+          <span class="mono">{shortName(app.settings.model, app.models, app.settings.waterfall_profiles)}</span>
           <Icon name="down" size={14} />
         </button>
         {#if picking}<ModelPicker close={() => (picking = false)} />{/if}

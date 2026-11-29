@@ -346,6 +346,8 @@ pub struct SettingsPatch {
     pub search_mode: Option<SearchMode>,
     pub search_paid_credits: Option<String>,
     pub reasoning: Option<String>,
+    /// How hard waterfalls think: off, auto or deep.
+    pub waterfall_thinking: Option<String>,
     pub waterfall: Option<Vec<Fallback>>,
     pub waterfall_profiles: Option<Vec<Waterfall>>,
     pub spending_ceiling: Option<String>,
