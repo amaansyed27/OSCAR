@@ -441,6 +441,9 @@ export interface Actions {
   dismissProposal: [number, null];
   usagePool: [null, PoolUsage];
   searchUsage: [null, SearchUsage];
+  searxngStatus: [null, { docker: "missing" | "stopped" | "ready"; container: string; url: string | null }];
+  searxngSetup: [null, { docker: "missing" | "stopped" | "ready"; container: string; url: string | null }];
+  searxngRemove: [null, { docker: "missing" | "stopped" | "ready"; container: string; url: string | null }];
   tryOscarSearch: [string, { results: { url: string; title: string; content: string; score: number; via: string[] }[]; skipped: { source: string; why: string }[] }];
 }
 

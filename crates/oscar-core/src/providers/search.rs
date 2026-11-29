@@ -78,12 +78,29 @@ pub struct Tavily<'a> {
 impl<'a> Tavily<'a> {
     /// Reserves room for `calls` searches before making any of them, on whichever provider
     /// web search uses.
+    /// Reserves room for `calls` searches. If the chosen engine can't search (credits used
+    /// up, a bad key, unreachable), OSCAR Search takes over when it's on.
     pub async fn connect(platform: &'a Platform, calls: usize) -> Result<Self> {
+        match Self::connect_engine(platform, calls).await {
+            Err(_) if engine(platform).as_deref() != Some("oscar") && oscar_search::available(platform) => {
+                Ok(Self::oscar(platform))
+            }
+            r => r,
+        }
+    }
+    fn oscar(platform: &'a Platform) -> Self {
+        Self { platform, client: reqwest::Client::new(), credential: String::new(), key: String::new(), provider: "oscar".into() }
+    }
+    /// The engine search would use, or OSCAR Search in its place when that one fails mid-way.
+    pub fn fallback(&self) -> Option<Self> {
+        (self.provider != "oscar" && oscar_search::available(self.platform)).then(|| Self::oscar(self.platform))
+    }
+    async fn connect_engine(platform: &'a Platform, calls: usize) -> Result<Self> {
         let provider = engine(platform).ok_or_else(|| {
             anyhow!("Add a search key in Settings → Search to search the web, or set web search to Never.")
         })?;
         if provider == "oscar" {
-            return Ok(Self { platform, client: reqwest::Client::new(), credential: String::new(), key: String::new(), provider });
+            return Ok(Self::oscar(platform));
         }
         if provider != "tavily" {
             let paid: i64 = platform.store().settings().search_paid_credits.parse().unwrap_or(0);

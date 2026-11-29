@@ -205,7 +205,7 @@ let settings: Settings = {
   model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall_thinking: "auto", waterfall: [], waterfall_profiles: [{ id: "fallbacks", name: "My fallbacks", models: [{ model: "groq::openai/gpt-oss-120b", enabled: true }, { model: "groq::qwen/qwen3.8-27b", enabled: true }] }], spending_ceiling: paid ? "0.05" : "",
   limits: paid ? { day_dollars: 2, month_dollars: 20, day_requests: null, keep_for_chat: 15, at_limit: "free" } : { day_dollars: null, month_dollars: null, day_requests: null, keep_for_chat: 15, at_limit: "free" },
   background_daily_tokens: 60000,
-  search_mode: "auto", search_paid_credits: "0", search_provider: "", oscar_sources: "duckduckgo,wikipedia,marginalia,hn,arxiv", searxng_url: "", rich_ui: true, theme: "system", learn: true,
+  search_mode: "auto", search_paid_credits: "0", search_provider: "", oscar_sources: "duckduckgo,brave,wikipedia,marginalia,hn,arxiv", searxng_url: "", rich_ui: true, theme: "system", learn: true,
   background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
@@ -481,11 +481,11 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     // Timings and counts from a real OSCAR Search run on 2026-11-30.
     oscar: {
       available: !!settings.oscar_sources, searxng_url: settings.searxng_url, searched: 14,
-      sources: ["duckduckgo", "wikipedia", "marginalia", "searxng", "hn", "arxiv"].map((id) => {
+      sources: ["duckduckgo", "brave", "wikipedia", "marginalia", "searxng", "hn", "arxiv"].map((id) => {
         const on = settings.oscar_sources.split(",").includes(id) && (id !== "searxng" || !!settings.searxng_url);
-        const last: Record<string, [boolean, number, number, string]> = { duckduckgo: [true, 8, 917, ""], wikipedia: [true, 2, 739, ""], marginalia: [false, 0, 1274, "busy (HTTP 429)"], hn: [true, 1, 614, ""], arxiv: [true, 4, 1037, ""], searxng: [false, 0, 0, ""] };
+        const last: Record<string, [boolean, number, number, string]> = { duckduckgo: [true, 8, 1102, ""], brave: [false, 0, 479, "busy (HTTP 429)"], wikipedia: [true, 2, 739, ""], marginalia: [false, 0, 1274, "busy (HTTP 429)"], hn: [true, 1, 614, ""], arxiv: [true, 4, 1037, ""], searxng: [false, 0, 0, ""] };
         const [ok, count, ms, note] = last[id]!;
-        return { id, on, ok: on && ok, count: on ? count : 0, ms, at: on && ms ? Math.floor(Date.now() / 1000) - 40 : null, note: on ? note : "", resting: on && id === "marginalia" };
+        return { id, on, ok: on && ok, count: on ? count : 0, ms, at: on && ms ? Math.floor(Date.now() / 1000) - 40 : null, note: on ? note : "", resting: on && note.startsWith("busy") };
       }),
     },
     keys: scene === "nokey" ? [] : [
@@ -495,6 +495,10 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
       { provider: "brave", id: "brave-0", nickname: "Brave Search 1", enabled: true, used: 37, limit: 1000, counted: "by OSCAR" },
     ],
   }),
+  // This PC on 2026-11-30: Docker installed, Docker Desktop not running.
+  searxngStatus: () => ({ docker: "stopped", container: "unknown", url: null }),
+  searxngSetup: () => { throw new Error("Docker isn't running. Start Docker Desktop, then try again."); },
+  searxngRemove: () => ({ docker: "stopped", container: "unknown", url: null }),
   // The merged top of a real OSCAR Search run on 2026-11-30 ("rust async runtime research paper").
   tryOscarSearch: async () => (await new Promise((r) => setTimeout(r, 1400)), {
     results: [

@@ -2,6 +2,12 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — OSCAR Search out of the box
+
+- OSCAR Search needs nothing installed: Brave's results page and DuckDuckGo Lite join the built-in sources; captcha pages count as busy.
+- Research falls back to OSCAR Search when a keyed engine fails.
+- SearXNG is optional: with Docker on the PC, the Search page runs OSCAR's own SearXNG container in one click and can remove it; without Docker the row stays hidden.
+
 ## 2026-11-30 — OSCAR Search
 
 - OSCAR Search, OSCAR's own search engine with no key: DuckDuckGo, Wikipedia and Marginalia every time; Hacker News for tech questions, arXiv for research ones, and the owner's own SearXNG once its address is set. Results are merged by reciprocal rank fusion, so pages several sources agree on rise. Busy sources rest; polite gaps between calls.

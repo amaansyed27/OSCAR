@@ -47,6 +47,7 @@ An OSCAR version, if we do it:
 
 ## Search engines and usage purposes
 
-- **OSCAR Search, next:** run SearXNG in Docker from the Search page; Marginalia with a personal key; keep source health across restarts; more open sources (Mojeek has no free API; Wikipedia in the owner's language).
+- **Flaky MCP test:** `a_server_whose_tool_descriptions_change_is_held_until_trusted_again` fails about 1 run in 3 (timing).
+- **OSCAR Search, next:** Stack Exchange (needs reqwest's gzip feature); Brave rests often, so pace it further or drop it if it stays walled; Marginalia with a personal key; keep source health across restarts; more open sources (Mojeek has no free API; Wikipedia in the owner's language).
 - **Serper:** its API wasn't checked against live docs, so it isn't added.
 - **A purpose column in the usage ledger** (conversation, automation, memory tidying, title, check), so "Where it went" on Usage can split more than conversation vs automations.

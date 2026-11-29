@@ -2,7 +2,9 @@
 //! their answers by reciprocal rank fusion (the way SearXNG ranks), so a page that several
 //! sources agree on rises to the top. Ideas from SearXNG (AGPL) and ddgs (MIT); no code copied.
 //!
-//! Sources: DuckDuckGo's HTML page (read like a browser would), Wikipedia's API, Marginalia's
+//! Everything runs inside OSCAR: no Docker, no Python, no key. SearXNG is an optional extra.
+//! Sources: DuckDuckGo's HTML page (its Lite page when that one is busy) and Brave's results
+//! page, both read like a browser would; Wikipedia's API, Marginalia's
 //! shared "public" key, the owner's own SearXNG, and Hacker News and arXiv when a question
 //! looks technical or research-shaped. A source that fails or is busy is skipped and rests.
 use super::{network, Platform};
@@ -15,9 +17,9 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 /// Every open source, in the order the Search page lists them.
-pub const SOURCES: [&str; 6] = ["duckduckgo", "wikipedia", "marginalia", "searxng", "hn", "arxiv"];
+pub const SOURCES: [&str; 7] = ["duckduckgo", "brave", "wikipedia", "marginalia", "searxng", "hn", "arxiv"];
 /// On unless the owner turns one off. SearXNG joins once its address is set.
-pub const DEFAULT: &str = "duckduckgo,wikipedia,marginalia,hn,arxiv";
+pub const DEFAULT: &str = "duckduckgo,brave,wikipedia,marginalia,hn,arxiv";
 
 struct Hit {
     url: String,
@@ -46,19 +48,20 @@ fn health<T>(f: impl FnOnce(&mut HashMap<&'static str, Health>) -> T) -> T {
 fn gap(source: &str) -> Duration {
     Duration::from_millis(match source {
         "duckduckgo" => 1500,
+        "brave" => 2000,
         "arxiv" => 3000,
         "marginalia" => 1000,
         _ => 200,
     })
 }
 fn rest(source: &str) -> Duration {
-    Duration::from_secs(if source == "duckduckgo" { 600 } else { 120 })
+    Duration::from_secs(if matches!(source, "duckduckgo" | "brave") { 600 } else { 120 })
 }
 /// How much each source's ranking counts in the merge.
 fn weight(source: &str) -> f64 {
     match source {
         "searxng" => 1.2,
-        "duckduckgo" => 1.0,
+        "duckduckgo" | "brave" => 1.0,
         "wikipedia" | "arxiv" => 0.9,
         "hn" => 0.8,
         _ => 0.7,
@@ -233,7 +236,31 @@ async fn fetch(source: &str, query: &str, time_range: Option<&str>, searx: &str)
             if let Some(r) = time_range {
                 form.push(("df", r.into()));
             }
-            client(base).await?.post(base).header("User-Agent", BROWSER).form(&form)
+            let main = read(source, client(base).await?.post(base).header("User-Agent", BROWSER).form(&form)).await;
+            // The Lite page is a separate door; use it when the main one is busy or empty.
+            return match main {
+                Ok(h) if !h.is_empty() => Ok(h),
+                other => {
+                    let lite = "https://lite.duckduckgo.com/lite/";
+                    let mut params = vec![("q", query)];
+                    if let Some(r) = time_range {
+                        params.push(("df", r));
+                    }
+                    let request = client(lite).await?.get(reqwest::Url::parse_with_params(lite, params)?).header("User-Agent", BROWSER);
+                    match read("duckduckgo-lite", request).await {
+                        Ok(h) if !h.is_empty() => Ok(h),
+                        _ => other,
+                    }
+                }
+            };
+        }
+        "brave" => {
+            let base = "https://search.brave.com/search";
+            let mut params = vec![("q", query), ("source", "web")];
+            if let Some(r) = time_range {
+                params.push(("tf", if r == "d" { "pd" } else { "pw" }));
+            }
+            client(base).await?.get(reqwest::Url::parse_with_params(base, params)?).header("User-Agent", BROWSER).header("Accept-Language", "en-US,en;q=0.9")
         }
         "wikipedia" => {
             let base = "https://en.wikipedia.org/w/api.php";
@@ -283,7 +310,12 @@ async fn read(source: &str, request: reqwest::RequestBuilder) -> Result<Vec<Hit>
         return Err(anyhow!("HTTP {status}"));
     }
     let body = String::from_utf8_lossy(&network::bounded(response, 1_500_000).await?).into_owned();
-    parse(source, &body)
+    let hits = parse(source, &body)?;
+    // Brave and DuckDuckGo can answer 200 with a captcha page: that's busy, not "no results".
+    if hits.is_empty() && body.to_ascii_lowercase().contains("captcha") {
+        return Err(anyhow!("busy (captcha)"));
+    }
+    Ok(hits)
 }
 
 fn parse(source: &str, body: &str) -> Result<Vec<Hit>> {
@@ -292,6 +324,8 @@ fn parse(source: &str, body: &str) -> Result<Vec<Hit>> {
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
     Ok(match source {
         "duckduckgo" => duckduckgo(body),
+        "duckduckgo-lite" => duckduckgo_lite(body),
+        "brave" => brave(body),
         "wikipedia" => list(&js()?["query"]["search"]).iter().map(|r| {
             let title = st(r, "title");
             Hit { url: format!("https://en.wikipedia.org/wiki/{}", title.replace(' ', "_")), content: clean(&st(r, "snippet")), title: format!("{title} — Wikipedia"), date: None }
@@ -331,6 +365,52 @@ fn duckduckgo(html: &str) -> Vec<Hit> {
         .filter(|h| h.url.starts_with("http"))
         .take(8)
         .collect()
+}
+fn duckduckgo_lite(html: &str) -> Vec<Hit> {
+    let snippets: Vec<String> = re(r#"(?s)<td class='result-snippet'>(.*?)</td>"#).captures_iter(html).map(|c| clean(&c[1])).collect();
+    re(r#"(?s)<a[^>]*href="([^"]+)"[^>]*class='result-link'>(.*?)</a>"#)
+        .captures_iter(html)
+        .enumerate()
+        .map(|(i, c)| Hit { url: real_url(&c[1]), title: clean(&c[2]), content: snippets.get(i).cloned().unwrap_or_default(), date: None })
+        .filter(|h| h.url.starts_with("http") && !h.url.contains("duckduckgo.com/y.js"))
+        .take(8)
+        .collect()
+}
+/// Brave's results page carries its results as data in the page. A result whose link is
+/// Brave's own redirect is rebuilt from its address parts; one shortened with "…" is skipped.
+fn brave(html: &str) -> Vec<Hit> {
+    let unjs = |s: &str| {
+        let s = re(r"\\u([0-9a-fA-F]{4})").replace_all(s, |c: &regex::Captures| u32::from_str_radix(&c[1], 16).ok().and_then(char::from_u32).map(String::from).unwrap_or_default());
+        s.replace("\\\"", "\"").replace("\\/", "/")
+    };
+    let starts: Vec<regex::Captures> = re(r#"title:"((?:[^"\\]|\\.)*)",url:"((?:[^"\\]|\\.)*)""#).captures_iter(html).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut hits = vec![];
+    for (i, c) in starts.iter().enumerate() {
+        let from = c.get(0).unwrap().end();
+        let to = starts.get(i + 1).map_or(html.len(), |n| n.get(0).unwrap().start()).min(from + 4000);
+        let rest = html.get(from..to).unwrap_or("");
+        let mut url = unjs(&c[2]);
+        if url.starts_with("/go/") {
+            let Some(m) = re(r#"meta_url:\{scheme:"(\w+)",netloc:"([^"]+)",hostname:"[^"]*",favicon:[^,]*,path:"([^"]*)""#).captures(rest) else { continue };
+            let path = unjs(&m[3]);
+            if path.contains('…') || path.contains("...") {
+                continue;
+            }
+            let parts: Vec<&str> = path.split('›').map(str::trim).filter(|p| !p.is_empty()).collect();
+            url = format!("{}://{}/{}", &m[1], &m[2], parts.join("/"));
+        }
+        if !url.starts_with("http") || url.contains("brave.com/") || !seen.insert(url.clone()) {
+            continue;
+        }
+        let description = re(r#"description:"((?:[^"\\]|\\.)*)""#).captures(rest).map(|d| clean(&unjs(&d[1]))).unwrap_or_default();
+        let date = re(r#"page_age:"([^"]+)""#).captures(rest).map(|d| d[1].to_owned());
+        hits.push(Hit { url, title: clean(&unjs(&c[1])), content: description, date });
+        if hits.len() == 8 {
+            break;
+        }
+    }
+    hits
 }
 fn real_url(href: &str) -> String {
     let href = decode(href);
@@ -399,6 +479,17 @@ mod tests {
         assert_eq!(hits[1].url, "https://docs.rs/tokio/");
     }
     #[test]
+    fn reads_brave_and_duckduckgo_lite() {
+        let page = r#"x={title:"tokio::runtime - Rust",url:"/go/v1/abc",is_source_local:false,description:"The \u003Cstrong>Tokio\u003C/strong> runtime.",page_age:"2026-01-02T00:00:00",profile:{name:"Docs.rs"},meta_url:{scheme:"https",netloc:"docs.rs",hostname:"docs.rs",favicon:e,path:"› tokio  › latest  › tokio  › runtime"}},{title:"Long",url:"/go/v1/def",meta_url:{scheme:"https",netloc:"a.example",hostname:"a.example",favicon:e,path:"› a  › … › z"}},{title:"Crate clap - Rust",url:"https://docs.rs/clap/latest/clap/",description:"Parser"}"#;
+        let h = brave(page);
+        assert_eq!(h.len(), 2);
+        assert_eq!((h[0].url.as_str(), h[0].content.as_str(), h[0].date.as_deref()), ("https://docs.rs/tokio/latest/tokio/runtime", "The Tokio runtime.", Some("2026-01-02T00:00:00")));
+        assert_eq!(h[1].url, "https://docs.rs/clap/latest/clap/");
+        let lite = r#"<a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ftokio.rs%2F&amp;rut=1" class='result-link'>Tokio</a><td class='result-snippet'>An async <b>runtime</b></td>"#;
+        let l = duckduckgo_lite(lite);
+        assert_eq!((l[0].url.as_str(), l[0].content.as_str()), ("https://tokio.rs/", "An async runtime"));
+    }
+    #[test]
     fn reads_wikipedia_hn_and_arxiv() {
         let w = parse("wikipedia", r#"{"query":{"search":[{"title":"Tokio (software)","snippet":"<span class=\"searchmatch\">Tokio</span> is a library"}]}}"#).unwrap();
         assert_eq!((w[0].url.as_str(), w[0].content.as_str()), ("https://en.wikipedia.org/wiki/Tokio_(software)", "Tokio is a library"));
@@ -413,7 +504,7 @@ mod tests {
     async fn live_oscar() {
         let q = "rust async runtime research paper";
         let mut lists = vec![];
-        for s in ["duckduckgo", "wikipedia", "marginalia", "hn", "arxiv"] {
+        for s in ["duckduckgo", "brave", "wikipedia", "marginalia", "hn", "arxiv"] {
             let t = Instant::now();
             let r = fetch(s, q, None, "").await;
             println!("{s}: {} in {} ms", r.as_ref().map(|h| h.len().to_string()).unwrap_or_else(|e| e.to_string()), t.elapsed().as_millis());

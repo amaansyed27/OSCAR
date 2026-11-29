@@ -477,6 +477,22 @@ impl Runtime {
                 }
                 crate::providers::oscar_search::search(&self.platform, &query, None, &tokio_util::sync::CancellationToken::new()).await
             }
+            Action::SearxngStatus => Ok(crate::providers::searxng::status().await),
+            Action::SearxngSetup => {
+                let url = crate::providers::searxng::setup(&self.data_dir().join("searxng")).await?;
+                let mut sources: Vec<String> = self.settings().await?.oscar_sources.split(',').filter(|s| !s.is_empty() && *s != "searxng").map(String::from).collect();
+                sources.push("searxng".into());
+                let patch = crate::action::SettingsPatch { searxng_url: Some(url), oscar_sources: Some(sources.join(",")), ..Default::default() };
+                self.db(move |s| s.apply_settings(&patch)).await?;
+                Ok(crate::providers::searxng::status().await)
+            }
+            Action::SearxngRemove => {
+                crate::providers::searxng::remove().await?;
+                let sources: Vec<String> = self.settings().await?.oscar_sources.split(',').filter(|s| !s.is_empty() && *s != "searxng").map(String::from).collect();
+                let patch = crate::action::SettingsPatch { searxng_url: Some(String::new()), oscar_sources: Some(sources.join(",")), ..Default::default() };
+                self.db(move |s| s.apply_settings(&patch)).await?;
+                Ok(crate::providers::searxng::status().await)
+            }
             Action::Tasks => output(self.read(|s| s.tasks(true, 12)).await?),
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
 

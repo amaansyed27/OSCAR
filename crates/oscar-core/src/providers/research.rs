@@ -73,8 +73,16 @@ pub async fn research(
         search::Tavily::connect(platform, if decision.complex { 3 } else { queries.len() }).await?;
     let jobs = queries.iter().map(|q| adapter.query(q, cancel));
     let mut results = vec![];
-    for result in futures_util::future::join_all(jobs).await {
-        results.push(result?);
+    let backup = adapter.fallback();
+    for (q, result) in queries.iter().zip(futures_util::future::join_all(jobs).await) {
+        match (result, &backup) {
+            (Ok(r), _) => results.push(r),
+            // A keyed engine that fails mid-search hands the query to OSCAR Search.
+            (Err(_), Some(b)) if !cancel.is_cancelled() => {
+                results.push(b.query(q, cancel).await?);
+            }
+            (Err(e), _) => return Err(e),
+        }
     }
     // One evidence-driven follow-up, within the three-query reservation. Never loop indefinitely.
     let primary_count = results

@@ -61,6 +61,12 @@ pub enum Action {
     SearchUsage,
     /// One OSCAR Search from the Search page, to see the sources merge. No model is asked.
     TryOscarSearch(String),
+    /// Docker and OSCAR's SearXNG container: whether each is there and running.
+    SearxngStatus,
+    /// Sets up or restarts OSCAR's SearXNG in Docker and turns it on in OSCAR Search.
+    SearxngSetup,
+    /// Removes OSCAR's SearXNG container and turns the source off.
+    SearxngRemove,
     Diagnostics,
 
     // Attachments

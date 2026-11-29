@@ -8,14 +8,16 @@
   import type { OpenSource } from "../../lib/types";
   import Switch from "../Switch.svelte";
 
-  const NAMES: Record<string, string> = { duckduckgo: "DuckDuckGo", wikipedia: "Wikipedia", marginalia: "Marginalia", searxng: "Your SearXNG", hn: "Hacker News", arxiv: "arXiv" };
+  const NAMES: Record<string, string> = { duckduckgo: "DuckDuckGo", brave: "Brave", wikipedia: "Wikipedia", marginalia: "Marginalia", searxng: "Your SearXNG", hn: "Hacker News", arxiv: "arXiv" };
   const WHEN: Record<string, string> = { hn: "joins for tech questions", arxiv: "joins for research questions", searxng: "your own, on this PC" };
-  const DEFAULT = "duckduckgo,wikipedia,marginalia,hn,arxiv";
+  const DEFAULT = "duckduckgo,brave,wikipedia,marginalia,hn,arxiv";
   const ROW = 40;
 
   const s = $derived(app.settings!);
   const o = $derived(app.search?.oscar);
-  const sources = $derived(o?.sources ?? []);
+  // SearXNG only shows when Docker is on this PC or an address is already set: OSCAR Search
+  // works without it.
+  const sources = $derived((o?.sources ?? []).filter((x) => x.id !== "searxng" || !!s.searxng_url || (docker && docker.docker !== "missing")));
   const on = $derived(!!s.oscar_sources);
   const using = $derived(app.search?.engine === "oscar");
   const H = $derived(Math.max(1, sources.length) * ROW);
@@ -33,7 +35,7 @@
   }
   const look = (x: OpenSource) => (!x.on ? "off" : x.resting || (x.at && !x.ok) ? "bad" : x.ok ? "ok" : "ready");
   const reading = (x: OpenSource) => {
-    if (x.id === "searxng" && !s.searxng_url) return "Add its address";
+    if (x.id === "searxng" && !s.searxng_url) return docker?.docker === "stopped" ? "Needs Docker running" : docker?.docker === "ready" ? "Not set up yet" : "Add its address";
     if (!x.on) return "Off";
     if (x.resting) return "Busy, resting a while";
     if (x.at && !x.ok) return x.note || "Didn't answer";
@@ -41,7 +43,30 @@
     return WHEN[x.id] ?? "Ready";
   };
 
-  // SearXNG address.
+  // SearXNG: run in Docker with one click, or point at an address.
+  let docker = $state<{ docker: "missing" | "stopped" | "ready"; container: string; url: string | null } | null>(null);
+  let busy = $state(false);
+  async function checkDocker() {
+    try {
+      docker = await app.call("searxngStatus", null);
+    } catch {
+      docker = null;
+    }
+  }
+  $effect(() => void checkDocker());
+  async function dockerDo(action: "searxngSetup" | "searxngRemove") {
+    busy = true;
+    problem = "";
+    try {
+      docker = await app.call(action, null);
+      await set({});
+    } catch (e) {
+      problem = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+  const ours = $derived(!!docker?.url && docker.url === s.searxng_url);
   let editing = $state(false);
   let address = $state("");
   let problem = $state("");
@@ -110,9 +135,11 @@
     </div>
   </div>
 
-  {#if editing || s.searxng_url}
+  {#if editing || s.searxng_url || (docker && docker.docker !== "missing")}
     <div class="addr">
-      {#if editing}
+      {#if busy}
+        <small><i class="spin"></i>Starting SearXNG in Docker. The first time downloads it, which can take a few minutes.</small>
+      {:else if editing}
         <form onsubmit={(e) => (e.preventDefault(), saveAddress())}>
           <input class="field" placeholder="http://localhost:8888" bind:value={address} aria-label="SearXNG address" />
           <button class="btn primary">Save</button>
@@ -120,11 +147,21 @@
         </form>
         <small>SearXNG needs <code>json</code> in <code>search.formats</code> in its settings.yml.</small>
         {#if problem}<p class="bad">{problem}</p>{/if}
+      {:else if s.searxng_url}
+        <small>SearXNG at <code>{s.searxng_url}</code>{ours ? " · in Docker" : ""}</small>
+        {#if ours}<button class="link" onclick={() => dockerDo("searxngRemove")}>Remove</button>
+        {:else}<button class="link" onclick={() => ((address = s.searxng_url), (editing = true))}>Change</button>{/if}
+      {:else if docker?.docker === "stopped"}
+        <small>Docker is on this PC but not running. Start Docker Desktop to add your own SearXNG.</small>
+        <button class="link" onclick={checkDocker}>Check again</button>
       {:else}
-        <small>SearXNG at <code>{s.searxng_url}</code></small>
-        <button class="link" onclick={() => ((address = s.searxng_url), (editing = true))}>Change</button>
+        <small>Docker is ready. Add a private SearXNG that runs on this PC.</small>
+        <button class="btn" onclick={() => dockerDo("searxngSetup")} disabled={!on}>Run SearXNG</button>
       {/if}
+      {#if problem && !editing}<p class="bad">{problem}</p>{/if}
     </div>
+  {:else if docker}
+    <button class="link other" onclick={() => (editing = true)}>Have a SearXNG somewhere? Add its address</button>
   {/if}
 
   <form class="try" onsubmit={(e) => (e.preventDefault(), tryIt())}>
@@ -189,6 +226,11 @@
   .addr form { display: flex; gap: 8px; flex: 1 1 100%; }
   .addr .field { flex: 1; width: auto; }
   .link { font-size: 12.5px; color: var(--accent); }
+  .link.other { display: block; margin: 8px 0 0 10px; color: var(--ink-3); }
+  .link.other:hover { color: var(--accent); }
+  .spin { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border: 1.5px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite; vertical-align: -1px; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   code { font-family: "DM Mono", monospace; font-size: 11.5px; }
 
   .try { display: flex; gap: 8px; max-width: 900px; margin-top: 14px; }

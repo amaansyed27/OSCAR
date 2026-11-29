@@ -13,6 +13,7 @@ pub mod research;
 pub mod routing;
 pub(crate) mod oscar_search;
 pub(crate) mod search;
+pub mod searxng;
 pub(crate) mod secure;
 pub use checks::{Check, Report};
 pub mod tools;
