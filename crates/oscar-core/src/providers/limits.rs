@@ -74,6 +74,11 @@ pub struct Room {
 impl Platform {
     /// Dollars spent since `since`, and whether some of it was on a model with no price.
     pub fn spent_since(&self, since: i64) -> Result<(f64, bool)> {
+        let (by, unpriced) = self.spent_by_provider(since)?;
+        Ok((by.values().sum(), unpriced))
+    }
+    /// Spending since `since`, provider by provider, and whether any model had no listed price.
+    pub fn spent_by_provider(&self, since: i64) -> Result<(std::collections::BTreeMap<String, f64>, bool)> {
         let rows: Vec<(String, String, i64, i64, bool)> = {
             let s = self.store();
             let mut q = s.db.prepare(
@@ -86,13 +91,13 @@ impl Platform {
                 .collect::<rusqlite::Result<_>>()?;
             rows
         };
-        let (mut dollars, mut unpriced) = (0., false);
+        let (mut dollars, mut unpriced) = (std::collections::BTreeMap::new(), false);
         for (model, provider, input, output, free_account) in rows {
             if free_account && !routing::bills_free_accounts(&provider) {
                 continue;
             }
             match self.spec(&model).ok().and_then(|s| routing::estimate(&s, input.max(0) as usize, output.max(0) as usize)) {
-                Some(d) => dollars += d,
+                Some(d) => *dollars.entry(provider).or_insert(0.) += d,
                 None => unpriced = true,
             }
         }
@@ -105,8 +110,9 @@ impl Platform {
     /// Today and this month, against the owner's limits, for the Usage page and the rail.
     pub fn spending(&self) -> Result<Value> {
         let (day, month) = day_and_month_start();
-        let (today, unpriced_today) = self.spent_since(day)?;
-        let (this_month, unpriced_month) = self.spent_since(month)?;
+        let (by_today, unpriced_today) = self.spent_by_provider(day)?;
+        let (by_month, unpriced_month) = self.spent_by_provider(month)?;
+        let (today, this_month): (f64, f64) = (by_today.values().sum(), by_month.values().sum());
         let paid_keys: i64 = self.store().number(
             "SELECT count(*) FROM cloud_credentials WHERE enabled=1 AND free_account=0",
             params![],
@@ -115,6 +121,7 @@ impl Platform {
             "today": today, "month": this_month, "unpriced": unpriced_today || unpriced_month,
             "requestsToday": self.requests_since(day)?, "paidKeys": paid_keys,
             "limits": self.store().settings().limits,
+            "byProvider": {"today": by_today, "month": by_month},
         }))
     }
     /// Before a turn: refuses when a limit is reached and says which; otherwise what's left.

@@ -161,13 +161,39 @@ pub fn history(store: &crate::store::Store, now: i64, days: i64) -> Result<Value
             params![from, to],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        let providers: serde_json::Map<String, Value> = store
+            .rows(
+                "SELECT provider, count(*) FROM usage_ledger WHERE at>=? AND at<? GROUP BY provider",
+                [day, day + 86_400],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )?
+            .into_iter()
+            .map(|(p, n)| (p, json!(n)))
+            .collect();
         out.push(json!({
-            "day": date.format("%Y-%m-%d").to_string(), "requests": requests, "rateLimited": limited,
+            "day": date.format("%Y-%m-%d").to_string(), "requests": requests, "rateLimited": limited, "providers": providers,
             "tokens": tokens, "tokensSource": if measured == 1 { "measured" } else { "estimated" },
             "automationRuns": runs, "automationRequests": auto_requests,
         }));
     }
     Ok(json!(out))
+}
+
+/// Providers in the order they were first used, so each keeps its colour for good, and the
+/// models that answered most over the last `days`.
+pub fn breakdown(store: &crate::store::Store, now: i64, days: i64) -> Result<Value> {
+    let start = now - now.rem_euclid(86_400) - (days - 1) * 86_400;
+    let order: Vec<String> = store.rows(
+        "SELECT provider FROM usage_ledger GROUP BY provider ORDER BY min(id)",
+        [],
+        |r| r.get(0),
+    )?;
+    let top: Vec<Value> = store.rows(
+        "SELECT provider, model, count(*) AS n FROM usage_ledger WHERE at>=? AND status<400 GROUP BY provider, model ORDER BY n DESC LIMIT 6",
+        [start],
+        |r| Ok(json!({"provider": r.get::<_, String>(0)?, "model": r.get::<_, String>(1)?, "requests": r.get::<_, i64>(2)?})),
+    )?;
+    Ok(json!({"order": order, "topModels": top, "days": days}))
 }
 
 #[cfg(test)]

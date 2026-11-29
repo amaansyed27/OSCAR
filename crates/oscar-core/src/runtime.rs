@@ -368,15 +368,16 @@ impl Runtime {
                 })
                 .await??;
                 let (now, opened) = (chrono::Utc::now().timestamp(), self.opened);
-                let (windows, history) = self
+                let (windows, history, breakdown) = self
                     .read(move |s| {
                         Ok((
                             crate::providers::pool::windows(s, now, opened)?,
-                            crate::providers::pool::history(s, now, 14)?,
+                            crate::providers::pool::history(s, now, 30)?,
+                            crate::providers::pool::breakdown(s, now, 30)?,
                         ))
                     })
                     .await?;
-                Ok(json!({"pool": pool, "spending": spending, "windows": windows, "history": history,
+                Ok(json!({"pool": pool, "spending": spending, "windows": windows, "history": history, "breakdown": breakdown,
                     "windowsLabel": "OSCAR's own windows, counted from its ledger, not the providers' windows"}))
             }
             Action::Automations => Ok(json!({
