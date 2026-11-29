@@ -205,7 +205,7 @@ let settings: Settings = {
   model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall_thinking: "auto", waterfall: [], waterfall_profiles: [{ id: "fallbacks", name: "My fallbacks", models: [{ model: "groq::openai/gpt-oss-120b", enabled: true }, { model: "groq::qwen/qwen3.8-27b", enabled: true }] }], spending_ceiling: paid ? "0.05" : "",
   limits: paid ? { day_dollars: 2, month_dollars: 20, day_requests: null, keep_for_chat: 15, at_limit: "free" } : { day_dollars: null, month_dollars: null, day_requests: null, keep_for_chat: 15, at_limit: "free" },
   background_daily_tokens: 60000,
-  search_mode: "auto", search_paid_credits: "0", search_provider: "", rich_ui: true, theme: "system", learn: true,
+  search_mode: "auto", search_paid_credits: "0", search_provider: "", oscar_sources: "duckduckgo,wikipedia,marginalia,hn,arxiv", searxng_url: "", rich_ui: true, theme: "system", learn: true,
   background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
@@ -477,13 +477,33 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   plugins: () => [],
   usage: () => [],
   searchUsage: () => ({
-    engine: settings.search_provider || "tavily",
-    keys: [
+    engine: scene === "nokey" ? (settings.oscar_sources ? "oscar" : null) : settings.search_provider || "tavily",
+    // Timings and counts from a real OSCAR Search run on 2026-11-30.
+    oscar: {
+      available: !!settings.oscar_sources, searxng_url: settings.searxng_url, searched: 14,
+      sources: ["duckduckgo", "wikipedia", "marginalia", "searxng", "hn", "arxiv"].map((id) => {
+        const on = settings.oscar_sources.split(",").includes(id) && (id !== "searxng" || !!settings.searxng_url);
+        const last: Record<string, [boolean, number, number, string]> = { duckduckgo: [true, 8, 917, ""], wikipedia: [true, 2, 739, ""], marginalia: [false, 0, 1274, "busy (HTTP 429)"], hn: [true, 1, 614, ""], arxiv: [true, 4, 1037, ""], searxng: [false, 0, 0, ""] };
+        const [ok, count, ms, note] = last[id]!;
+        return { id, on, ok: on && ok, count: on ? count : 0, ms, at: on && ms ? Math.floor(Date.now() / 1000) - 40 : null, note: on ? note : "", resting: on && id === "marginalia" };
+      }),
+    },
+    keys: scene === "nokey" ? [] : [
       { provider: "tavily", id: "tavily-0", nickname: "Tavily 1", enabled: true, used: 412, limit: 1000, planUsed: 412, planLimit: 1000, counted: "by the provider" },
       { provider: "tavily", id: "tavily-1", nickname: "Tavily 2", enabled: true, used: 88, limit: 1000, planUsed: 88, planLimit: 1000, counted: "by the provider" },
       { provider: "tavily", id: "tavily-2", nickname: "Tavily 3", enabled: true, used: 0, limit: 1000, planUsed: 0, planLimit: 1000, counted: "by the provider" },
       { provider: "brave", id: "brave-0", nickname: "Brave Search 1", enabled: true, used: 37, limit: 1000, counted: "by OSCAR" },
     ],
+  }),
+  // The merged top of a real OSCAR Search run on 2026-11-30 ("rust async runtime research paper").
+  tryOscarSearch: async () => (await new Promise((r) => setTimeout(r, 1400)), {
+    results: [
+      { url: "https://arxiv.org/abs/2610.09198v1", title: "arXiv 2610.09198", content: "", score: 1, via: ["duckduckgo", "arxiv"] },
+      { url: "https://www.researchgate.net/publication/363947992_An_Experimental_Integration_of_io_uring_and_Tokio_An_Asynchronous_Runtime_for_Rust", title: "An Experimental Integration of io_uring and Tokio", content: "", score: 0.35, via: ["duckduckgo"] },
+      { url: "https://ieeexplore.ieee.org/document/10820574", title: "IEEE Xplore document 10820574", content: "", score: 0.32, via: ["duckduckgo"] },
+      { url: "https://en.wikipedia.org/wiki/WebAssembly", title: "WebAssembly — Wikipedia", content: "", score: 0.32, via: ["wikipedia"] },
+    ],
+    skipped: [{ source: "marginalia", why: "busy (HTTP 429)" }],
   }),
   ...automationHandlers,
   answerApproval: () => null,

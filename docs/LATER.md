@@ -47,6 +47,6 @@ An OSCAR version, if we do it:
 
 ## Search engines and usage purposes
 
-- **SearXNG** (self-hosted, free): needs a localhost exception in `network::cloud_url`, which blocks local addresses today.
+- **OSCAR Search, next:** run SearXNG in Docker from the Search page; Marginalia with a personal key; keep source health across restarts; more open sources (Mojeek has no free API; Wikipedia in the owner's language).
 - **Serper:** its API wasn't checked against live docs, so it isn't added.
 - **A purpose column in the usage ledger** (conversation, automation, memory tidying, title, check), so "Where it went" on Usage can split more than conversation vs automations.

@@ -11,6 +11,7 @@ pub mod network;
 pub mod pool;
 pub mod research;
 pub mod routing;
+pub(crate) mod oscar_search;
 pub(crate) mod search;
 pub(crate) mod secure;
 pub use checks::{Check, Report};

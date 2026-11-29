@@ -8,6 +8,7 @@
   import type { Provider, SearchKey, SearchMode } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
+  import OscarSearch from "./OscarSearch.svelte";
 
   const ENGINES = ["tavily", "brave", "exa"];
   const ABOUT: Record<string, string> = {
@@ -19,7 +20,9 @@
   const engines = $derived(ENGINES.map((id) => app.providers.find((p) => p.id === id)).filter((p): p is Provider => !!p));
   const keyed = $derived(engines.filter((p) => p.credentials.length));
   const credits = $derived(app.searchCredits);
-  const engineName = $derived(engines.find((p) => p.id === app.search?.engine)?.name ?? "");
+  const ours = $derived(app.search?.engine === "oscar");
+  const oscarOn = $derived(!!app.search?.oscar?.available);
+  const engineName = $derived(ours ? "OSCAR Search" : engines.find((p) => p.id === app.search?.engine)?.name ?? "");
   const modes: { id: SearchMode; label: string; say: string }[] = [
     { id: "off", label: "Never", say: "OSCAR answers from what it knows." },
     { id: "auto", label: "When it helps", say: "OSCAR searches when a question needs fresh facts." },
@@ -78,7 +81,10 @@
 <p class="lede">How OSCAR looks things up on the web.</p>
 
 <div class="hero">
-  {#if credits}
+  {#if ours}
+    <div class="big"><span>No key</span><small> needed</small></div>
+    <div class="say"><b>OSCAR Search · {modes.find((m) => m.id === s.search_mode)?.label}</b>{(app.search?.oscar?.searched ?? 0).toLocaleString()} searches this month, no limit. Add a key below for a paid engine.</div>
+  {:else if credits}
     <div class="big"><span>{credits.left.toLocaleString()}</span><small> searches left this month</small></div>
     <div class="say">
       <b>{engineName} · {modes.find((m) => m.id === s.search_mode)?.label}</b>
@@ -90,7 +96,7 @@
     <div class="big"><span>—</span><small> credits not read yet</small></div>
     <div class="say"><b>{keyed.length} search {keyed.length === 1 ? "engine" : "engines"} ready</b>Credits show once a search has run.</div>
   {:else}
-    <div class="say"><b>No search key yet.</b>Tavily is the easiest start: 1,000 free searches a month, no card.</div>
+    <div class="say"><b>Search is off.</b>Turn on OSCAR Search below, or add a key for Tavily, Brave or Exa.</div>
   {/if}
 </div>
 
@@ -107,14 +113,17 @@
   </div>
 </div>
 
+<OscarSearch />
+
 <div class="group">
-  <h3>Engines</h3>
-  {#if keyed.length > 1}
+  <h3>Engines with a key</h3>
+  {#if keyed.length + (oscarOn ? 1 : 0) > 1}
     <div class="line">
       <div class="what"><b>Search with</b></div>
       <div class="seg" role="group" aria-label="Search engine">
         <button aria-pressed={!s.search_provider} onclick={() => app.choose({ search_provider: "" })}>First with a key</button>
         {#each keyed as p (p.id)}<button aria-pressed={s.search_provider === p.id} onclick={() => app.choose({ search_provider: p.id })}>{p.name.replace(/ Search$/, "")}</button>{/each}
+        {#if oscarOn}<button aria-pressed={s.search_provider === "oscar"} onclick={() => app.choose({ search_provider: "oscar" })}>OSCAR Search</button>{/if}
       </div>
     </div>
   {/if}

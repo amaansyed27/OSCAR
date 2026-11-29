@@ -28,7 +28,7 @@
     { group: "Thinking", id: "providers", icon: "key", label: "Providers and keys", reading: () => (keys ? `${keys} ${keys === 1 ? "key" : "keys"}` : "none yet"), words: "api key add provider rotation local" },
     { group: "Thinking", id: "models", icon: "cpu", label: "Models", reading: () => `${checked} answering`, words: "check free model switch" },
     { group: "Thinking", id: "waterfalls", icon: "falls", label: "Waterfalls", reading: () => shortName(app.settings?.model ?? "", app.models, app.settings?.waterfall_profiles), words: "fallback auto order" },
-    { group: "Thinking", id: "search", icon: "radar", label: "Search", reading: () => SEARCH[app.settings?.search_mode ?? "auto"] ?? "", words: "web tavily brave exa credits sources" },
+    { group: "Thinking", id: "search", icon: "radar", label: "Search", reading: () => SEARCH[app.settings?.search_mode ?? "auto"] ?? "", words: "web tavily brave exa oscar search engine duckduckgo wikipedia searxng credits sources" },
     { group: "Spending", id: "usage", icon: "wallet", label: "Usage and limits", reading: () => app.usageReading, words: "limit spend dollars requests pool history" },
     { group: "App", id: "appearance", icon: "theme", label: "Appearance", reading: () => ({ system: "System", light: "Light", dark: "Dark" })[app.settings?.theme ?? "system"], words: "theme dark light" },
   ];

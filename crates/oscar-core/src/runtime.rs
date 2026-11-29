@@ -466,7 +466,16 @@ impl Runtime {
                         });
                     }
                 }
-                Ok(json!({"engine": search::engine(&self.platform), "keys": keys}))
+                let mut oscar = crate::providers::oscar_search::status(&self.platform);
+                oscar["searched"] = json!(search::searched_this_month(&self.platform, "oscar"));
+                Ok(json!({"engine": search::engine(&self.platform), "keys": keys, "oscar": oscar}))
+            }
+            Action::TryOscarSearch(query) => {
+                let query = crate::text::truncate(query.trim(), 300);
+                if query.is_empty() {
+                    return Err(anyhow::anyhow!("Type something to search for."));
+                }
+                crate::providers::oscar_search::search(&self.platform, &query, None, &tokio_util::sync::CancellationToken::new()).await
             }
             Action::Tasks => output(self.read(|s| s.tasks(true, 12)).await?),
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),

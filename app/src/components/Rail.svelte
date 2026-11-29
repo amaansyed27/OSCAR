@@ -113,7 +113,9 @@
     {#if paid}
       <Stack compact title="Spent today" value={usd(app.pool?.spending.today ?? 0)} valueSub={app.settings?.limits.day_dollars != null ? `of ${usd(app.settings.limits.day_dollars)}` : ""} parts={today.parts} total={today.total} />
     {/if}
-    {#if search}
+    {#if !search && app.search?.engine === "oscar"}
+      <div class="credits"><span>Search</span><span class="cb"><i style:width="100%"></i></span><span class="mono">OSCAR Search</span></div>
+    {:else if search}
       <div class="credits">
         <span>Search credits</span>
         <span class="cb"><i style:width="{Math.min(100, (search.left / (search.of || 1)) * 100)}%"></i></span>

@@ -2,6 +2,12 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — OSCAR Search
+
+- OSCAR Search, OSCAR's own search engine with no key: DuckDuckGo, Wikipedia and Marginalia every time; Hacker News for tech questions, arXiv for research ones, and the owner's own SearXNG once its address is set. Results are merged by reciprocal rank fusion, so pages several sources agree on rise. Busy sources rest; polite gaps between calls.
+- Web search falls back to OSCAR Search when no key is set; it can also be chosen over a keyed engine. Off in test runs.
+- Search page: sources as threads braiding into the Orb, with each source's last answer. Try OSCAR Search runs a real search and shows which sources found each page.
+
 ## 2026-11-30 — Usage by provider, Search page, splits
 
 - Settings sidebar grouped (You, Thinking, Spending, App), with icons, live readings and a search box.

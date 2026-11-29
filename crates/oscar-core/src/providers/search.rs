@@ -1,6 +1,6 @@
 //! Web search, bounded to credits the owner allowed. Tavily reports its own credits; Brave and
 //! Exa don't, so OSCAR counts its own searches a month and stops at their free allowance.
-use super::{network, Platform};
+use super::{network, oscar_search, Platform};
 use crate::text::re;
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
@@ -57,14 +57,15 @@ fn count_search(platform: &Platform, provider: &str) -> Result<()> {
     let n: i64 = s.value(&month_key(provider), 0);
     s.set(&month_key(provider), n + 1)
 }
-/// The provider web search will use: the owner's choice, else the first with a key.
+/// The provider web search will use: the owner's choice, else the first with a key, else
+/// OSCAR Search, OSCAR's own engine, which needs no key.
 pub fn engine(platform: &Platform) -> Option<String> {
     let chosen = platform.store().settings().search_provider;
-    let has = |p: &str| platform.credential(p, None).is_ok();
+    let has = |p: &str| if p == "oscar" { oscar_search::available(platform) } else { platform.credential(p, None).is_ok() };
     if !chosen.is_empty() && has(&chosen) {
         return Some(chosen);
     }
-    ENGINES.iter().find(|p| has(p)).map(|p| p.to_string())
+    ENGINES.iter().find(|p| has(p)).map(|p| p.to_string()).or_else(|| has("oscar").then(|| "oscar".into()))
 }
 
 pub struct Tavily<'a> {
@@ -81,6 +82,9 @@ impl<'a> Tavily<'a> {
         let provider = engine(platform).ok_or_else(|| {
             anyhow!("Add a search key in Settings → Search to search the web, or set web search to Never.")
         })?;
+        if provider == "oscar" {
+            return Ok(Self { platform, client: reqwest::Client::new(), credential: String::new(), key: String::new(), provider });
+        }
         if provider != "tavily" {
             let paid: i64 = platform.store().settings().search_paid_credits.parse().unwrap_or(0);
             let room = free_allowance(&provider).unwrap_or(0) - searched_this_month(platform, &provider);
@@ -127,6 +131,10 @@ impl Tavily<'_> {
         } else {
             None
         };
+        if self.provider == "oscar" {
+            count_search(self.platform, "oscar")?;
+            return oscar_search::search(self.platform, query, time_range, cancel).await;
+        }
         let request = match self.provider.as_str() {
             "brave" => self
                 .client

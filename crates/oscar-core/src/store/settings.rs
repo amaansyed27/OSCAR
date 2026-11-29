@@ -27,6 +27,10 @@ pub struct Settings {
     pub search_paid_credits: String,
     /// Which search provider web search uses; empty is the first with a key.
     pub search_provider: String,
+    /// Sources OSCAR Search asks, comma-separated; empty turns it off.
+    pub oscar_sources: String,
+    /// The owner's own SearXNG, if they run one.
+    pub searxng_url: String,
     pub personalization: Personalization,
     pub rich_ui: bool,
     pub theme: Theme,
@@ -112,6 +116,8 @@ impl Store {
             search_mode: self.value("search_mode", SearchMode::Auto),
             search_paid_credits: self.get("search_paid_credits", "0"),
             search_provider: self.get("search_provider", ""),
+            oscar_sources: self.get("oscar_sources", crate::providers::oscar_search::DEFAULT),
+            searxng_url: self.get("searxng_url", ""),
             personalization: self.json("personalization"),
             rich_ui: self.value("rich_ui", true),
             theme: self.value("theme", Theme::System),
@@ -191,6 +197,8 @@ impl Store {
             for (key, value) in [
                 ("search_paid_credits", &patch.search_paid_credits),
                 ("search_provider", &patch.search_provider),
+                ("oscar_sources", &patch.oscar_sources),
+                ("searxng_url", &patch.searxng_url),
                 ("reasoning", &patch.reasoning),
                 ("waterfall_thinking", &patch.waterfall_thinking),
                 ("spending_ceiling", &patch.spending_ceiling),
@@ -265,8 +273,19 @@ impl SettingsPatch {
             return Err(anyhow!("Background work may use at most 2,000,000 tokens a day."));
         }
         if let Some(v) = &self.search_provider {
-            if !["", "tavily", "brave", "exa"].contains(&v.as_str()) {
-                return Err(anyhow!("Search provider is Tavily, Brave or Exa."));
+            if !["", "tavily", "brave", "exa", "oscar"].contains(&v.as_str()) {
+                return Err(anyhow!("Search provider is Tavily, Brave, Exa or OSCAR Search."));
+            }
+        }
+        if let Some(v) = &self.oscar_sources {
+            let known = crate::providers::oscar_search::SOURCES;
+            if v.split(',').map(str::trim).any(|s| !s.is_empty() && !known.contains(&s)) {
+                return Err(anyhow!("OSCAR Search sources are {}.", known.join(", ")));
+            }
+        }
+        if let Some(v) = &self.searxng_url {
+            if !v.is_empty() {
+                crate::providers::oscar_search::searxng_base(v)?;
             }
         }
         if let Some(v) = &self.search_paid_credits {

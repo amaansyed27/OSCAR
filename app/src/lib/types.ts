@@ -254,6 +254,8 @@ export interface Settings {
   search_mode: SearchMode;
   search_paid_credits: string;
   search_provider: string;
+  oscar_sources: string;
+  searxng_url: string;
   personalization: Personalization;
   rich_ui: boolean;
   theme: Theme;
@@ -439,6 +441,7 @@ export interface Actions {
   dismissProposal: [number, null];
   usagePool: [null, PoolUsage];
   searchUsage: [null, SearchUsage];
+  tryOscarSearch: [string, { results: { url: string; title: string; content: string; score: number; via: string[] }[]; skipped: { source: string; why: string }[] }];
 }
 
 export type PollSource = { kind: "url"; url: string } | { kind: "search"; query: string } | { kind: "tool"; tool: string; arguments: unknown };
@@ -541,8 +544,20 @@ export interface SearchKey {
   counted?: string;
   problem?: string;
 }
+export interface OpenSource {
+  id: string;
+  on: boolean;
+  ok: boolean;
+  count: number;
+  ms: number;
+  at: number | null;
+  note: string;
+  resting: boolean;
+}
 export interface SearchUsage {
   engine: string | null;
   keys: SearchKey[];
+  /** OSCAR Search, OSCAR's own keyless engine: its sources and how each answered last. */
+  oscar?: { available: boolean; sources: OpenSource[]; searxng_url: string; searched: number };
 }
 export type ActionName = keyof Actions;
