@@ -143,7 +143,7 @@ Automations enter the same flow through a scheduled/event trigger, without creat
 6. **Genuine execution over appearances.** A mock, fixture, passing unit test or generated package is not equivalent to a verified owner experience.
 7. **Local-first choice, not local-only dogma.** Preserve explicit options for local, free-cloud, paid-cloud and hybrid intelligence.
 8. **Easy installation and migration.** A fresh owner should be able to install, connect and understand OSCAR without editing source code.
-9. **Status remains honest.** See [VISION-STATUS.md](VISION-STATUS.md); new-repository completion requires fresh evidence.
+9. **Status remains honest.** See [COMPLETION-REPORT.md](COMPLETION-REPORT.md); new-repository completion requires fresh evidence.
 
 ## 11. Naming
 

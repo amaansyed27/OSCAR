@@ -131,15 +131,25 @@ fn about_the_past(text: &str) -> bool {
 
 impl Store {
     pub fn context(&self, text: &str, budget: usize) -> Result<Context> {
+        self.context_with(text, budget, None)
+    }
+    /// As `context`, with the message's meaning as a vector for semantic recall.
+    /// Without one, recall is by words alone.
+    pub fn context_with(
+        &self,
+        text: &str,
+        budget: usize,
+        vector: Option<&[f32]>,
+    ) -> Result<Context> {
         let begin = Instant::now();
         let historical = about_the_past(text);
         let search = self.with_reference(text)?;
         let query = fts(&search);
         let recent = self.recent(24)?;
         let hits = self.matching(&query, 12)?;
-        let memories = self.relevant_memories(&query, historical, 120)?;
+        let memories = self.relevant_memories_with(&query, vector, historical, 120)?;
         let tasks = self.tasks(false, 12)?;
-        let mut earlier = self.matching_extracts(&query, 12)?;
+        let mut earlier = self.matching_extracts_with(&query, vector, 12)?;
         for e in self.latest_extracts(40)? {
             if !earlier.contains(&e) {
                 earlier.push(e);
@@ -185,7 +195,7 @@ impl Store {
             }
         }
         for hit in hits {
-            for m in self.around(hit.id, 2)? {
+            for m in self.around_in_context(hit.id, 2)? {
                 if m.status != MessageStatus::Complete || history.contains_key(&m.id) {
                     continue;
                 }

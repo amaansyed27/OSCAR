@@ -79,12 +79,23 @@ impl Store {
         historical: bool,
         limit: usize,
     ) -> Result<Vec<Memory>> {
+        self.relevant_memories_with(query, None, historical, limit)
+    }
+    /// As `relevant_memories`, with the question's meaning as a vector: word matches and
+    /// meaning matches are fused by rank. Replaced versions come only from word search.
+    pub fn relevant_memories_with(
+        &self,
+        query: &str,
+        vector: Option<&[f32]>,
+        historical: bool,
+        limit: usize,
+    ) -> Result<Vec<Memory>> {
         let states = if historical {
             "'active','superseded'"
         } else {
             "'active'"
         };
-        let mut found = if query.is_empty() {
+        let words = if query.is_empty() {
             vec![]
         } else {
             self.rows(
@@ -93,6 +104,24 @@ impl Store {
                 memory,
             )?
         };
+        let mut found = match vector {
+            Some(v) => {
+                let similar = self.similar_memories(v, limit.min(40))?;
+                let ids: Vec<i64> = words.iter().map(|m| m.id).collect();
+                let mut fused = vec![];
+                for id in crate::embed::fuse(&[&ids, &similar], 60.) {
+                    match words.iter().find(|m| m.id == id) {
+                        Some(m) => fused.push(m.clone()),
+                        None => {
+                            fused.extend(self.memories_where("m.id=? AND m.state='active'", [id])?)
+                        }
+                    }
+                }
+                fused
+            }
+            None => words,
+        };
+        found.truncate(limit);
         let rest = self.memories_where(
             &format!("m.state IN ({states}) ORDER BY m.id DESC LIMIT ?"),
             [limit as i64],
@@ -135,9 +164,51 @@ impl Store {
                 return Err(anyhow!("A newer memory already exists."));
             }
         }
+        // A correction of one attribute (a date, a number) retires only that attribute,
+        // and the new memory states the whole updated fact, so unchanged details survive.
+        let change = old
+            .as_ref()
+            .and_then(|o| crate::text::changed_value(&o.quote, &new.quote).map(|c| (o.clone(), c)))
+            // Only when the old value holds more than the changed words; else it already is them.
+            .filter(|(o, (was, _))| {
+                o.value.is_empty() || (o.value != *was && o.value.contains(was.as_str()))
+            });
+        let mut old = old;
+        let mut value = value;
+        let mut statement = new.statement.clone();
+        if let Some((o, (was, now))) = change {
+            let base = if o.statement.contains(&was) {
+                &o.statement
+            } else {
+                &o.quote
+            };
+            let carried = base.replacen(&was, &now, 1);
+            let kept = crate::text::identifiers(&base.replacen(&was, " ", 1));
+            let said = crate::text::identifiers(&format!(
+                "{} {}",
+                new.quote,
+                statement.as_deref().unwrap_or_default()
+            ));
+            if kept.iter().any(|w| !said.contains(w)) && carried.chars().count() <= 300 {
+                statement = Some(carried);
+            }
+            if value == new.quote {
+                value = now;
+            }
+            let mut narrowed = o;
+            narrowed.value = was;
+            old = Some(narrowed);
+        }
         self.atomic(|| {
             let key = old.as_ref().map_or(&new.key, |o| &o.key);
             if let Some(old) = &old {
+                if old.value != old.quote {
+                    self.db.execute(
+                        "UPDATE memories SET value=? WHERE id=?",
+                        params![old.value, old.id],
+                    )?;
+                    self.mark_statement(old.source, &old.quote, &old.value, old.id)?;
+                }
                 self.settle_spans(old)?;
                 self.db.execute(
                     "UPDATE memories SET state=? WHERE id=?",
@@ -150,7 +221,7 @@ impl Store {
                 .unwrap_or_else(|| key.replace(['_', '.', '-'], " "));
             self.db.execute(
                 "INSERT INTO memories(key,text,source,quote,replaces,value,aliases,statement,occurred,updated) VALUES(?1,?2,?3,?2,?4,?5,?6,?7,?8,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-                params![key, new.quote, new.source, old.as_ref().map(|o| o.id), value, aliases, new.statement, new.occurred],
+                params![key, new.quote, new.source, old.as_ref().map(|o| o.id), value, aliases, statement, new.occurred],
             )?;
             let id = self.db.last_insert_rowid();
             self.mark_statement(new.source, &new.quote, &value, id)?;

@@ -364,16 +364,23 @@ impl Platform {
     }
     async fn probe_tools(&self, target: &Target, cancel: &CancellationToken) -> Result<()> {
         let tool = ToolSpec {
-            name: "get_time",
-            description: "Returns the current time.",
+            name: "get_time".into(),
+            description: "Returns the current time.".into(),
             parameters: object(&[], &[]),
         };
         let messages = json!([{"role": "user", "content": "Call the get_time tool now. Do not answer in text."}]);
         let mut calling = target.clone();
         calling.spec.tools = Some(true);
-        let done =
-            adapters::stream_with(self, &[calling], messages, &[tool], cancel, |_, _| Ok(()))
-                .await?;
+        let done = adapters::stream_with(
+            self,
+            &[calling],
+            messages,
+            &[tool],
+            cancel,
+            |_, _| Ok(()),
+            |_, _| {},
+        )
+        .await?;
         if done.calls.iter().any(|c| c.name == "get_time") {
             Ok(())
         } else {

@@ -17,6 +17,9 @@ struct Usage {
     day: String,
     tokens: usize,
     last: i64,
+    /// When a provider asked background work to come back; nothing is asked before then.
+    #[serde(default)]
+    resume: i64,
 }
 
 impl Runtime {
@@ -85,11 +88,13 @@ impl Runtime {
         let daily = settings.background_daily_tokens;
         self.read(move |s| {
             let usage: Usage = s.json("background_usage");
-            Ok(now - usage.last >= pause && (usage.day != today() || usage.tokens < daily))
+            Ok(now - usage.last >= pause
+                && now >= usage.resume
+                && (usage.day != today() || usage.tokens < daily))
         })
         .await
     }
-    async fn note_usage(&self, tokens: usize) -> Result<()> {
+    async fn note_usage(&self, tokens: usize, rest: Option<u64>) -> Result<()> {
         self.db(move |s| {
             let mut usage: Usage = s.json("background_usage");
             if usage.day != today() {
@@ -100,6 +105,9 @@ impl Runtime {
             }
             usage.tokens += tokens;
             usage.last = chrono::Utc::now().timestamp_millis();
+            if let Some(seconds) = rest {
+                usage.resume = usage.resume.max(usage.last + seconds as i64 * 1000);
+            }
             s.set_json("background_usage", &usage)
         })
         .await
@@ -113,7 +121,10 @@ impl Runtime {
     ) -> Result<T> {
         let data = data.to_string();
         let mut last = anyhow!("No approved free model is available.");
+        let mut limited = None;
+        let (mut tried, mut waits) = (0, vec![]);
         for mut target in self.platform.background_targets()?.into_iter().take(3) {
+            tried += 1;
             crate::turn::stopped(cancel)?;
             target.spec.output = Some(OUTPUT_TOKENS);
             let messages = json!([
@@ -121,18 +132,32 @@ impl Runtime {
                 {"role": "user", "content": data}
             ]);
             let answer = adapters::complete(&self.platform, &target, messages, cancel).await;
-            let output = answer.as_ref().map_or(0, |text| count(text));
-            self.note_usage(count(instructions) + count(&data) + output)
-                .await?;
+            // A refused or held request sent nothing the provider counted; it only restarts the pause.
+            let rest = answer.as_ref().err().and_then(adapters::rate_limited);
+            let spent = match &answer {
+                Ok(text) => count(instructions) + count(&data) + count(text),
+                Err(_) if rest.is_some() => 0,
+                Err(_) => count(instructions) + count(&data),
+            };
+            self.note_usage(spent, None).await?;
+            if let Some(r) = &rest {
+                waits.push(r.seconds);
+            }
             match answer {
                 Ok(text) => match serde_json::from_str(unfenced(&text)) {
                     Ok(value) => return Ok(value),
                     Err(e) => last = e.into(),
                 },
+                Err(e) if adapters::rate_limited(&e).is_some() => limited = Some(e),
                 Err(e) => last = e,
             }
         }
-        Err(last)
+        // Learning pauses only when every model it tried is limited, and only for the shortest
+        // wait among them; one resting model never stops the others.
+        if tried > 0 && waits.len() == tried {
+            self.note_usage(0, waits.iter().min().copied()).await?;
+        }
+        Err(limited.unwrap_or(last))
     }
 }
 

@@ -39,6 +39,49 @@ pub enum Event {
     MaintenanceError {
         message: String,
     },
+    /// A tool call waits for the owner. Silence until `seconds` pass means no.
+    Approval {
+        id: String,
+        turn: i64,
+        tool: String,
+        server: String,
+        /// Redacted.
+        arguments: String,
+        risk: String,
+        reason: String,
+        seconds: u64,
+        /// The automation whose unattended run is waiting, if it is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        automation: Option<String>,
+    },
+    /// Every route is briefly rate limited; the reply resumes after `seconds`.
+    Waiting {
+        id: i64,
+        provider: String,
+        seconds: u64,
+    },
+    /// The request ended: approved, denied, expired or stopped.
+    ApprovalEnd {
+        id: String,
+        answer: String,
+    },
+    /// An automation run started, changed state or finished.
+    AutomationRun {
+        automation: i64,
+        run: i64,
+        status: String,
+    },
+    /// Something the owner should hear about even if OSCAR is in the background.
+    Notify {
+        title: String,
+        body: String,
+        automation: i64,
+        run: i64,
+    },
+    /// A conversation item OSCAR posted on its own.
+    Initiated {
+        message: Message,
+    },
 }
 
 pub type Emitter = std::sync::Arc<dyn Fn(Event) + Send + Sync>;

@@ -1,15 +1,23 @@
 //! Local storage. One SQLite file holds the whole relationship.
+mod automations;
+mod canvas;
 mod episodes;
 mod memories;
 mod messages;
 mod migrate;
 mod settings;
 mod spans;
+mod tools;
+mod vectors;
 
+pub use automations::Finish;
+pub use canvas::{Canvas, Version};
 pub use episodes::{Episode, Extract};
 pub use memories::NewMemory;
-pub use settings::Settings;
+pub use settings::{Recall, Settings};
 pub use spans::REMOVED;
+pub use tools::{ServerForm, ToolCallRecord};
+pub use vectors::Unembedded;
 
 use crate::domain::*;
 use anyhow::Result;
@@ -38,6 +46,7 @@ impl Store {
         Ok(store)
     }
     fn connect(file: &Path) -> Result<Self> {
+        vectors::register()?;
         let db = Connection::open(file)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(Self { db })

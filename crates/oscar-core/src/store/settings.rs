@@ -1,5 +1,6 @@
 //! Owner preferences and small pieces of state.
 use super::Store;
+use crate::permission::Mode;
 use crate::{action::SettingsPatch, domain::*};
 use anyhow::{anyhow, Result};
 use rusqlite::params;
@@ -36,6 +37,22 @@ pub struct Settings {
     pub background_daily_tokens: usize,
     #[serde(rename = "inputTokens")]
     pub input_tokens: usize,
+    /// How recall finds memories: by meaning with a local model, or by words alone.
+    pub recall: Recall,
+    /// How much tools may do without asking.
+    pub permission_mode: crate::permission::Mode,
+}
+
+/// The semantic model in use, for the owner to see. Filled in by the runtime.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Recall {
+    /// The model's name and revision; empty means word search only.
+    pub model: String,
+    pub folder: String,
+    pub megabytes: f64,
+    /// Why the model is not in use, when it was looked for and could not load.
+    pub problem: String,
+    pub memories_indexed: i64,
 }
 
 impl Settings {
@@ -100,10 +117,25 @@ impl Store {
                 saved => serde_json::from_str(&saved).unwrap_or_default(),
             },
             input_tokens: self.value("input_tokens", 16000),
+            recall: Recall::default(),
+            permission_mode: self.json("permission_mode"),
         }
     }
     pub fn draft_attachments(&self) -> Vec<String> {
         self.json("draft_attachments")
+    }
+    /// Full access never outlives a restart: OSCAR starts again in the mode the owner had before.
+    pub fn end_full_access(&self) -> Result<()> {
+        if self.json::<Mode>("permission_mode") == Mode::Full {
+            let before: Mode = self.json("permission_mode_before_full");
+            let before = if before == Mode::Full {
+                Mode::Secure
+            } else {
+                before
+            };
+            self.set_json("permission_mode", &before)?;
+        }
+        Ok(())
     }
     /// Applies every change or none of them.
     pub fn apply_settings(&self, patch: &SettingsPatch) -> Result<()> {
@@ -133,6 +165,14 @@ impl Store {
             }
             if let Some(v) = &patch.personalization {
                 self.set_json("personalization", v)?;
+            }
+            if let Some(v) = patch.permission_mode {
+                let now: Mode = self.json("permission_mode");
+                if v == Mode::Full && now != Mode::Full {
+                    // Full access lasts until OSCAR restarts; remember what to go back to.
+                    self.set_json("permission_mode_before_full", &now)?;
+                }
+                self.set_json("permission_mode", &v)?;
             }
             if let Some(v) = patch.rich_ui {
                 self.set("rich_ui", v)?;

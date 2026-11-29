@@ -21,6 +21,7 @@ impl Runtime {
                 "This message is too long. Shorten it before sending."
             ));
         }
+        let request_model = request.model.clone();
         let (user, attachments) = self
             .db(move |s| {
                 s.transaction(|| {
@@ -42,7 +43,32 @@ impl Runtime {
                     if request.attachments.len() > 8 {
                         return Err(anyhow!("Attach at most eight files."));
                     }
-                    let id = s.add(Role::User, &request.text, MessageStatus::Pending)?;
+                    if let Some(old) = request.edits {
+                        let m = s.message(old)?;
+                        if m.role != Role::User || m.origin.is_some() || m.superseded_by.is_some() {
+                            return Err(anyhow!(
+                                "Only a message of yours still in the conversation can be edited."
+                            ));
+                        }
+                    }
+                    if request.aside.is_some() && request.edits.is_some() {
+                        return Err(anyhow!("An aside can't edit the conversation."));
+                    }
+                    if let Some(about) = request.aside {
+                        if s.message(about)?.role != Role::Assistant {
+                            return Err(anyhow!("Ask about one of OSCAR's replies."));
+                        }
+                    }
+                    let origin = request.aside.map(|a| format!("aside:{a}"));
+                    let id = s.add_with_origin(
+                        Role::User,
+                        &request.text,
+                        MessageStatus::Pending,
+                        origin.as_deref(),
+                    )?;
+                    if let Some(old) = request.edits {
+                        s.supersede_from(old, id, "edit")?;
+                    }
                     for attachment in &request.attachments {
                         s.attachment(attachment)?;
                         s.db.execute(
@@ -60,6 +86,8 @@ impl Runtime {
             text: user.content.clone(),
             attachments,
             started,
+            origin: user.origin.clone(),
+            model: request_model,
         };
         self.emit(Event::Submitted { user });
         Ok(intake)
@@ -70,12 +98,35 @@ impl Runtime {
         cancel: &CancellationToken,
         requests: &mut i64,
     ) -> Result<Plan> {
-        let selection = self.settings().await?.model;
+        let selection = match &intake.model {
+            Some(m) if !m.is_empty() => m.clone(),
+            _ => self.settings().await?.model,
+        };
         let documents = !intake.attachments.is_empty();
+        // A model picked for one message is a model, not a rule, and only ever a free one,
+        // whatever the window sent.
+        let picked = intake.model.as_deref().is_some_and(|m| !m.is_empty());
+        if picked
+            && (selection.starts_with("auto")
+                || selection.starts_with("waterfall")
+                || !selection.contains("::"))
+        {
+            return Err(anyhow!("Pick one model for this message."));
+        }
+        let only_free =
+            |mut targets: Vec<crate::providers::Target>| -> Result<Vec<crate::providers::Target>> {
+                if picked {
+                    targets.retain(|t| t.spec.free);
+                    if targets.is_empty() {
+                        return Err(anyhow!("That model isn't free to use here."));
+                    }
+                }
+                Ok(targets)
+            };
         let (targets, decision) =
             self.platform
                 .targets(&selection, &intake.text, false, documents, None)?;
-        let mut plan = Plan::new(targets, decision);
+        let mut plan = Plan::new(only_free(targets)?, decision);
         if !routing::ambiguous(&intake.text, &plan.decision) {
             return Ok(plan);
         }
@@ -84,7 +135,9 @@ impl Runtime {
                 self.platform
                     .targets(&selection, &intake.text, false, documents, Some(refined));
             if let Ok((targets, decision)) = again {
-                plan = Plan::new(targets, decision);
+                if let Ok(targets) = only_free(targets) {
+                    plan = Plan::new(targets, decision);
+                }
             }
         }
         Ok(plan)
@@ -128,7 +181,7 @@ impl Runtime {
 }
 
 impl Plan {
-    fn new(targets: Vec<crate::providers::Target>, decision: routing::Decision) -> Self {
+    pub(super) fn new(targets: Vec<crate::providers::Target>, decision: routing::Decision) -> Self {
         Self {
             budget: targets[0].spec.input_budget(),
             targets,

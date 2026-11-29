@@ -18,7 +18,12 @@ export interface Message {
   status: MessageStatus;
   score?: number;
   elapsed_ms?: number;
+  /** Set on items OSCAR posted on its own, such as "automation:3:17". */
+  origin?: string;
   attachments: AttachmentRef[];
+  /** Set aside (by an edit, a regeneration or a branch): kept, out of context, restorable. */
+  superseded_by?: number;
+  superseded_kind?: "edit" | "branch";
 }
 
 export interface Activity {
@@ -42,6 +47,25 @@ export interface ReplyDetails {
     answer_requests?: number;
   };
   vision_helper?: { provider: string; model: string; views: number } | null;
+  decision?: { task: string; search: boolean; complex: boolean; reasoning: string; explanation: string };
+  /** The models planned, in order; the first is the one chosen. */
+  route?: string[];
+  document_sources?: unknown[];
+  /** Style layers that applied, highest priority first. */
+  style?: string[];
+  visuals?: string;
+  model_override?: string | null;
+  /** MCP App pages tools showed with their results. */
+  apps?: AppView[];
+}
+
+/** An MCP App page and the tool call it belongs to. */
+export interface AppView {
+  server: string;
+  tool: string;
+  uri: string;
+  input?: Record<string, unknown>;
+  result?: unknown;
 }
 
 export type OscarEvent =
@@ -53,7 +77,111 @@ export type OscarEvent =
   | { type: "complete"; user: Message; assistant: Message }
   | { type: "memory" }
   | { type: "maintenance-error"; message: string }
-  | { type: "checking"; message: string };
+  | { type: "checking"; message: string }
+  | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number; automation?: string }
+  | { type: "approval-end"; id: string; answer: string }
+  | { type: "waiting"; id: number; provider: string; seconds: number }
+  | { type: "automation-run"; automation: number; run: number; status: string }
+  | { type: "notify"; title: string; body: string; automation: number; run: number }
+  | { type: "initiated"; message: Message }
+  /** From the desktop shell: a toast or the tray asked to show a run (0, 0 = the list). */
+  | { type: "open-run"; automation: number; run: number };
+
+export type Risk = "read" | "write" | "destructive" | "egress";
+export type PermissionMode = "ask" | "secure" | "full";
+export type Transport = { kind: "stdio"; command: string; args: string[]; env: Record<string, string> } | { kind: "http"; url: string };
+export interface McpServer {
+  name: string;
+  transport: Transport;
+  enabled: boolean;
+  secrets: string[];
+  timeoutSeconds?: number;
+}
+export interface ServerStatus {
+  name: string;
+  state: "ready" | "connecting" | "failed" | "stopped" | "off" | "changed";
+  tools: string[];
+  changed?: string[];
+  nowSays?: string[];
+  scopes: string[];
+  reports: string;
+  problem: string;
+}
+export interface McpOverview {
+  servers: McpServer[];
+  status: ServerStatus[];
+  rules: { scope: string; rule: "allow" | "ask" | "block" }[];
+  mode: PermissionMode;
+}
+export interface Connector {
+  id: string;
+  name: string;
+  summary: string;
+  runtime: string;
+  command: string;
+  args: string[];
+  needs_folder: boolean;
+  license: string;
+}
+export interface ToolCall {
+  id: number;
+  created: string;
+  origin: string;
+  turn: number | null;
+  server: string;
+  tool: string;
+  arguments: string;
+  result: string;
+  ok: boolean;
+  ms: number;
+  risk: Risk;
+  decision: string;
+}
+export interface Skill {
+  name: string;
+  description: string;
+  source: string;
+  enabled: boolean;
+  scripts: string[];
+  license: string | null;
+  problem: string | null;
+}
+export interface PluginRecord {
+  name: string;
+  version: string;
+  description: string;
+  servers: string[];
+  enabled: boolean;
+}
+export interface PluginSummary {
+  name: string;
+  version: string;
+  description: string;
+  skills: { name: string; description: string; scripts: string[]; problem: string | null }[];
+  servers: { name: string; runs: string; needs: string[] }[];
+  ignored: string[];
+  refused: string | null;
+  digest: string;
+}
+export interface ModelUsage {
+  model: string;
+  minute: number;
+  minute_limit: number | null;
+  day: number;
+  limited_today: number;
+  tokens_in_today: number;
+  tokens_out_today: number;
+  tokens_measured: boolean;
+  reported: { requests_left: number | null; requests_limit: number | null; tokens_left: number | null; tokens_limit: number | null; resets: string | null; updated: number } | null;
+  cooldown_seconds: number | null;
+}
+export interface ProviderUsage {
+  provider: string;
+  name: string;
+  mechanism: string;
+  keys: { id: string; nickname: string; enabled: boolean; freeAccount?: boolean; rejected?: boolean; cooldownSeconds: number | null; models: ModelUsage[] }[];
+  report: Record<string, any> | null;
+}
 
 export type SearchMode = "auto" | "on" | "off";
 export type Theme = "system" | "light" | "dark";
@@ -77,6 +205,16 @@ export interface Personalization {
   instructions: string;
   style?: string;
   length?: string;
+  warmth?: string;
+  enthusiasm?: string;
+  headers?: string;
+  emoji?: string;
+  reading_level?: string;
+  language?: string;
+  /** "more" | "default" | "less" | "off": how readily OSCAR answers with views. */
+  visuals?: string;
+  /** Instructions that apply only when a message is about this area. */
+  areas?: { name: string; instructions: string }[];
 }
 
 export interface Settings {
@@ -94,7 +232,10 @@ export interface Settings {
   background_models: boolean;
   background_providers: string[];
   rotate_keys: boolean;
+  permission_mode: PermissionMode;
   inputTokens: number;
+  /** The local model recall uses to match meaning; empty model = word search only. */
+  recall: { model: string; folder: string; megabytes: number; problem: string; memories_indexed: number };
 }
 
 export interface Status {
@@ -188,9 +329,26 @@ export interface Memory {
 }
 
 /** Every action the core accepts, with its argument and result. */
+export interface Canvas {
+  id: number;
+  reply: number;
+  title: string;
+  lang: string;
+  /** Newest first. */
+  versions: { id: number; content: string; note: string; at: string }[];
+}
+
 export interface Actions {
   status: [null, Status];
-  send: [{ text: string; retryId?: number; attachments?: string[] }, { user: Message; assistant: Message }];
+  send: [{ text: string; retryId?: number; attachments?: string[]; edits?: number; model?: string; aside?: number }, { user: Message; assistant: Message }];
+  branch: [number, { setAside: number }];
+  restoreSuperseded: [number, { restored: number }];
+  exportMarkdown: [null, string];
+  canvasOpen: [{ reply: number; title: string; lang: string; content: string }, Canvas];
+  canvasSave: [{ canvas: number; content: string; note: string }, Canvas];
+  appPage: [{ server: string; uri: string }, string];
+  canvasPage: [{ canvas: number; version?: number | null }, string];
+  appCall: [{ reply: number; server: string; tool: string; arguments: Record<string, unknown> }, unknown];
   cancel: [null, null];
   clearChat: [null, { boundary: number }];
   history: [{ visible?: boolean; before?: number; after?: number; search?: string; sort?: string; from?: string; to?: string } | null, Message[]];
@@ -220,5 +378,123 @@ export interface Actions {
   credentialAction: [{ id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }, null];
   toggleModel: [{ id: string; enabled: boolean }, null];
   checkModels: [{ provider?: string; force?: boolean } | null, unknown];
+  mcpServers: [null, McpOverview];
+  connectors: [null, { connectors: Connector[]; runtimes: Record<string, boolean> }];
+  addConnector: [{ id: string; name: string; folder?: string | null }, McpOverview];
+  saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][] | null; previous?: string | null }, McpOverview];
+  removeMcpServer: [string, McpOverview];
+  trustMcpServer: [string, McpOverview];
+  setToolRule: [{ scope: string; rule: string | null }, McpOverview];
+  toolCalls: [{ search?: string; before?: number } | null, ToolCall[]];
+  answerApproval: [{ id: string; answer: "once" | "session" | "always" | "deny" }, null];
+  skills: [null, Skill[]];
+  setSkillEnabled: [{ name: string; enabled: boolean }, Skill[]];
+  draftSkill: [null, { name: string; description: string; body: string }];
+  saveSkill: [{ name: string; description: string; body: string; replace?: boolean }, Skill[]];
+  plugins: [null, PluginRecord[]];
+  inspectPlugin: [string, PluginSummary];
+  installPlugin: [{ folder: string; digest: string }, PluginSummary];
+  setPluginEnabled: [{ name: string; enabled: boolean }, PluginRecord[]];
+  removePlugin: [string, PluginRecord[]];
+  usage: [null, ProviderUsage[]];
+  refreshUsage: [string, Record<string, any>];
+  automations: [null, { automations: Automation[]; running: Record<string, number> }];
+  saveAutomation: [{ id?: number; draft: Draft }, Automation];
+  setAutomationPaused: [{ id: number; paused: boolean }, Automation];
+  runAutomation: [number, null];
+  stopAutomationRun: [number, { stopped: boolean }];
+  deleteAutomation: [number, { deleted: number }];
+  automationRuns: [{ automation?: number; limit?: number }, Run[]];
+  automationProposals: [number, Proposal[]];
+  confirmProposal: [{ id: number; grants: string[]; draft?: Draft }, Automation];
+  dismissProposal: [number, null];
+  usagePool: [null, PoolUsage];
+}
+
+export type PollSource = { kind: "url"; url: string } | { kind: "search"; query: string } | { kind: "tool"; tool: string; arguments: unknown };
+export type Trigger =
+  | { kind: "reminder"; at: string }
+  | { kind: "schedule"; cron: string }
+  | { kind: "files"; folder: string }
+  | { kind: "poll"; source: PollSource; everyMinutes: number };
+export interface Budget {
+  steps: number;
+  seconds: number;
+  tokens: number;
+  cost: number;
+  runsPerDay: number;
+}
+export interface Draft {
+  name: string;
+  instructions: string;
+  trigger: Trigger;
+  zone: string;
+  grants: string[];
+  budget: Budget;
+  notify: "always" | "problems" | "never";
+  missed: "once" | "skip";
+  /** A model for this automation; absent uses the chat's choice. */
+  model?: string;
+}
+export interface Run {
+  id: number;
+  automation: number;
+  started: string;
+  finished: string | null;
+  status: "running" | "waiting" | "done" | "failed" | "stopped" | "limit" | "skipped" | "missed";
+  cause: string;
+  output: string;
+  error: string;
+  ms: number;
+  tokens: number;
+  requests: number;
+  cost: number;
+  model: string;
+  message: number | null;
+}
+export interface Automation extends Draft {
+  id: number;
+  state: "active" | "paused";
+  reason: string;
+  failures: number;
+  nextRun: string | null;
+  lastRun: Run | null;
+  created: string;
+}
+export interface Proposal {
+  id: number;
+  draft: Draft;
+  asked: string[];
+  tainted: boolean;
+  state: "open" | "creating" | "created" | "dismissed";
+  automation: number | null;
+  nextRuns: string[];
+}
+export interface PoolMember {
+  model: string;
+  name: string;
+  provider: string;
+  left: number | null;
+  limit: number | null;
+  source: "measured" | "measured, shared" | "not reported";
+  resets: string | null;
+  countedToday: number;
+}
+export interface UsageWindow {
+  window: "session" | "five_hours" | "day" | "week";
+  label: string;
+  since: number;
+  requests: number;
+  rateLimited: number;
+  tokens: number;
+  tokensSource: "measured" | "estimated";
+  automationRequests: number;
+  automationTokens: number;
+}
+export interface PoolUsage {
+  pool: { members: PoolMember[]; left: number; limit: number; fraction: number | null; label: string };
+  windows: UsageWindow[];
+  windowsLabel: string;
+  history: { day: string; requests: number; rateLimited: number; tokens: number; tokensSource: string; automationRuns: number; automationRequests: number }[];
 }
 export type ActionName = keyof Actions;

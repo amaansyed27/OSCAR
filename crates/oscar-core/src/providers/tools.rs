@@ -7,8 +7,8 @@ use serde_json::{json, Map, Value};
 /// A tool the model may call, described by a JSON schema.
 #[derive(Clone, Debug, Serialize)]
 pub struct ToolSpec {
-    pub name: &'static str,
-    pub description: &'static str,
+    pub name: String,
+    pub description: String,
     pub parameters: Value,
 }
 

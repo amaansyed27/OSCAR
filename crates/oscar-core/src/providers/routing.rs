@@ -1,7 +1,7 @@
 //! Decides what kind of work a turn needs and which models suit it.
 use super::{Platform, Spec, Target};
 use crate::{
-    domain::{Fallback, Personalization, SearchMode},
+    domain::{Fallback, SearchMode},
     text::{count, re},
 };
 use anyhow::{anyhow, Result};
@@ -158,29 +158,15 @@ pub fn select_reasoning(spec: &Spec, choice: &str, decision: &Decision) -> Resul
     }
     Ok(Some(choice.into()))
 }
-pub fn personalization(p: &Personalization) -> String {
-    fn or<'a>(value: &'a str, fallback: &'a str) -> &'a str {
-        if value.is_empty() {
-            fallback
-        } else {
-            value
-        }
-    }
-    format!(
-        "About the owner, in their words: Name: {}. Background: {}. Projects: {}. Notes: {}\nHow they like replies: {}\nStyle: {}. Length: {}. Warmth: {}. Enthusiasm: {}. Humor: {}. Expressiveness: {}. Emoji: {}.",
-        p.name, p.background, p.projects, p.profile, p.instructions,
-        or(&p.style, "Default"), or(&p.length, "balanced"), or(&p.warmth, "balanced"),
-        or(&p.enthusiasm, "restrained"), or(&p.humor, "restrained"),
-        or(&p.expressiveness, "balanced"), or(&p.emoji, "rare"),
-    )
-}
 
 /// Providers that cannot charge an account without a payment method. On these, a free
 /// account is free whatever the list price says. Others can bill a key that holds credit.
 /// The context the live check uses; a model that passed it can read at least this much.
 pub const PROVEN_CONTEXT: usize = 8192;
 
-const CANNOT_BILL_FREE_ACCOUNTS: [&str; 4] = ["groq", "gemini", "nvidia", "ollama"];
+// Ollama Cloud left this list on 2026-11-27: its free plan is now pay-as-you-go with a $0
+// allowance, so only a known zero price counts as free there.
+const CANNOT_BILL_FREE_ACCOUNTS: [&str; 3] = ["groq", "gemini", "nvidia"];
 
 pub fn bills_free_accounts(provider: &str) -> bool {
     !CANNOT_BILL_FREE_ACCOUNTS.contains(&provider)
@@ -242,6 +228,13 @@ impl Platform {
                 || self
                     .credential(&spec.provider, credential.as_deref())
                     .is_err()
+            {
+                continue;
+            }
+            // A model resting on this key would only be refused again.
+            if credential
+                .as_deref()
+                .is_some_and(|id| self.limit_left(id, &spec.model).is_some())
             {
                 continue;
             }

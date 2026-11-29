@@ -38,7 +38,7 @@
 <div class="reply" class:streaming>
   {#each parts as part, i (part.kind === "view" ? `v${part.index}` : `${part.kind}${i}`)}
     {#if part.kind === "md"}
-      <div class="md" use:enhance={{ dark: app.theme === "dark", html: part.html, cite }}>{@html part.html}</div>
+      <div class="md" use:enhance={{ dark: app.theme === "dark", html: part.html, cite, open: streaming || id <= 0 ? undefined : (source, lang, n) => app.openCanvas(id, `${lang || "text"} ${n + 1}`, lang, source) }}>{@html part.html}</div>
     {:else if part.kind === "view"}
       {#if app.settings?.rich_ui === false}
         <pre><code>{part.source}</code></pre>
@@ -84,6 +84,7 @@
   .reply :global(pre code) { display: block; padding: 0 16px; font-family: "DM Mono", monospace; white-space: pre; }
   .reply :global(pre > code:first-child) { padding-top: 14px; }
   .reply :global(.code-bar) { position: sticky; left: 0; display: flex; justify-content: space-between; align-items: center; padding: 6px 8px 6px 16px; margin-bottom: 8px; border-bottom: 1px solid var(--rule); font-family: "DM Mono", monospace; font-size: 11.5px; color: var(--ink-3); }
+  .reply :global(.code-bar span + button) { margin-left: auto; }
   .reply :global(.code-bar button) { padding: 3px 8px; border-radius: 6px; font-size: 12px; color: var(--ink-2); }
   .reply :global(.code-bar button:hover) { background: var(--hover); color: var(--ink); }
   .md :global(table) { border-collapse: collapse; margin: 12px 0 16px; font-size: 14.5px; display: block; overflow-x: auto; }

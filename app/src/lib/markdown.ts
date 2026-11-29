@@ -4,7 +4,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 
-export type ViewType = "table" | "chart" | "comparison" | "timeline" | "calculator" | "checklist" | "slider";
+export type ViewType = "table" | "chart" | "comparison" | "timeline" | "calculator" | "checklist" | "slider" | "form" | "choices" | "explainer";
 export interface ViewSpec {
   version: 1;
   type: ViewType;
@@ -17,7 +17,7 @@ export type Piece =
   | { kind: "pending"; type: string }
   | { kind: "broken"; source: string };
 
-const TYPES: ViewType[] = ["table", "chart", "comparison", "timeline", "calculator", "checklist", "slider"];
+const TYPES: ViewType[] = ["table", "chart", "comparison", "timeline", "calculator", "checklist", "slider", "form", "choices", "explainer"];
 // Models sometimes label a view block `json`; such a block is a view only if it is one.
 const FENCE = /```(oscar-ui|json)[ \t]*\n([\s\S]*?)\n?```/g;
 
@@ -74,5 +74,5 @@ function view(source: string, index: number): Piece {
 
 /** A short noun for a view still being written: "Building a chart…" */
 export function viewNoun(type: string): string {
-  return ({ table: "table", chart: "chart", comparison: "comparison", timeline: "timeline", calculator: "calculator", checklist: "checklist", slider: "slider" } as Record<string, string>)[type] ?? "view";
+  return ({ table: "table", chart: "chart", comparison: "comparison", timeline: "timeline", calculator: "calculator", checklist: "checklist", slider: "slider", form: "form", choices: "choice", explainer: "explainer" } as Record<string, string>)[type] ?? "view";
 }

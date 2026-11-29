@@ -1,14 +1,27 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Activity, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Canvas, Activity, Automation, PoolUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
-export type Page = "conversation" | "memories" | "settings";
+export type Page = "conversation" | "memories" | "automations" | "tools" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
 
 export interface LiveStep {
   tool: string;
   label: string | null;
   ok: boolean | null;
+}
+export interface Approval {
+  id: string;
+  turn: number;
+  tool: string;
+  server: string;
+  arguments: string;
+  risk: Risk;
+  reason: string;
+  /** The automation whose unattended run is asking, if it is one. */
+  automation?: string;
+  /** When the request lapses, in ms since the epoch. */
+  until: number;
 }
 export interface Notice {
   kind: "error" | "limit" | "info";
@@ -26,7 +39,10 @@ class App {
   tasks = $state<Task[]>([]);
   rows = $state<Message[]>([]);
   details = $state<Record<number, ReplyDetails>>({});
-  streaming = $state<{ id: number; user: number; text: string; steps: LiveStep[] } | null>(null);
+  streaming = $state<{ id: number; user: number; text: string; steps: LiveStep[]; wait?: { provider: string; until: number } } | null>(null);
+  /** Ticks once a second while a reply waits out a provider's limit, so the countdown moves. */
+  clock = $state(Date.now());
+  #ticker: ReturnType<typeof setInterval> | null = null;
   typing = $state(false);
   notice = $state<Notice | null>(null);
   systemDark = $state(matchMedia("(prefers-color-scheme: dark)").matches);
@@ -34,6 +50,19 @@ class App {
   ready = $state(false);
   /** The model check's latest progress line, while it runs. */
   checking = $state<string | null>(null);
+  /** Tool calls waiting for the owner, keyed by request id. */
+  approvals = $state<Approval[]>([]);
+  usage = $state<ProviderUsage[]>([]);
+  /** Live readings for the Tools rail item and its sections. */
+  tools = $state({ ready: 0, skills: 0, calls: 0 });
+  automations = $state<Automation[]>([]);
+  /** Automation id → the run going now. */
+  running = $state<Record<string, number>>({});
+  /** A run a toast or the tray asked to show; the Automations page opens it. */
+  openRun = $state<{ automation: number; run: number } | null>(null);
+  pool = $state<PoolUsage | null>(null);
+  /** Which Settings section to open next (the rail's usage meter opens Usage). */
+  settingsSection = $state<string | null>(null);
   #api!: Bridge;
 
   get theme(): "light" | "dark" {
@@ -44,6 +73,8 @@ class App {
     return this.streaming !== null;
   }
   get orb(): OrbState {
+    if (this.approvals.length) return "waiting";
+    if (this.limitLeft) return "waiting";
     if (this.notice?.kind === "limit") return "waiting";
     if (this.notice?.kind === "error") return "error";
     const s = this.streaming;
@@ -52,6 +83,11 @@ class App {
       return s.text ? "writing" : "thinking";
     }
     return this.typing ? "listening" : "idle";
+  }
+  /** Seconds left in a provider's rate-limit pause, while the live reply waits it out. */
+  get limitLeft(): number {
+    const w = this.streaming?.wait;
+    return w ? Math.max(0, Math.ceil((w.until - this.clock) / 1000)) : 0;
   }
   /** What the Orb would say about itself. */
   get narration(): string {
@@ -66,6 +102,8 @@ class App {
         return used ? `Writing from ${used} memories` : "Writing";
       }
       case "waiting":
+        if (this.approvals.length) return "Waiting for your answer";
+        if (this.limitLeft) return `Waiting for ${this.streaming!.wait!.provider.replace(/\s*Cloud$/, "")}'s limit, ~${this.limitLeft} s`;
         return "Waiting for the free limit";
       case "error":
         return "Something went wrong";
@@ -99,15 +137,38 @@ class App {
       this.notice = { kind: "limit", text: "GroqCloud's free limit is used up for a moment.", retry: failed.id, seconds: 42 };
     else if (failed) this.notice = { kind: "error", text: "That reply didn't finish.", retry: failed.id };
     this.ready = true;
+    void this.loadUsage();
+    void this.loadTools();
+    void this.loadAutomations();
+    void this.loadPool();
+  }
+  async loadAutomations() {
+    const a = await this.call("automations", null).catch(() => null);
+    if (a) Object.assign(this, { automations: a.automations, running: a.running });
+  }
+  /** The free pool and OSCAR's own windows. */
+  async loadPool() {
+    this.pool = await this.call("usagePool", null).catch(() => this.pool);
+  }
+  /** What the Automations rail item says: who needs the owner, else when the next run is. */
+  get automationsReading(): string {
+    if (this.approvals.some((a) => a.automation)) return "needs you";
+    const running = Object.keys(this.running).length;
+    if (running) return `${running} running`;
+    const next = this.automations.filter((a) => a.state === "active" && a.nextRun).map((a) => utc(a.nextRun!)).sort((a, b) => +a - +b)[0];
+    if (next) return next.toDateString() === new Date().toDateString() ? next.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : next.toLocaleDateString(undefined, { weekday: "short" });
+    return this.automations.length ? `${this.automations.length}` : "";
   }
   async loadDetails(id: number) {
     const d = await this.#api.call("responseDetails", id).catch(() => null);
     if (d) this.details[id] = d;
   }
-  async send(text: string, attachments: string[] = [], retryId?: number) {
+  async send(text: string, attachments: string[] = [], retryId?: number, more: { edits?: number; model?: string; aside?: number } = {}) {
     this.notice = null;
     try {
-      await this.#api.call("send", { text, attachments, retryId });
+      await this.#api.call("send", { text, attachments, retryId, ...more });
+      // An edit or a regeneration set earlier turns aside: show them folded.
+      if (more.edits) await this.reloadRows();
     } catch (e) {
       const message = (e as Error).message;
       const seconds = Number(message.match(/(\d+) seconds?/)?.[1]);
@@ -119,6 +180,42 @@ class App {
           : { kind: "error", text: message, retry: user?.id };
       this.streaming = null;
     }
+  }
+  /** A piece of a reply open beside the conversation, with its versions (newest first). */
+  canvas = $state<Canvas | null>(null);
+  /** Set by the open canvas: saves its unsaved text, false if that failed. */
+  canvasFlush: (() => Promise<boolean>) | null = null;
+  async openCanvas(reply: number, title: string, lang: string, content: string) {
+    if (this.canvasFlush && !(await this.canvasFlush())) return;
+    this.canvas = await this.#api.call("canvasOpen", { reply, title, lang, content });
+  }
+  /** Text a page or tool offered for the composer; the composer takes it and clears it. */
+  prefill = $state("");
+  async saveCanvas(content: string, note: string) {
+    if (this.canvas) this.canvas = await this.#api.call("canvasSave", { canvas: this.canvas.id, content, note });
+  }
+  /** Asks about a reply as an aside (kept, out of chat context) and returns the answer. */
+  async ask(text: string, about: number): Promise<string> {
+    const r = await this.#api.call("send", { text, attachments: [], aside: about });
+    void this.loadDetails(r.assistant.id);
+    return r.assistant.content;
+  }
+  /** Re-reads the window's messages (after turns were set aside or restored). */
+  async reloadRows() {
+    this.rows = await this.#api.call("history", { visible: true });
+  }
+  /** Sets aside everything after this reply, to carry on from it. */
+  async branch(reply: number) {
+    await this.#api.call("branch", reply);
+    await this.reloadRows();
+  }
+  async restore(by: number) {
+    await this.#api.call("restoreSuperseded", by);
+    await this.reloadRows();
+  }
+  async exportChat(): Promise<string> {
+    const md = await this.#api.call("exportMarkdown", null);
+    return (await bridge).download(`OSCAR conversation ${new Date().toISOString().slice(0, 10)}.md`, md);
   }
   stop() {
     void this.#api.call("cancel", null);
@@ -135,6 +232,13 @@ class App {
   openLink(url: string) {
     this.#api.openLink(url);
   }
+  /** Saves a file into Downloads and shows it in Explorer. */
+  async download(name: string, content: string) {
+    return (await bridge).download(name, content);
+  }
+  async autostart(enabled?: boolean) {
+    return (await bridge).autostart(enabled);
+  }
   async refresh() {
     const [models, providers, status, settings] = await Promise.all([
       this.call("cloudModels", null),
@@ -144,9 +248,42 @@ class App {
     ]);
     Object.assign(this, { models, providers, status, settings });
   }
+  get usageReading(): string {
+    const models = this.usage.flatMap((p) => p.keys.flatMap((k) => k.models));
+    const waiting = this.usage.flatMap((p) => p.keys).filter((k) => k.cooldownSeconds).length + models.filter((m) => m.cooldown_seconds).length;
+    if (waiting) return `${waiting} cooling down`;
+    const today = models.reduce((n, m) => n + m.day, 0);
+    return today ? `${today} today` : "";
+  }
+  async loadTools() {
+    const [mcp, skills, calls] = await Promise.all([
+      this.call("mcpServers", null).catch(() => null),
+      this.call("skills", null).catch(() => []),
+      this.call("toolCalls", {}).catch(() => []),
+    ]);
+    const today = new Date().toDateString();
+    this.tools = {
+      ready: mcp?.status.filter((s) => s.state === "ready" || s.state === "stopped").length ?? 0,
+      skills: skills.filter((s) => s.enabled && !s.problem).length,
+      calls: calls.filter((c) => utc(c.created).toDateString() === today).length,
+    };
+  }
+  async loadUsage() {
+    this.usage = await this.call("usage", null).catch(() => this.usage);
+  }
+  async answer(id: string, answer: "once" | "session" | "always" | "deny") {
+    this.approvals = this.approvals.filter((a) => a.id !== id);
+    await this.#api.call("answerApproval", { id, answer }).catch(() => {});
+  }
   togglePin() {
     this.railPinned = !this.railPinned;
     localWrite("oscar.rail", this.railPinned ? "pinned" : "");
+  }
+
+  #endWait() {
+    if (this.streaming) this.streaming.wait = undefined;
+    if (this.#ticker) clearInterval(this.#ticker);
+    this.#ticker = null;
   }
 
   #on(e: OscarEvent) {
@@ -158,7 +295,19 @@ class App {
         this.streaming = { id: e.id, user: e.user, text: "", steps: [] };
         break;
       case "delta":
-        if (this.streaming?.id === e.id) this.streaming.text += e.chunk;
+        if (this.streaming?.id === e.id) {
+          this.streaming.text += e.chunk;
+          this.#endWait();
+        }
+        break;
+      case "waiting":
+        if (this.streaming?.id !== e.id) break;
+        this.streaming.wait = { provider: e.provider, until: Date.now() + e.seconds * 1000 };
+        this.clock = Date.now();
+        this.#ticker ??= setInterval(() => {
+          this.clock = Date.now();
+          if (!this.limitLeft) this.#endWait();
+        }, 1000);
         break;
       case "revise":
         if (this.streaming?.id === e.id) this.streaming.text = "";
@@ -173,26 +322,61 @@ class App {
         break;
       }
       case "complete":
+        this.#endWait();
         this.rows = [...this.rows.filter((r) => r.id !== e.user.id && r.id !== e.assistant.id), e.user, e.assistant];
         this.streaming = null;
         void this.loadDetails(e.assistant.id);
         void this.#api.call("tasks", null).then((t) => (this.tasks = t)).catch(() => {});
+        void this.loadUsage();
+        void this.loadTools();
+        void this.loadPool();
+        void this.loadAutomations();
         break;
       case "memory":
         void this.#api.call("status", null).then((s) => (this.status = s)).catch(() => {});
+        // Only the recall reading changes underneath; a late reply must not undo a choice.
+        void this.#api
+          .call("settings", null)
+          .then((s) => {
+            if (this.settings) this.settings = { ...this.settings, recall: s.recall };
+          })
+          .catch(() => {});
         break;
       case "maintenance-error":
         break;
       case "checking":
         this.checking = e.message;
         break;
+      case "approval": {
+        const { type: _, seconds, ...rest } = e;
+        this.approvals = [...this.approvals, { ...rest, until: Date.now() + seconds * 1000 }];
+        break;
+      }
+      case "automation-run":
+        void this.loadAutomations();
+        if (!["running", "waiting"].includes(e.status)) void this.loadPool();
+        break;
+      case "initiated":
+        this.rows = [...this.rows.filter((r) => r.id !== e.message.id), e.message];
+        break;
+      case "open-run":
+        this.page = "automations";
+        this.openRun = e.automation ? { automation: e.automation, run: e.run } : null;
+        break;
+      case "notify":
+        break;
+      case "approval-end":
+        this.approvals = this.approvals.filter((a) => a.id !== e.id);
+        break;
     }
   }
 }
 
 function toolPhrase(tool: string): string {
+  const external = tool.match(/^mcp__.+?__(.+)$/);
+  if (external) return `Using ${external[1]}`;
   return (
-    { recall: "Searching memory", change_memory: "Updating memory", search_web: "Searching the web", read_document: "Reading the file", look_at: "Looking at the image" } as Record<string, string>
+    { recall: "Searching memory", change_memory: "Updating memory", search_web: "Searching the web", read_document: "Reading the file", look_at: "Looking at the image", use_skill: "Reading a skill", read_skill_file: "Reading a skill file", run_skill_script: "Running a skill script" } as Record<string, string>
   )[tool] ?? "Working";
 }
 export function stepLabel(step: LiveStep | Activity): string {
@@ -214,3 +398,7 @@ function localWrite(key: string, value: string) {
 }
 
 export const app = new App();
+/** SQLite writes times in UTC without saying so. */
+export function utc(stamp: string): Date {
+  return new Date(/[zZ+]/.test(stamp.slice(10)) ? stamp : `${stamp.replace(" ", "T")}Z`);
+}

@@ -12,6 +12,9 @@
   import Timeline from "./Timeline.svelte";
   import Calculator from "./Calculator.svelte";
   import Slider from "./Slider.svelte";
+  import Form from "./Form.svelte";
+  import Choices from "./Choices.svelte";
+  import Explainer from "./Explainer.svelte";
 
   let { spec, message, index, source }: { spec: ViewSpec; message: number; index: number; source: string } = $props();
   let saved = $state<Record<string, unknown> | null>(null);
@@ -28,7 +31,7 @@
     clearTimeout(timer);
     timer = setTimeout(() => app.call("saveComponentState", { message, component, state }).catch(() => {}), 250);
   }
-  const views = { table: Table, comparison: Table, chart: Chart, checklist: Checklist, timeline: Timeline, calculator: Calculator, slider: Slider };
+  const views = { table: Table, comparison: Table, chart: Chart, checklist: Checklist, timeline: Timeline, calculator: Calculator, slider: Slider, form: Form, choices: Choices, explainer: Explainer };
   const View = $derived(views[spec.type]);
 </script>
 

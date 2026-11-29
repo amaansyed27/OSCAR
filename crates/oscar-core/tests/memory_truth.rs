@@ -753,3 +753,134 @@ async fn switching_to_a_model_without_the_chosen_reasoning_level_lets_the_model_
     let reply = rt.send(say("Hello there.")).await.unwrap();
     assert_eq!(reply.assistant.content, "Noted.");
 }
+
+#[test]
+fn a_date_correction_keeps_the_seat_it_did_not_change() {
+    let (_d, s) = fresh();
+    let old = learn(
+        &s,
+        "travel.kochi_flight",
+        "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+        "",
+    );
+    let new = correct(
+        &s,
+        "travel.kochi_flight",
+        old,
+        "Correction: the Kochi flight moved to 16 December, same flight number.",
+        "",
+    );
+    bury(&s);
+    let seen = recall(&s, "Which seat do I have on the Kochi flight?");
+    assert!(seen.contains("21A"), "the unchanged seat was lost: {seen}");
+    assert!(
+        seen.contains("6E-532"),
+        "the unchanged flight number was lost"
+    );
+    assert!(seen.contains("16 December"));
+    assert!(!seen.contains("14 December"), "the old date came back");
+    // The memory itself carries the whole updated fact, not only the change.
+    let m = s.active_memory(new).unwrap();
+    assert!(
+        m.statement.contains("21A") && m.statement.contains("16 December"),
+        "{}",
+        m.statement
+    );
+}
+
+#[test]
+fn an_unclear_correction_still_retires_the_whole_old_fact() {
+    let (_d, s) = fresh();
+    let old = learn(
+        &s,
+        "travel.kochi_flight",
+        "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+        "",
+    );
+    correct(
+        &s,
+        "travel.kochi_flight",
+        old,
+        "Correction: it is now Air India AI-681 on 16 December, seat 3C.",
+        "",
+    );
+    bury(&s);
+    let seen = recall(&s, "Kochi flight seat and date");
+    for stale in ["14 December", "6E-532", "21A"] {
+        assert!(!seen.contains(stale), "{stale} came back");
+    }
+}
+
+#[test]
+fn a_correction_that_changes_words_as_well_as_a_number_retires_the_whole_fact() {
+    let (_d, s) = fresh();
+    let old = learn(
+        &s,
+        "hardware.laptop",
+        "My laptop is an HP OMEN with an RTX 5060.",
+        "",
+    );
+    // A reply written with that memory in view, as a turn records it.
+    let said = reply(&s, "You use an HP OMEN laptop.");
+    s.note_memories(said, &[old]).unwrap();
+    correct(
+        &s,
+        "hardware.laptop",
+        old,
+        "My laptop is a ThinkPad with an RTX 5070.",
+        "",
+    );
+    bury(&s);
+    let seen = recall(&s, "Which laptop do I have?");
+    assert!(seen.contains("ThinkPad"), "{seen}");
+    assert!(!seen.contains("OMEN"), "the old laptop came back: {seen}");
+}
+
+#[test]
+fn switching_airline_does_not_carry_the_old_flight_into_the_new_fact() {
+    let (_d, s) = fresh();
+    let old = learn(
+        &s,
+        "travel.kochi_flight",
+        "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+        "",
+    );
+    let new = correct(
+        &s,
+        "travel.kochi_flight",
+        old,
+        "Correction: I switched to Air India, now 16 December.",
+        "",
+    );
+    bury(&s);
+    let seen = recall(&s, "Kochi flight airline and date");
+    assert!(seen.contains("Air India"), "{seen}");
+    for stale in ["IndiGo", "6E-532", "14 December"] {
+        assert!(!seen.contains(stale), "{stale} came back: {seen}");
+    }
+    let m = s.active_memory(new).unwrap();
+    assert!(!m.statement.contains("IndiGo"), "{}", m.statement);
+}
+
+#[test]
+fn a_date_correction_keeps_the_seat_even_when_the_old_value_held_all_of_it() {
+    let (_d, s) = fresh();
+    let old = learn(
+        &s,
+        "travel.kochi_flight",
+        "Booked the Kochi flight for 14 December, IndiGo 6E-532, seat 21A.",
+        "14 December, IndiGo 6E-532, seat 21A",
+    );
+    correct(
+        &s,
+        "travel.kochi_flight",
+        old,
+        "Correction: the Kochi flight moved to 16 December, same flight number.",
+        "16 December",
+    );
+    bury(&s);
+    let seen = recall(&s, "Which seat do I have on the Kochi flight?");
+    assert!(seen.contains("21A"), "the unchanged seat was lost: {seen}");
+    assert!(seen.contains("16 December"));
+    assert!(!seen.contains("14 December"), "the old date came back");
+}

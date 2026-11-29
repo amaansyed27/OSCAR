@@ -1,14 +1,25 @@
 //! OSCAR: one identity, one memory, any surface. Nothing here knows about a window.
 pub mod action;
+pub mod automations;
 mod background;
+pub mod catalog;
 mod compact;
+pub mod connections;
 pub mod context;
 pub mod documents;
 pub mod domain;
+pub mod embed;
 pub mod event;
+mod index;
 pub mod learn;
+pub mod mcp;
+pub mod offer;
+pub mod permission;
+pub mod personal;
+pub mod plugins;
 pub mod providers;
 pub mod runtime;
+pub mod skills;
 pub mod store;
 pub mod text;
 pub mod turn;

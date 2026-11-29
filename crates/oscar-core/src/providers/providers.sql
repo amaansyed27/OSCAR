@@ -17,4 +17,7 @@ CREATE TABLE IF NOT EXISTS model_checks(model TEXT NOT NULL, credential TEXT NOT
 -- What a provider last said was left, per key and model.
 CREATE TABLE IF NOT EXISTS quota(credential TEXT NOT NULL, model TEXT NOT NULL, requests_left INTEGER, requests_limit INTEGER, tokens_left INTEGER, tokens_limit INTEGER, resets TEXT, updated INTEGER NOT NULL, PRIMARY KEY(credential,model));
 -- A rate limit on one model, for one key. Free tiers limit each model separately.
+-- One row per request OSCAR made: what it cost and how the provider answered.
+CREATE TABLE IF NOT EXISTS usage_ledger(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, provider TEXT NOT NULL, credential TEXT NOT NULL, model TEXT NOT NULL, status INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL, measured INTEGER NOT NULL, retry INTEGER);
+CREATE INDEX IF NOT EXISTS usage_ledger_key ON usage_ledger(credential, at);
 CREATE TABLE IF NOT EXISTS model_cooldowns(credential TEXT NOT NULL, model TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(credential,model));

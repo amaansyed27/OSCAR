@@ -2,7 +2,7 @@
 // into any state with ?scene= so every state can be seen and screenshotted.
 // The people, places and numbers are fictional fixtures, not the owner's data.
 import type { Bridge } from "./bridge";
-import type { Actions, CatalogModel, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
+import type { Actions, Automation, CatalogModel, Draft, PoolUsage, Proposal, Run, McpOverview, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
 
 const scene = new URLSearchParams(location.search).get("scene") ?? "chat";
 const day = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString();
@@ -187,14 +187,135 @@ const providers: Provider[] = [
 let settings: Settings = {
   model: "groq::openai/gpt-oss-120b", reasoning: "low", waterfall: [], waterfall_profiles: [], spending_ceiling: "",
   search_mode: "auto", search_paid_credits: "0", rich_ui: true, theme: "system", learn: true,
-  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, inputTokens: 16000,
+  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
+  recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
 };
+
+const mcp: McpOverview = {
+  servers: [{ name: "filesystem", transport: { kind: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "D:\notes"], env: {} }, enabled: true, secrets: [] }],
+  status: [{ name: "filesystem", state: "ready", tools: ["read_text_file", "write_file", "list_directory"], reports: "secure-filesystem-server 0.2.0", problem: "", scopes: ["mcp__filesystem__read_text_file", "mcp__filesystem__write_file", "mcp__filesystem__list_directory"] }],
+  rules: [],
+  mode: "secure",
+};
+
+// Automations, for layout only (fictional): the desktop tests use the real core.
+const zone = "Asia/Kolkata";
+const budget = { steps: 4, seconds: 120, tokens: 40000, cost: 0, runsPerDay: 24 };
+const soon = (h: number) => new Date(Date.now() + h * 3600e3).toISOString();
+const ago = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
+const runsMock: Run[] = [];
+const runOf = (automation: number, hours: number, status: Run["status"], output: string, extra: Partial<Run> = {}): Run => {
+  const r: Run = { id: runsMock.length + 1, automation, started: ago(hours), finished: ago(hours - 0.01), status, cause: "schedule", output, error: "", ms: 8400, tokens: 3120, requests: 2, cost: 0, model: "groq::openai/gpt-oss-120b", message: null, ...extra };
+  runsMock.unshift(r);
+  return r;
+};
+const autos: Automation[] = scene === "empty" || scene === "automations-empty" ? [] : [
+  { id: 1, name: "Morning brief", instructions: "Summarise what is due this week from my notes folder and anything new in the hackathon channel.", trigger: { kind: "schedule", cron: "0 8 * * 1-5" }, zone, grants: [], budget, notify: "always", missed: "once", state: "active", reason: "", failures: 0, nextRun: soon(6.2), lastRun: null, created: ago(80) },
+  { id: 2, name: "Bus pass", instructions: "Renew the bus pass before it lapses.", trigger: { kind: "reminder", at: soon(30).slice(0, 16) }, zone, grants: [], budget, notify: "always", missed: "once", state: "active", reason: "", failures: 0, nextRun: soon(30), lastRun: null, created: ago(10) },
+  { id: 3, name: "Thesis folder", instructions: "When a chapter changes, list what changed and note any TODOs added.", trigger: { kind: "files", folder: "D:\\notes\\thesis" }, zone, grants: ["mcp__filesystem__write_file"], budget, notify: "problems", missed: "skip", state: "active", reason: "", failures: 0, nextRun: null, lastRun: null, created: ago(50) },
+  { id: 4, name: "Course page", instructions: "Tell me what changed on the course page.", trigger: { kind: "poll", source: { kind: "url", url: "https://example.edu/cse4010/announcements" }, everyMinutes: 60 }, zone, grants: [], budget, notify: "always", missed: "once", state: "paused", reason: "Paused after 3 failed runs in a row. The last one said: the page answered 503.", failures: 3, nextRun: null, lastRun: null, created: ago(120) },
+];
+if (autos.length) {
+  runOf(4, 26, "failed", "", { error: "The page answered 503.", ms: 1200, tokens: 0, requests: 0 });
+  runOf(3, 20, "done", "Chapter 3 changed: two paragraphs in 3.2 rewritten, one TODO added (cite the low-light benchmark).", { cause: "change" });
+  runOf(1, 24, "done", "Due this week: related-work chapter (Fri), hackathon demo upload (Sun).");
+  runOf(1, 0.5, "skipped", "", { error: "Deferred: the free pool is low (41 of 300 requests left, measured), so chat keeps the rest.", ms: 0, tokens: 0, requests: 0, cause: "manual" });
+  for (const a of autos) a.lastRun = runsMock.find((r) => r.automation === a.id) ?? null;
+}
+type Card = Proposal & { message: number };
+const proposals: Card[] = [];
+const low = scene === "pool-low";
+const pool: PoolUsage = {
+  pool: {
+    members: [
+      { model: "groq::openai/gpt-oss-120b", name: "GPT-OSS 120B", provider: "groq", left: low ? 80 : 912, limit: 1000, source: "measured", resets: "2h14m", countedToday: 88 },
+      { model: "groq::llama-3.3-70b-versatile", name: "Llama 3.3 70B", provider: "groq", left: low ? 55 : 960, limit: 1000, source: "measured", resets: "2h14m", countedToday: 40 },
+      { model: "openrouter::deepseek/deepseek-chat:free", name: "DeepSeek V3", provider: "openrouter", left: low ? 5 : 37, limit: 50, source: "measured, shared", resets: "daily", countedToday: 13 },
+      { model: "nvidia::mistralai/mistral-large-4", name: "Mistral Large 4", provider: "nvidia", left: null, limit: null, source: "not reported", resets: null, countedToday: 21 },
+    ],
+    left: low ? 140 : 1909,
+    limit: 2050,
+    fraction: (low ? 140 : 1909) / 2050,
+    label: "measured: what providers reported is left today",
+  },
+  windows: [
+    { window: "session", label: "Since OSCAR opened", since: 0, requests: 24, rateLimited: 0, tokens: 61200, tokensSource: "measured", automationRequests: 4, automationTokens: 9100 },
+    { window: "five_hours", label: "Last 5 hours", since: 0, requests: 31, rateLimited: 1, tokens: 80400, tokensSource: "measured", automationRequests: 4, automationTokens: 9100 },
+    { window: "day", label: "Last 24 hours", since: 0, requests: 162, rateLimited: 3, tokens: 402000, tokensSource: "estimated", automationRequests: 18, automationTokens: 41000 },
+    { window: "week", label: "Last 7 days", since: 0, requests: 640, rateLimited: 9, tokens: 1520000, tokensSource: "estimated", automationRequests: 70, automationTokens: 160000 },
+  ],
+  windowsLabel: "OSCAR's own windows, counted from its ledger, not the providers' windows",
+  history: [162, 140, 98, 0, 120, 75, 44, 88, 130].map((requests, i) => ({
+    day: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), requests, rateLimited: [3, 1, 0, 0, 2, 0, 0, 1, 2][i] ?? 0,
+    tokens: requests * 2480, tokensSource: "measured", automationRuns: Math.round(requests / 28), automationRequests: Math.round(requests / 9),
+  })),
+};
+const saveAuto = (s: { id?: number; draft: Draft }): Automation => {
+  const old = autos.find((a) => a.id === s.id);
+  const next = s.draft.trigger.kind === "schedule" || s.draft.trigger.kind === "reminder" ? soon(12) : null;
+  if (old) return Object.assign(old, s.draft, { nextRun: next, failures: 0 });
+  const a: Automation = { ...s.draft, id: autos.length + 1, state: "active", reason: "", failures: 0, nextRun: next, lastRun: null, created: new Date().toISOString() };
+  autos.push(a);
+  return a;
+};
+const automationHandlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actions[A][1] } = {
+  automations: () => ({ automations: autos, running: {} }),
+  automationRuns: (q) => runsMock.filter((r) => !q.automation || r.automation === q.automation).slice(0, q.limit ?? 40),
+  saveAutomation: saveAuto,
+  setAutomationPaused: (p) => {
+    const a = autos.find((x) => x.id === p.id)!;
+    return Object.assign(a, { state: p.paused ? "paused" : "active", reason: p.paused ? "Paused by you." : "", failures: 0 } as const);
+  },
+  runAutomation: (id) => {
+    const a = autos.find((x) => x.id === id)!;
+    emit({ type: "automation-run", automation: id, run: 0, status: "running" });
+    setTimeout(() => {
+      a.lastRun = runOf(id, 0, "done", "Nothing new since the last run.", { cause: "manual", ms: 5200 });
+      emit({ type: "automation-run", automation: id, run: a.lastRun.id, status: "done" });
+    }, 1400);
+    return null;
+  },
+  stopAutomationRun: () => ({ stopped: false }),
+  deleteAutomation: (id) => {
+    autos.splice(autos.findIndex((a) => a.id === id), 1);
+    return { deleted: id };
+  },
+  automationProposals: (message) => proposals.filter((p) => p.message === message),
+  confirmProposal: (c) => {
+    const p = proposals.find((x) => x.id === c.id)!;
+    const a = saveAuto({ draft: { ...(c.draft ?? p.draft), grants: c.grants.filter((g) => p.asked.includes(g)) } });
+    Object.assign(p, { state: "created", automation: a.id });
+    return a;
+  },
+  dismissProposal: (id) => {
+    const p = proposals.find((x) => x.id === id);
+    if (p) p.state = "dismissed";
+    return null;
+  },
+  usagePool: () => pool,
+};
+/** A reply that proposed an automation, as the model would. */
+function proposeInChat(draft: Draft, asked: string[], message: number) {
+  const at = (i: number) => new Date(Date.now() + (i + 0.7) * 864e5).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  proposals.push({ id: proposals.length + 1, draft, asked, tainted: false, state: "open", automation: null, nextRuns: [at(0), at(1), at(2)], message });
+}
+if (scene === "propose") {
+  say("user", "Every weekday at 8, check my notes folder for anything due this week and tell me. Also tidy the TODO list file if it's messy.", new Date(Date.now() - 60e3).toISOString());
+  const r = say("assistant", "I can set that up. The card below shows exactly what would run and when. It only runs while OSCAR is open on this PC, and it won't touch your TODO file unless you tick that.", new Date().toISOString());
+  details.set(r.id, { activity: [{ tool: "propose_automation", label: "Proposed an automation: Weekday notes check", ok: true }], usage: { provider: "groq", model: "openai/gpt-oss-120b", prompt_tokens: 3300, completion_tokens: 140, estimated_cost: 0 } });
+  proposeInChat(
+    { name: "Weekday notes check", instructions: "Look through my notes folder for anything due this week and tell me what's due. If the TODO list is messy, tidy it.", trigger: { kind: "schedule", cron: "0 8 * * 1-5" }, zone, grants: [], budget, notify: "always", missed: "once" },
+    ["mcp__filesystem__write_file"],
+    r.id,
+  );
+}
 
 const listeners = new Set<(e: OscarEvent) => void>();
 const emit = (e: OscarEvent) => listeners.forEach((l) => l(e));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let stopped = false;
+let launchAtLogin = false;
 
 async function reply(user: Message): Promise<Message> {
   stopped = false;
@@ -290,6 +411,11 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     return { verified: models.filter((m) => m.verified).length };
   },
   clearChat: () => ({ boundary: nextId }),
+  branch: () => ({ setAside: 0 }),
+  restoreSuperseded: () => ({ restored: 0 }),
+  exportMarkdown: () => "# OSCAR conversation\n",
+  canvasOpen: (a) => ({ id: 1, reply: a.reply, title: a.title, lang: a.lang, versions: [{ id: 1, content: a.content, note: "From the reply", at: new Date().toISOString() }] }),
+  canvasSave: (a) => ({ id: a.canvas, reply: 0, title: "draft", lang: "", versions: [{ id: 2, content: a.content, note: a.note, at: new Date().toISOString() }] }),
   source: (id) => messages.find((m) => m.id === id) ?? null,
   send: async (arg) => {
     if (scene === "limited") throw new Error("GroqCloud is rate limited; retry after 42 seconds.");
@@ -297,6 +423,20 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     const assistant = await reply(user);
     return { user, assistant };
   },
+  // Tools, for layout only: the desktop tests and screenshots use the real core.
+  mcpServers: () => mcp,
+  connectors: () => ({ connectors: [
+    { id: "filesystem", name: "Files", summary: "Read and change files in one folder you choose.", runtime: "node", command: "npx", args: [], needs_folder: true, license: "MIT" },
+    { id: "memory", name: "Knowledge graph", summary: "A separate notebook of entities and relations.", runtime: "node", command: "npx", args: [], needs_folder: false, license: "MIT" },
+    { id: "fetch", name: "Fetch", summary: "Read a web page as text.", runtime: "python", command: "uvx", args: [], needs_folder: false, license: "MIT" },
+  ], runtimes: { node: true, python: false } }),
+  setToolRule: (r) => ((mcp.rules = [...mcp.rules.filter((x) => x.scope !== r.scope), ...(r.rule ? [{ scope: r.scope, rule: r.rule as "allow" }] : [])]), mcp),
+  toolCalls: () => [],
+  skills: () => [],
+  plugins: () => [],
+  usage: () => [],
+  ...automationHandlers,
+  answerApproval: () => null,
   importAttachment: (f) => ({ id: crypto.randomUUID(), name: f.name, mime: "application/octet-stream", bytes: Math.round(f.data.length * 0.75), chunks: 1 }),
 };
 
@@ -320,6 +460,13 @@ export function mock(): Bridge {
     },
     openLink(url) {
       window.open(url, "_blank", "noopener");
+    },
+    async autostart(enabled) {
+      if (enabled !== undefined) launchAtLogin = enabled;
+      return launchAtLogin;
+    },
+    async download(name) {
+      return `Downloads/${name}`;
     },
   };
 }

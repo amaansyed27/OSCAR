@@ -15,6 +15,22 @@ pub enum Action {
     Send(SendMessage),
     Cancel,
     ClearChat,
+    /// Continue from this reply: what came after it is set aside, recoverably.
+    Branch(i64),
+    /// Brings back what a message set aside.
+    RestoreSuperseded(i64),
+    /// The conversation in the window as Markdown.
+    ExportMarkdown,
+    /// Opens a piece of a reply in the canvas (made with its first version if new).
+    CanvasOpen(CanvasOpen),
+    /// Saves a canvas version; restoring is saving an old version's text again.
+    CanvasSave(CanvasSave),
+    /// The HTML of an MCP App page a tool named.
+    AppPage(AppPage),
+    /// A saved version of an HTML canvas, for its sandboxed preview.
+    CanvasPage(CanvasPage),
+    /// A tool call an MCP App page asked for; it goes through the permission check.
+    AppCall(AppCall),
     #[serde(deserialize_with = "or_default")]
     History(HistoryQuery),
     Around(i64),
@@ -37,6 +53,10 @@ pub enum Action {
     Maintenance,
     /// Unfinished work, newest first.
     Tasks,
+    /// Each key's use and what is left, with where every figure came from.
+    Usage,
+    /// Asks a provider with a usage endpoint for its own figures.
+    RefreshUsage(String),
     Diagnostics,
 
     // Attachments
@@ -60,6 +80,110 @@ pub enum Action {
     /// Live, free-only checks of keys and models. Slow; reports progress as events.
     #[serde(deserialize_with = "or_default")]
     CheckModels(CheckModels),
+
+    // Connections and tool permissions
+    McpServers,
+    /// The tested connectors and whether this computer can run them.
+    Connectors,
+    AddConnector(AddConnector),
+    SaveMcpServer(crate::store::ServerForm),
+    RemoveMcpServer(String),
+    TrustMcpServer(String),
+
+    // Automations
+    Automations,
+    UsagePool,
+    SaveAutomation(crate::automations::Save),
+    SetAutomationPaused(AutomationPause),
+    /// Starts a run now; its progress arrives as events.
+    RunAutomation(i64),
+    /// Stops the automation's current run.
+    StopAutomationRun(i64),
+    DeleteAutomation(i64),
+    AutomationRuns(RunsQuery),
+    /// The confirmation cards a reply carries.
+    AutomationProposals(i64),
+    ConfirmProposal(ConfirmProposal),
+    DismissProposal(i64),
+    /// Debug builds only: moves the automation clock forward, as if the PC had slept.
+    JumpClock(i64),
+    /// What a message would carry in MCP tool schemas: estimated tokens as given and as sent.
+    ToolBudget(String),
+    SetToolRule(ToolRule),
+    #[serde(deserialize_with = "or_default")]
+    ToolCalls(ToolCallQuery),
+    AnswerApproval(crate::connections::ApprovalAnswer),
+
+    // Skills and plugins
+    Skills,
+    SetSkillEnabled(Toggle),
+    /// A draft from the recent conversation; saved only through SaveSkill.
+    DraftSkill,
+    SaveSkill(crate::skills::SkillForm),
+    Plugins,
+    /// What a plugin folder would bring, before installing it.
+    InspectPlugin(String),
+    /// Installs what was reviewed: the digest is the one the review showed.
+    InstallPlugin(crate::plugins::InstallForm),
+    SetPluginEnabled(Toggle),
+    RemovePlugin(String),
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Toggle {
+    pub name: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddConnector {
+    pub id: String,
+    /// The server name to save it under.
+    pub name: String,
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AutomationPause {
+    pub id: i64,
+    pub paused: bool,
+}
+#[derive(Debug, Deserialize)]
+pub struct ConfirmProposal {
+    pub id: i64,
+    /// The tools the owner ticked, from those the proposal asked for.
+    #[serde(default)]
+    pub grants: Vec<String>,
+    /// The draft as the owner edited it, if they did.
+    #[serde(default)]
+    pub draft: Option<crate::automations::Draft>,
+}
+/// automation 0 means every automation.
+#[derive(Debug, Deserialize)]
+pub struct RunsQuery {
+    #[serde(default)]
+    pub automation: i64,
+    #[serde(default = "forty")]
+    pub limit: i64,
+}
+fn forty() -> i64 {
+    40
+}
+
+/// `scope` is a full tool name or `server:<name>`; no rule clears it.
+#[derive(Debug, Deserialize)]
+pub struct ToolRule {
+    pub scope: String,
+    #[serde(default)]
+    pub rule: Option<String>,
+}
+#[derive(Debug, Default, Deserialize)]
+pub struct ToolCallQuery {
+    #[serde(default)]
+    pub search: String,
+    #[serde(default)]
+    pub before: Option<i64>,
 }
 
 impl Action {
@@ -83,12 +207,64 @@ fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CanvasOpen {
+    pub reply: i64,
+    pub title: String,
+    #[serde(default)]
+    pub lang: String,
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CanvasPage {
+    pub canvas: i64,
+    /// A version id; unset means the newest.
+    #[serde(default)]
+    pub version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AppPage {
+    pub server: String,
+    pub uri: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCall {
+    pub reply: i64,
+    pub server: String,
+    pub tool: String,
+    #[serde(default)]
+    pub arguments: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasSave {
+    pub canvas: i64,
+    pub content: String,
+    #[serde(default)]
+    pub note: String,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SendMessage {
     pub text: String,
     pub retry_id: Option<i64>,
     pub attachments: Vec<String>,
+    /// Edit and resend: the owner message this one replaces. It and everything after it are
+    /// set aside (kept, recoverable), not deleted.
+    #[serde(default)]
+    pub edits: Option<i64>,
+    /// A model for this message only.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Select-to-explain: the reply the question is about. Asides stay out of chat context.
+    #[serde(default)]
+    pub aside: Option<i64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -175,6 +351,7 @@ pub struct SettingsPatch {
     pub spending_ceiling: Option<String>,
     pub personalization: Option<Personalization>,
     pub rich_ui: Option<bool>,
+    pub permission_mode: Option<crate::permission::Mode>,
     pub theme: Option<Theme>,
     pub model: Option<String>,
     pub learn: Option<bool>,

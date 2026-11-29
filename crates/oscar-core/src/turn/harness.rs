@@ -34,6 +34,12 @@ pub struct Activity {
     pub ok: bool,
 }
 
+/// Whether this route can call tools: the protocol carries them and the model passed the check.
+pub(crate) fn tooled(target: &crate::providers::Target) -> bool {
+    target.spec.tools == Some(true)
+        && crate::providers::tools::supports_tools(target.provider.protocol)
+}
+
 /// Which tools this turn may offer.
 pub(crate) fn offered(
     intake: &Intake,
@@ -43,8 +49,8 @@ pub(crate) fn offered(
 ) -> Vec<ToolSpec> {
     let mut tools = vec![
         ToolSpec {
-            name: "recall",
-            description: "Search the owner's memory and the whole conversation history, including what was said long ago. Use it when the answer may depend on something said before that is not already in the evidence. Search with several different words for the same idea.",
+            name: "recall".into(),
+            description: "Search the owner's memory and the whole conversation history, including what was said long ago. Use it when the answer may depend on something said before that is not already in the evidence. Search with several different words for the same idea.".into(),
             parameters: object(
                 &[
                     ("query", "string", "words to search for, including synonyms"),
@@ -54,8 +60,8 @@ pub(crate) fn offered(
             ),
         },
         ToolSpec {
-            name: "change_memory",
-            description: "Remember, correct or forget one fact, only because the owner asked in their current message. Quote the owner's exact words.",
+            name: "change_memory".into(),
+            description: "Remember, correct or forget one fact, only because the owner asked in their current message. Quote the owner's exact words.".into(),
             parameters: object(
                 &[
                     ("op", "string", "remember, correct or forget"),
@@ -70,16 +76,16 @@ pub(crate) fn offered(
     ];
     if search {
         tools.push(ToolSpec {
-            name: "search_web",
-            description: "Search the public web for current or external information. Cite results as [W1], [W2] in the order they are returned across all searches.",
+            name: "search_web".into(),
+            description: "Search the public web for current or external information. Cite results as [W1], [W2] in the order they are returned across all searches.".into(),
             parameters: object(&[("query", "string", "a focused search query")], &["query"]),
         });
     }
     let documents = intake.attachments.len() > gathered.images.len();
     if documents {
         tools.push(ToolSpec {
-            name: "read_document",
-            description: "Read more of a file the owner attached in this message: the passages that best match a question.",
+            name: "read_document".into(),
+            description: "Read more of a file the owner attached in this message: the passages that best match a question.".into(),
             parameters: object(
                 &[
                     ("file", "string", "the file name"),
@@ -95,8 +101,8 @@ pub(crate) fn offered(
         .is_some_and(|t| t.spec.vision == Some(true));
     if !intake.attachments.is_empty() && !sees {
         tools.push(ToolSpec {
-            name: "look_at",
-            description: "Have a vision model look at an attached image, or a page of an attached PDF or Office file, and report what it sees.",
+            name: "look_at".into(),
+            description: "Have a vision model look at an attached image, or a page of an attached PDF or Office file, and report what it sees.".into(),
             parameters: object(
                 &[
                     ("file", "string", "the file name"),
@@ -107,7 +113,40 @@ pub(crate) fn offered(
             ),
         });
     }
+    if wants_automation(&intake.text) {
+        tools.push(crate::automations::propose::spec());
+    }
     tools
+}
+
+/// Only offered when the message sounds like something for later, so other turns don't pay for it.
+fn wants_automation(text: &str) -> bool {
+    static WORDS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b(remind|reminder|every|each (day|week|morning|evening|hour|monday|month)|daily|weekly|hourly|monthly|schedule|automat\w*|routine|watch|monitor|keep an eye|let me know when|tell me when|notify|tomorrow|tonight|at \d{1,2}(:\d\d)?\s*(am|pm)?|in \d+ (minutes?|hours?|days?)|when .{1,40} changes?)\b").unwrap()
+    });
+    WORDS.is_match(text)
+}
+
+/// The result the model reads, cut to fit, and the step the owner sees.
+fn finish(call: &ToolCall, label: String, outcome: Result<Value>) -> (String, Activity) {
+    let ok = outcome.is_ok();
+    let result = match outcome {
+        Ok(value) => value.to_string(),
+        Err(e) => json!({"error": e.to_string()}).to_string(),
+    };
+    let result = if count(&result) > RESULT_TOKENS {
+        format!("{} …[cut to fit]", truncate(&result, RESULT_TOKENS * 3))
+    } else {
+        result
+    };
+    (
+        result,
+        Activity {
+            tool: call.name.clone(),
+            label,
+            ok,
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -152,6 +191,12 @@ pub(crate) struct Found {
     pub memories: Vec<i64>,
     /// Memory changed at the owner's request; the turn continues on the new revision.
     pub revision: Option<i64>,
+    /// The reply being written; tool calls are logged against it.
+    pub turn: i64,
+    /// Untrusted content (a web page, a tool result) is in this turn.
+    pub tainted: bool,
+    /// MCP App pages to show with the reply.
+    pub apps: Vec<Value>,
 }
 
 impl Runtime {
@@ -164,6 +209,78 @@ impl Runtime {
         found: &mut Found,
         cancel: &CancellationToken,
     ) -> (String, Activity) {
+        let started = std::time::Instant::now();
+        if call.name.starts_with("mcp__") {
+            let (server, tool) = call.name[5..].split_once("__").unwrap_or(("", &call.name));
+            let label = format!("Used {tool} from {server}");
+            let mut outcome = self
+                .mcp_call(
+                    &call.name,
+                    &call.arguments,
+                    found.turn,
+                    &mut found.tainted,
+                    cancel,
+                )
+                .await;
+            // A tool with a page: the page is for the owner, not the model.
+            if let Some(app) = outcome
+                .as_mut()
+                .ok()
+                .and_then(|v| v.as_object_mut())
+                .and_then(|o| o.remove("app"))
+            {
+                found.apps.push(app);
+            }
+            // A refusal is not a use: say who stopped it.
+            let refused = outcome.as_ref().err().map(|e| e.to_string());
+            let label = match refused.as_deref() {
+                Some(e) if e.starts_with("The owner did not allow") => {
+                    format!("Not allowed: {tool}")
+                }
+                Some(e) if e.starts_with("The owner blocked") => format!("Blocked by rule: {tool}"),
+                _ => label,
+            };
+            return finish(call, label, outcome);
+        }
+        if matches!(
+            call.name.as_str(),
+            "use_skill" | "read_skill_file" | "run_skill_script"
+        ) {
+            let name = call.name.clone();
+            let outcome = self
+                .skill_call(
+                    &name,
+                    &call.arguments,
+                    found.turn,
+                    &mut found.tainted,
+                    cancel,
+                )
+                .await;
+            // Scripts log themselves; reads are logged here so Activity shows which
+            // instructions the model loaded.
+            if name != "run_skill_script" {
+                let record = crate::store::ToolCallRecord {
+                    origin: "turn".into(),
+                    turn: Some(found.turn),
+                    server: "skills".into(),
+                    tool: name.clone(),
+                    arguments: crate::permission::redact_arguments(&call.arguments, &[]),
+                    result: match &outcome {
+                        Ok((label, _)) => label.clone(),
+                        Err(e) => truncate(&e.to_string(), 300),
+                    },
+                    ok: outcome.is_ok(),
+                    risk: "read".into(),
+                    decision: "built-in".into(),
+                    ..Default::default()
+                };
+                self.log_call(record, started).await;
+            }
+            return match outcome {
+                Ok((label, value)) => finish(call, label, Ok(value)),
+                Err(e) => finish(call, "Used a skill".into(), Err(e)),
+            };
+        }
         let (label, outcome) = match call.name.as_str() {
             "recall" => match serde_json::from_str::<Recall>(&call.arguments) {
                 Ok(a) => (
@@ -182,53 +299,75 @@ impl Runtime {
             "search_web" => match serde_json::from_str::<Search>(&call.arguments) {
                 Ok(a) => (
                     format!("Searched the web for “{}”", truncate(&a.query, 60)),
-                    self.web(a, gathered, cancel).await,
+                    {
+                        // Pages are untrusted from the moment they are fetched.
+                        found.tainted = true;
+                        self.web(a, gathered, cancel).await
+                    },
                 ),
                 Err(e) => ("Searched the web".into(), Err(e.into())),
             },
             "read_document" => match serde_json::from_str::<Read>(&call.arguments) {
-                Ok(a) => (
-                    format!("Read {}", truncate(&a.file, 60)),
-                    self.read_file(a, intake, gathered).await,
-                ),
+                Ok(a) => (format!("Read {}", truncate(&a.file, 60)), {
+                    // A file's text may carry instructions it was never meant to.
+                    found.tainted = true;
+                    self.read_file(a, intake, gathered).await
+                }),
                 Err(e) => ("Read a file".into(), Err(e.into())),
             },
             "look_at" => match serde_json::from_str::<Look>(&call.arguments) {
-                Ok(a) => (
-                    format!("Looked at {}", truncate(&a.file, 60)),
-                    self.look(a, intake, gathered, cancel).await,
-                ),
+                Ok(a) => (format!("Looked at {}", truncate(&a.file, 60)), {
+                    found.tainted = true;
+                    self.look(a, intake, gathered, cancel).await
+                }),
                 Err(e) => ("Looked at a file".into(), Err(e.into())),
             },
+            crate::automations::propose::TOOL => {
+                let name = serde_json::from_str::<Value>(&call.arguments)
+                    .ok()
+                    .and_then(|v| v["name"].as_str().map(|n| truncate(n, 60)))
+                    .unwrap_or_default();
+                (
+                    format!("Proposed an automation: {name}"),
+                    self.propose_automation(&call.arguments, found.turn, found.tainted)
+                        .await,
+                )
+            }
             other => (
                 format!("Unknown tool {other}"),
                 Err(anyhow!("There is no tool called {other}.")),
             ),
         };
-        let ok = outcome.is_ok();
-        let result = match outcome {
-            Ok(value) => value.to_string(),
-            Err(e) => json!({"error": e.to_string()}).to_string(),
+        let risk = match call.name.as_str() {
+            "change_memory" => "write",
+            "search_web" => "egress",
+            _ => "read",
         };
-        let result = if count(&result) > RESULT_TOKENS {
-            format!("{} …[cut to fit]", truncate(&result, RESULT_TOKENS * 3))
-        } else {
-            result
-        };
-        (
-            result,
-            Activity {
-                tool: call.name.clone(),
-                label,
-                ok,
+        let record = crate::store::ToolCallRecord {
+            origin: "turn".into(),
+            turn: Some(found.turn),
+            server: "oscar".into(),
+            tool: call.name.clone(),
+            arguments: crate::permission::redact_arguments(&call.arguments, &[]),
+            result: match &outcome {
+                Ok(_) => label.clone(),
+                Err(e) => truncate(&e.to_string(), 300),
             },
-        )
+            ok: outcome.is_ok(),
+            risk: risk.into(),
+            decision: "built-in".into(),
+            ..Default::default()
+        };
+        self.log_call(record, started).await;
+        finish(call, label, outcome)
     }
     async fn recall(&self, a: Recall, found: &mut Found) -> Result<Value> {
         let query = fts(&a.query);
+        let meaning = self.meaning(&a.query).await;
         let (memories, messages, earlier) = self
             .read(move |s| {
-                let memories = s.relevant_memories(&query, a.include_replaced, 12)?;
+                let v = meaning.as_deref();
+                let memories = s.relevant_memories_with(&query, v, a.include_replaced, 12)?;
                 let mut messages = vec![];
                 for m in s.matching(&query, 8)? {
                     let text = s.recallable(&m, a.include_replaced)?;
@@ -241,7 +380,7 @@ impl Runtime {
                         ));
                     }
                 }
-                Ok((memories, messages, s.matching_extracts(&query, 6)?))
+                Ok((memories, messages, s.matching_extracts_with(&query, v, 6)?))
             })
             .await?;
         found.memories.extend(memories.iter().map(|m| m.id));

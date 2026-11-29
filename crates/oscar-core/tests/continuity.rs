@@ -367,12 +367,12 @@ fn first_version_databases_are_backed_up_and_upgraded() {
     let s = Store::open(&file).unwrap();
     assert_eq!(s.memories(&Default::default()).unwrap().len(), 1);
     assert_eq!(s.message(1).unwrap().content, "I live in Nashik.");
-    let backup = rusqlite::Connection::open(d.path().join("oscar.before-v5.sqlite")).unwrap();
+    let backup = rusqlite::Connection::open(d.path().join("oscar.before-v6.sqlite")).unwrap();
     let version: i64 = backup
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 1);
-    assert_eq!(s.number("PRAGMA user_version", []).unwrap(), 5);
+    assert_eq!(s.number("PRAGMA user_version", []).unwrap(), 6);
 }
 
 // ---- Compaction ----
@@ -496,7 +496,7 @@ fn v3_memory_work_and_redaction_carry_forward_exactly() {
     db.execute_batch(include_str!("v3.sql")).unwrap();
     drop(db);
     let s = Store::open(&file).unwrap();
-    assert!(d.path().join("oscar.before-v5.sqlite").exists());
+    assert!(d.path().join("oscar.before-v6.sqlite").exists());
     let seen = recall(&s, "Where do I live and what is in Pune, and my manager?");
     assert!(!seen.contains("I live in Pune"), "{seen}");
     assert!(seen.contains("The Pune meetup has forty people"), "{seen}");
@@ -529,4 +529,55 @@ fn v3_tables_holding_forgotten_words_are_gone_after_upgrade() {
             .exists("SELECT 1 FROM sqlite_master WHERE name=?", [old])
             .unwrap());
     }
+}
+
+#[test]
+fn a_v5_database_is_backed_up_before_automations_arrive() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("oscar.sqlite");
+    {
+        let s = Store::open(&file).unwrap();
+        s.add(
+            Role::User,
+            "Remind me about the dentist.",
+            MessageStatus::Complete,
+        )
+        .unwrap();
+        s.db.execute_batch(
+            "PRAGMA user_version=5; DROP TABLE automation_runs; DROP TABLE automations;",
+        )
+        .unwrap();
+    }
+    let s = Store::open(&file).unwrap();
+    assert!(d.path().join("oscar.before-v6.sqlite").exists());
+    assert_eq!(s.number("PRAGMA user_version", []).unwrap(), 6);
+    assert_eq!(s.number("SELECT count(*) FROM automations", []).unwrap(), 0);
+    assert_eq!(
+        s.message(1).unwrap().content,
+        "Remind me about the dentist."
+    );
+}
+
+#[test]
+fn full_access_ends_when_oscar_restarts() {
+    use oscar_core::permission::Mode;
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("oscar.sqlite");
+    let s = Store::open(&file).unwrap();
+    let mode = |m: &str| SettingsPatch {
+        permission_mode: Some(serde_json::from_value(json!(m)).unwrap()),
+        ..Default::default()
+    };
+    s.apply_settings(&mode("ask")).unwrap();
+    s.apply_settings(&mode("full")).unwrap();
+    s.apply_settings(&mode("full")).unwrap();
+    assert_eq!(s.settings().permission_mode, Mode::Full);
+    s.end_full_access().unwrap();
+    assert_eq!(
+        s.settings().permission_mode,
+        Mode::Ask,
+        "back to the mode before Full"
+    );
+    s.end_full_access().unwrap();
+    assert_eq!(s.settings().permission_mode, Mode::Ask, "other modes stay");
 }

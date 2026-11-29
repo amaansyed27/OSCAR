@@ -1,6 +1,6 @@
 {
   "name": "oscar",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "OSCAR Desktop conversation and local memory",
   "scripts": {
     "start": "tauri dev",
@@ -11,6 +11,11 @@
     "ui:build": "vite build",
     "ui:dev": "vite",
     "ui:check": "svelte-check --tsconfig app/tsconfig.json",
+    "test:formula": "node --experimental-strip-types tests/formula.test.mjs",
+    "test:tools-ui": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-tools-ui.cjs",
+    "test:automations-ui": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-automations-ui.cjs",
+    "test:rich-ui": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-rich-ui.cjs",
+    "test:mcp-apps": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-mcp-apps-live.cjs",
     "test:live": "npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-chat.cjs",
     "ui:shots": "node tests/ui-shots.cjs",
     "test:release": "node tests/release.cjs"
@@ -28,6 +33,18 @@
   },
   "homepage": "https://github.com/amaansyed27/oscar#readme",
   "dependencies": {
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "@lucide/svelte": "1.83.0",
+    "codemirror": "^6.0.2",
     "dompurify": "^3.4.17",
     "highlight.js": "^11.12.0",
     "katex": "^0.19.1",

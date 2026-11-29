@@ -29,6 +29,11 @@ impl std::fmt::Display for RateLimited {
 }
 impl std::error::Error for RateLimited {}
 
+/// Longest provider-requested pause a reply waits out instead of failing: one per-minute
+/// window, at most twice in one request. A turn may already hold work the owner approved,
+/// so a minute or two beats losing it.
+const SHORT_WAIT: u64 = 60;
+
 pub fn rate_limited(error: &anyhow::Error) -> Option<&RateLimited> {
     error.downcast_ref::<RateLimited>()
 }
@@ -353,7 +358,7 @@ async fn request(
     stream: bool,
     offered: &[ToolSpec],
     cancel: &CancellationToken,
-) -> Result<(reqwest::Response, String)> {
+) -> Result<(reqwest::Response, String, i64)> {
     let ceiling = platform.store().settings().ceiling();
     if let Some(ceiling) = ceiling {
         if !routing::estimate(
@@ -368,6 +373,7 @@ async fn request(
             ));
         }
     }
+    let input_estimate = input_tokens(&messages, &target.spec.model);
     let (url, body) = request_body_with(target, messages, json_mode, stream, offered)?;
     let safe_url = url.split('?').next().unwrap();
     let client = network::client_for(safe_url).await?;
@@ -408,6 +414,22 @@ async fn request(
         platform.record_status(&cid, status, retry)?;
     }
     platform.record_quota(&cid, &target.spec.id, response.headers())?;
+    let row = platform.ledger_open(
+        &target.spec.provider,
+        &cid,
+        &target.spec.id,
+        status,
+        input_estimate,
+        (status == 429).then_some(retry),
+    )?;
+    if (200..300).contains(&status) {
+        platform.hold_if_spent(
+            &cid,
+            &target.spec.provider,
+            &target.spec.id,
+            response.headers(),
+        )?;
+    }
     if status == 429 {
         platform.record_limit(&cid, &target.spec.id, retry)?;
         return Err(RateLimited {
@@ -435,7 +457,7 @@ async fn request(
             target.provider.name
         ));
     }
-    Ok((response, cid))
+    Ok((response, cid, row))
 }
 pub async fn complete(
     platform: &Platform,
@@ -443,8 +465,15 @@ pub async fn complete(
     messages: Value,
     cancel: &CancellationToken,
 ) -> Result<String> {
-    let (response, _) = request(platform, target, messages, true, false, &[], cancel).await?;
+    let (response, _, row) = request(platform, target, messages, true, false, &[], cancel).await?;
     let mut value: Value = serde_json::from_slice(&network::bounded(response, 2_000_000).await?)?;
+    let reported = [&value["usage"], &value["usageMetadata"], &value]
+        .into_iter()
+        .find(|u| super::usage::reported_tokens(u).is_some())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let estimate = completion_text(target.provider.protocol, &value).len() / 4;
+    platform.ledger_close(row, &reported, estimate)?;
     if target.provider.protocol == Protocol::Replicate {
         value = replicate_prediction(platform, target, value, cancel, |_, _| Ok(())).await?;
         return replicate_output(&value);
@@ -462,7 +491,7 @@ pub async fn stream(
     cancel: &CancellationToken,
     delta: impl FnMut(&str, &str) -> Result<()>,
 ) -> Result<(String, Value)> {
-    let done = stream_with(platform, targets, messages, &[], cancel, delta).await?;
+    let done = stream_with(platform, targets, messages, &[], cancel, delta, |_, _| {}).await?;
     Ok((done.text, done.usage))
 }
 
@@ -475,6 +504,9 @@ pub struct Streamed {
     pub target: Target,
 }
 
+/// The least room a reply may have when a model's context is tight.
+const MIN_ANSWER: usize = 1024;
+
 /// Streams from the first route that works, offering tools to those that can call them.
 pub async fn stream_with(
     platform: &Platform,
@@ -483,6 +515,7 @@ pub async fn stream_with(
     offered: &[ToolSpec],
     cancel: &CancellationToken,
     mut delta: impl FnMut(&str, &str) -> Result<()>,
+    mut waiting: impl FnMut(&str, u64),
 ) -> Result<Streamed> {
     let mut last = anyhow!("No suitable route is available.");
     let spending_ceiling = platform.store().settings().ceiling();
@@ -490,12 +523,37 @@ pub async fn stream_with(
 
     let mut attempts = 0;
     let mut recovered = false;
-    let mut routes: std::collections::VecDeque<_> = targets
-        .iter()
-        .cloned()
-        .map(|target| (target, false))
-        .collect();
-    while let Some((mut target, concise)) = routes.pop_front() {
+    let mut waited = 0;
+    let mut restarted = false;
+    let all = || -> std::collections::VecDeque<_> {
+        targets
+            .iter()
+            .cloned()
+            .map(|target| (target, false))
+            .collect()
+    };
+    let mut routes = all();
+    'routes: loop {
+        let Some((mut target, concise)) = routes.pop_front() else {
+            // Every route is briefly limited: wait rather than lose the turn, which may already
+            // hold work the owner approved. At most two per-minute windows in all.
+            match rate_limited(&last) {
+                Some(limit)
+                    if limit.seconds <= SHORT_WAIT && waited + limit.seconds <= 2 * SHORT_WAIT =>
+                {
+                    waited += limit.seconds + 1;
+                    waiting(&limit.provider, limit.seconds + 1);
+                    let pause = std::time::Duration::from_secs(limit.seconds + 1);
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(anyhow!("Stopped")),
+                        _ = tokio::time::sleep(pause) => {}
+                    }
+                    routes = all();
+                    continue;
+                }
+                _ => return Err(last),
+            }
+        };
         let mut prompt = messages.clone();
         if concise {
             if let Some(system) = prompt
@@ -519,21 +577,38 @@ pub async fn stream_with(
             return Err(anyhow!("Stopped"));
         }
         let input = input_tokens(&prompt, &target.spec.model);
-        if input + target.spec.output_limit() + 1024 > target.spec.context.unwrap_or(8192) {
-            last = anyhow!(
-                "Fallback model context is too small; evidence was not silently truncated."
-            );
+        // A smaller model may still answer in less room; the evidence is never cut to fit.
+        let room = target
+            .spec
+            .context
+            .unwrap_or(8192)
+            .saturating_sub(input + 1024);
+        if room < MIN_ANSWER {
+            // Keep the reason a model that was really tried gave (a limit, an outage).
+            if attempts == 0 {
+                last = anyhow!(
+                    "This conversation is too long for the remaining models; evidence was not silently truncated. Pick a model that reads more."
+                );
+            }
             continue;
+        }
+        if room < target.spec.output_limit() {
+            target.spec.output = Some(room);
         }
         if let Some(ceiling) = spending_ceiling {
             let Some(cost) = routing::estimate(&target.spec, input, target.spec.output_limit())
             else {
-                last =
-                    anyhow!("Fallback pricing is unknown; spending ceiling cannot be guaranteed.");
+                if attempts == 0 {
+                    last = anyhow!(
+                        "Fallback pricing is unknown; spending ceiling cannot be guaranteed."
+                    );
+                }
                 continue;
             };
             if reserved_cost + cost > ceiling {
-                last = anyhow!("Fallback would exceed the per-answer spending ceiling.");
+                if attempts == 0 {
+                    last = anyhow!("Fallback would exceed the per-answer spending ceiling.");
+                }
                 continue;
             }
             reserved_cost += cost;
@@ -546,7 +621,7 @@ pub async fn stream_with(
                 &[]
             };
         let response = request(platform, &target, prompt, false, true, offer, cancel).await;
-        let (response, cid) = match response {
+        let (response, cid, row) = match response {
             Ok(v) => v,
             Err(e) => {
                 last = e;
@@ -577,7 +652,18 @@ pub async fn stream_with(
                     "Stream interrupted. Partial reply is saved; no other model was mixed into it."
                 )
             })?;
-            for event in decoder.push(&bytes)? {
+            let events = match decoder.push(&bytes) {
+                Ok(events) => events,
+                // Nothing reached the owner yet: one more try costs only a moment.
+                Err(e) if content.is_empty() && calls.is_empty() && !restarted => {
+                    restarted = true;
+                    routes.push_front((target.clone(), concise));
+                    last = e;
+                    continue 'routes;
+                }
+                Err(e) => return Err(e),
+            };
+            for event in events {
                 done |= event.done;
                 output_limit |= event.output_limit;
                 if let Some(values) = event.usage.as_object() {
@@ -625,6 +711,7 @@ pub async fn stream_with(
         if !usage.is_object() {
             usage = json!({});
         }
+        platform.ledger_close(row, &usage, content.len() / 4)?;
         usage["answer_requests"] = json!(attempts);
         usage["output_limit_recovery"] = json!(concise);
         usage["provider"] = json!(target.spec.provider);
@@ -643,7 +730,6 @@ pub async fn stream_with(
             target,
         });
     }
-    Err(last)
 }
 
 pub async fn inspect_visuals(

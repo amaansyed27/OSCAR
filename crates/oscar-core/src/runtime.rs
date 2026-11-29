@@ -29,6 +29,21 @@ pub struct Runtime {
     maintenance: Mutex<CancellationToken>,
     pub(crate) maintaining: AtomicBool,
     pub shutdown: CancellationToken,
+    /// Turns text into meaning for recall. None means word search alone.
+    pub(crate) embedder: Mutex<Option<crate::embed::Shared>>,
+    /// Where the local model was looked for, and why it did not load, if it did not.
+    pub(crate) model_source: Mutex<(String, f64, String)>,
+    /// The owner's MCP servers and their tools.
+    pub mcp: crate::mcp::Mcp,
+    pub(crate) approvals: crate::connections::Approvals,
+    pub(crate) connects: crate::connections::Connects,
+    /// Itself, for work that outlives the request that started it.
+    pub(crate) me: std::sync::Weak<Runtime>,
+    /// Skills shipped with the app, if the surface has a folder for them.
+    pub(crate) app_skills: Mutex<Option<PathBuf>>,
+    pub automations: crate::automations::engine::Automations,
+    /// When this Runtime opened (unix seconds), for the session usage window.
+    pub opened: i64,
 }
 
 /// Holds the conversation while one turn is answered.
@@ -54,11 +69,14 @@ impl Runtime {
         emit: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
         let store = Store::open(file)?;
+        store.end_full_access()?;
         let root = configuration(&store, root)?;
         let store = Arc::new(Mutex::new(store));
         let platform = Platform::new(&root, store.clone())?;
-        Ok(Arc::new(Self {
-            reader: Arc::new(Mutex::new(Store::reader(file)?)),
+        let reader = Arc::new(Mutex::new(Store::reader(file)?));
+        Ok(Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            reader,
             store,
             platform,
             data: file.parent().unwrap_or(Path::new(".")).to_owned(),
@@ -67,14 +85,34 @@ impl Runtime {
             maintenance: Mutex::new(CancellationToken::new()),
             maintaining: AtomicBool::new(false),
             shutdown: CancellationToken::new(),
+            embedder: Mutex::new(None),
+            model_source: Mutex::new(Default::default()),
+            mcp: Default::default(),
+            approvals: Default::default(),
+            connects: Default::default(),
+            app_skills: Mutex::new(None),
+            automations: Default::default(),
+            opened: chrono::Utc::now().timestamp(),
         }))
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
     pub async fn run(self: Arc<Self>) {
+        // Automations keep their own clock so a long learning pass never delays them.
+        let me = self.clone();
+        tokio::spawn(async move {
+            let _ = me.start_automations().await;
+            loop {
+                tokio::select! {
+                    _ = me.shutdown.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => { let _ = me.automation_tick().await; }
+                }
+            }
+        });
         loop {
             tokio::select! {
                 _ = self.shutdown.cancelled() => break,
                 _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                    let _ = self.index_now().await;
                     let _ = self.maintain().await;
                 }
             }
@@ -98,7 +136,13 @@ impl Runtime {
         self.reader.clone()
     }
     pub async fn settings(&self) -> Result<Settings> {
-        self.read(|s| Ok(s.settings())).await
+        let mut settings = self.read(|s| Ok(s.settings())).await?;
+        settings.recall = self.recall_status().await;
+        Ok(settings)
+    }
+    /// The folder beside the database: attachments, skills, plugins, models.
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data
     }
     pub(crate) fn emit(&self, event: Event) {
         (self.emitter)(event);
@@ -176,9 +220,48 @@ impl Runtime {
                 Ok(Value::Null)
             }
             Action::ClearChat => {
+                self.forget_all_session_approvals();
                 let boundary = self.db(|s| s.clear_display()).await?;
                 Ok(json!({ "boundary": boundary }))
             }
+            Action::Branch(reply) => {
+                if self.answering() {
+                    return Err(anyhow!("Wait for the reply to finish, then branch."));
+                }
+                let n = self
+                    .db(move |s| {
+                        if s.message(reply)?.role != crate::domain::Role::Assistant {
+                            return Err(anyhow!("Branch from one of OSCAR's replies."));
+                        }
+                        s.supersede_from(reply + 1, reply, "branch")
+                    })
+                    .await?;
+                Ok(json!({ "setAside": n }))
+            }
+            Action::RestoreSuperseded(by) => {
+                if self.answering() {
+                    return Err(anyhow!("Wait for the reply to finish, then restore."));
+                }
+                let n = self.db(move |s| s.restore_superseded(by)).await?;
+                Ok(json!({ "restored": n }))
+            }
+            Action::ExportMarkdown => output(self.read(|s| s.export_markdown()).await?),
+            Action::CanvasOpen(c) => output(
+                self.db(move |s| {
+                    if s.message(c.reply)?.role != crate::domain::Role::Assistant {
+                        return Err(anyhow!("Open a piece of one of OSCAR's replies."));
+                    }
+                    s.canvas_open(c.reply, &c.title, &c.lang, &c.content)
+                })
+                .await?,
+            ),
+            Action::CanvasSave(c) => output(
+                self.db(move |s| {
+                    s.canvas_save(c.canvas, &c.content, &c.note)?;
+                    s.canvas(c.canvas)
+                })
+                .await?,
+            ),
             Action::History(query) => output(self.read(move |s| s.history(&query)).await?),
             Action::Around(id) => output(self.read(move |s| s.around(id, 12)).await?),
             Action::Source(id) => output(self.read(move |s| s.find_message(id)).await?),
@@ -241,6 +324,128 @@ impl Runtime {
                 let pending = self.read(|s| s.pending_jobs()).await?;
                 Ok(json!({ "pending": pending }))
             }
+            Action::McpServers => self.mcp_overview().await,
+            Action::Connectors => Ok(json!({
+                "connectors": crate::catalog::CONNECTORS,
+                "runtimes": crate::catalog::runtimes(),
+            })),
+            Action::AddConnector(c) => {
+                let server = crate::catalog::server(&c.id, &c.name, c.folder.as_deref())?;
+                self.save_server(crate::store::ServerForm {
+                    server,
+                    secrets: Some(vec![]),
+                    previous: None,
+                })
+                .await
+            }
+            Action::AppPage(p) => output(self.mcp.read_app(&p.server, &p.uri).await?),
+            Action::CanvasPage(p) => output(
+                self.read(move |s| {
+                    let c = s.canvas(p.canvas)?;
+                    if c.lang != "html" {
+                        return Err(anyhow!("Only an HTML canvas has a preview."));
+                    }
+                    let v = match p.version {
+                        Some(id) => c.versions.into_iter().find(|v| v.id == id),
+                        None => c.versions.into_iter().next(),
+                    };
+                    v.map(|v| v.content)
+                        .ok_or_else(|| anyhow!("That version isn't there."))
+                })
+                .await?,
+            ),
+            Action::AppCall(c) => output(
+                self.app_call(c.reply, &c.server, &c.tool, c.arguments)
+                    .await?,
+            ),
+            Action::SaveMcpServer(form) => self.save_server(form).await,
+            Action::RemoveMcpServer(name) => self.remove_server(name).await,
+            Action::TrustMcpServer(name) => self.trust_server(name).await,
+            Action::UsagePool => {
+                let platform = self.platform.clone();
+                let pool = tokio::task::spawn_blocking(move || platform.pool()).await??;
+                let (now, opened) = (chrono::Utc::now().timestamp(), self.opened);
+                let (windows, history) = self
+                    .read(move |s| {
+                        Ok((
+                            crate::providers::pool::windows(s, now, opened)?,
+                            crate::providers::pool::history(s, now, 14)?,
+                        ))
+                    })
+                    .await?;
+                Ok(json!({"pool": pool, "windows": windows, "history": history,
+                    "windowsLabel": "OSCAR's own windows, counted from its ledger, not the providers' windows"}))
+            }
+            Action::Automations => Ok(json!({
+                "automations": self.read(|s| s.automations()).await?,
+                "running": self.automations.running_now(),
+            })),
+            Action::SaveAutomation(save) => self.save_automation(save).await,
+            Action::SetAutomationPaused(p) => self.set_paused(p.id, p.paused).await,
+            Action::RunAutomation(id) => {
+                self.read(move |s| s.automation(id)).await?;
+                self.spawn_run(id, "manual", None);
+                Ok(Value::Null)
+            }
+            Action::StopAutomationRun(id) => Ok(json!({"stopped": self.stop_run(id)})),
+            Action::DeleteAutomation(id) => self.delete_automation(id).await,
+            Action::AutomationRuns(q) => output(
+                self.read(move |s| s.runs(q.automation, q.limit.clamp(1, 500)))
+                    .await?,
+            ),
+            Action::AutomationProposals(message) => self.proposals(message).await,
+            Action::ConfirmProposal(c) => self.confirm_proposal(c.id, c.grants, c.draft).await,
+            Action::DismissProposal(id) => self.dismiss_proposal(id).await,
+            Action::JumpClock(seconds) => {
+                if !cfg!(debug_assertions) {
+                    return Err(anyhow!("The clock can only be moved in a test build."));
+                }
+                self.jump_clock(seconds);
+                self.automation_tick().await?;
+                Ok(json!({"now": self.now().to_rfc3339()}))
+            }
+            Action::ToolBudget(ask) => {
+                let o = self.mcp_offer(&ask).await;
+                Ok(
+                    json!({"before": o.before, "after": o.after, "sent": o.specs.len(), "held": o.held.keys().collect::<Vec<_>>()}),
+                )
+            }
+            Action::SetToolRule(r) => {
+                self.db(move |s| s.set_tool_rule(&r.scope, r.rule.as_deref()))
+                    .await?;
+                self.mcp_overview().await
+            }
+            Action::ToolCalls(q) => output(
+                self.read(move |s| s.tool_calls(&q.search, q.before, 60))
+                    .await?,
+            ),
+            Action::AnswerApproval(a) => {
+                self.answer_approval(a)?;
+                Ok(Value::Null)
+            }
+            Action::Skills => output(self.skills().await),
+            Action::SetSkillEnabled(t) => {
+                self.set_skill_enabled(t.name, t.enabled).await?;
+                output(self.skills().await)
+            }
+            Action::DraftSkill => self.draft_skill().await,
+            Action::SaveSkill(form) => {
+                self.save_skill(form).await?;
+                output(self.skills().await)
+            }
+            Action::Plugins => output(self.plugins().await?),
+            Action::InspectPlugin(folder) => output(self.inspect_plugin(&folder)?),
+            Action::InstallPlugin(folder) => output(self.install_plugin(folder).await?),
+            Action::SetPluginEnabled(t) => {
+                self.set_plugin_enabled(t.name, t.enabled).await?;
+                output(self.plugins().await?)
+            }
+            Action::RemovePlugin(name) => {
+                self.remove_plugin(name).await?;
+                output(self.plugins().await?)
+            }
+            Action::Usage => self.platform.usage(),
+            Action::RefreshUsage(provider) => self.platform.refresh_usage(&provider).await,
             Action::Tasks => output(self.read(|s| s.tasks(true, 12)).await?),
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
 
@@ -316,13 +521,8 @@ impl Runtime {
         if patch.learn == Some(false) || patch.background_models == Some(false) {
             self.maintenance.lock().unwrap().cancel();
         }
-        let settings = self
-            .db(move |s| {
-                s.apply_settings(&patch)?;
-                Ok(s.settings())
-            })
-            .await?;
-        output(settings)
+        self.db(move |s| s.apply_settings(&patch)).await?;
+        output(self.settings().await?)
     }
     async fn check_selection(&self, model: &str, patch: &SettingsPatch) -> Result<()> {
         if let Some(id) = model.strip_prefix("waterfall:") {

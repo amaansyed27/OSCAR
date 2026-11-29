@@ -61,6 +61,25 @@ pub fn bury(s: &Store) {
 pub fn recall(s: &Store, question: &str) -> String {
     serde_json::to_string(&s.context(question, 6000).unwrap()).unwrap()
 }
+/// Waits for a saved MCP server to finish starting; returns its status.
+pub async fn started(rt: &Runtime, name: &str, seconds: u64) -> Value {
+    let action = || oscar_core::action::Action::decode("mcpServers", Value::Null).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    loop {
+        let overview = rt.act(action()).await.unwrap();
+        let status = overview["status"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .cloned()
+            .unwrap_or(Value::Null);
+        if status["state"] != "connecting" || std::time::Instant::now() > deadline {
+            return status;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
 pub fn runtime(d: &TempDir) -> Arc<Runtime> {
     Runtime::open(d.path(), &d.path().join("oscar.sqlite"), |_| {}).unwrap()
 }
@@ -84,6 +103,32 @@ impl Fixture {
                 };
                 seen.lock().unwrap().push(request.clone());
                 let text = answer(&request);
+                // An answer of "LIMIT n" is a rate limit asking for n seconds.
+                if let Some(seconds) = text.strip_prefix("LIMIT ") {
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: {seconds}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+                    );
+                    continue;
+                }
+                // An answer of "BREAK reason" streams a provider error event and nothing else.
+                if let Some(reason) = text.strip_prefix("BREAK ") {
+                    let body = format!(
+                        "data: {}\n\n",
+                        json!({"error":{"message":reason,"type":"server_error"}})
+                    );
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                }
+                // "SILENT " before an answer streams it without usage, as some providers do.
+                let (text, usage) = match text.strip_prefix("SILENT ") {
+                    Some(rest) => (rest.to_string(), Value::Null),
+                    None => (text, json!({"prompt_tokens":42,"completion_tokens":3})),
+                };
                 // An answer of {"call": name, "arguments": {...}} streams as a tool call.
                 let call: Option<Value> = serde_json::from_str::<Value>(&text)
                     .ok()
@@ -92,13 +137,13 @@ impl Fixture {
                     format!(
                         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
                         json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":call["call"],"arguments":call["arguments"].to_string()}}]},"finish_reason":null}]}),
-                        json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":42,"completion_tokens":3}})
+                        json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":usage})
                     )
                 } else if request["stream"] == true {
                     format!(
                         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
                         json!({"choices":[{"delta":{"content":text},"finish_reason":null}]}),
-                        json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":42,"completion_tokens":3}})
+                        json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":usage})
                     )
                 } else {
                     json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]})
@@ -147,6 +192,12 @@ fn read_request(socket: &mut TcpStream) -> Option<Value> {
             })
             .unwrap_or(0);
         if bytes.len() >= at + 4 + length {
+            // A GET (a watched page) is seen as {"get": "/path"}.
+            if length == 0 {
+                let head = String::from_utf8_lossy(&bytes[..at]).to_string();
+                let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                return Some(json!({ "get": path }));
+            }
             return serde_json::from_slice(&bytes[at + 4..]).ok();
         }
     }

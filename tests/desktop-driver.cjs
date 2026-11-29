@@ -3,7 +3,7 @@ const { spawn } = require("node:child_process");
 const net = require("node:net");
 const path = require("node:path");
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
-exports.launch = async ({ env, executablePath }) => {
+exports.launch = async ({ env, executablePath, args = [] }) => {
   const server = net.createServer();
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
@@ -11,7 +11,7 @@ exports.launch = async ({ env, executablePath }) => {
   const child = spawn(
     executablePath ||
       path.join(__dirname, "../target/debug/oscar-desktop.exe"),
-    [],
+    args,
     {
       cwd: path.join(__dirname, ".."),
       env: {
@@ -26,6 +26,12 @@ exports.launch = async ({ env, executablePath }) => {
   let output = "";
   child.stdout.on("data", (b) => (output += b));
   child.stderr.on("data", (b) => (output += b));
+  let closing = false;
+  // An app that exits on its own says why: its last output, never hidden behind a page error.
+  child.on("exit", (code) => {
+    if (!closing) console.error(`oscar-desktop exited (code ${code}). Last output:
+${output.slice(-3000)}`);
+  });
   let browser;
   const until = Date.now() + 30000;
   while (Date.now() < until) {
@@ -50,6 +56,7 @@ exports.launch = async ({ env, executablePath }) => {
   return {
     firstWindow: async () => page,
     close: async () => {
+      closing = true;
       await page
         .evaluate(() => window.__TAURI__.window.getCurrentWindow().close())
         .catch(() => {});

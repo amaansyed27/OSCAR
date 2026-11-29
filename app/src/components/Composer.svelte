@@ -1,6 +1,7 @@
 <!--
   Where the owner writes. Enter sends, Shift+Enter breaks a line. Files can be dropped or
-  pasted. The chips say what this message will use: search, reasoning effort, model.
+  pasted. Left: attach and how freely OSCAR may act. Then search and reasoning effort; right:
+  the model and send.
 -->
 <script lang="ts">
   import { app } from "../lib/state.svelte";
@@ -8,6 +9,7 @@
   import type { AttachmentRef, SearchMode } from "../lib/types";
   import Icon from "./Icon.svelte";
   import ModelPicker from "./ModelPicker.svelte";
+  import Permission from "./Permission.svelte";
 
   let { text = $bindable(""), picking = $bindable(false) }: { text?: string; picking?: boolean } = $props();
   let files = $state<AttachmentRef[]>([]);
@@ -26,6 +28,13 @@
 
   $effect(() => {
     void app.call("draft", null).then((d) => (text ||= d ?? "")).catch(() => {});
+  });
+  // Text a page offered (an MCP App's message): it waits here, never sent for the owner.
+  $effect(() => {
+    if (!app.prefill) return;
+    text = app.prefill;
+    app.prefill = "";
+    box?.focus();
   });
   let draftTimer: ReturnType<typeof setTimeout>;
   $effect(() => {
@@ -130,8 +139,9 @@
   ></textarea>
   <div class="tools">
     <input bind:this={input} type="file" multiple hidden onchange={() => input.files && add(input.files).then(() => (input.value = ""))} />
-    <button class="tool" title="Attach files or images" aria-label="Attach" onclick={() => input.click()}><Icon name="attach" /></button>
+    <button class="tool" title="Attach files or images" aria-label="Attach" onclick={() => input.click()}><Icon name="plus" /></button>
     {#if app.settings && !keyless}
+      <Permission />
       <button class="tool" class:on={app.settings.search_mode === "on"} class:off={app.settings.search_mode === "off"} title={searchHint[app.settings.search_mode]} onclick={cycleSearch}>
         <Icon name="globe" /><span class="lbl">{searchLabel[app.settings.search_mode]}</span>
       </button>

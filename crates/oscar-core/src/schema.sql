@@ -30,3 +30,28 @@ CREATE INDEX IF NOT EXISTS episode_item ON episode_items(episode);
 -- Turns waiting to be learned from.
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, source INTEGER UNIQUE, revision INTEGER, state TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, error TEXT);
 CREATE INDEX IF NOT EXISTS job_state ON jobs(state,id);
+
+-- MCP servers the owner added. Secret values are sealed with the user's Windows key.
+CREATE TABLE IF NOT EXISTS mcp_servers(name TEXT PRIMARY KEY, config TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS mcp_secrets(server TEXT NOT NULL, name TEXT NOT NULL, sealed TEXT NOT NULL, PRIMARY KEY(server,name));
+-- The owner's standing choices: scope is 'server:<name>' or a tool's full name; rule is allow, ask or block.
+CREATE TABLE IF NOT EXISTS tool_rules(scope TEXT PRIMARY KEY, rule TEXT NOT NULL);
+-- Every tool call, with arguments and results already redacted.
+CREATE TABLE IF NOT EXISTS tool_calls(id INTEGER PRIMARY KEY, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, origin TEXT NOT NULL, turn INTEGER, server TEXT NOT NULL DEFAULT '', tool TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, ok INTEGER NOT NULL, ms INTEGER NOT NULL, risk TEXT NOT NULL, decision TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS tool_call_time ON tool_calls(created);
+-- Automations: what the owner confirmed (draft JSON), plus bookkeeping. Times are UTC RFC 3339.
+CREATE TABLE IF NOT EXISTS automations(id INTEGER PRIMARY KEY, draft TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'active', reason TEXT NOT NULL DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, next_run TEXT, digest TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+-- Every run, kept when the chat is cleared. Removed only with its automation.
+CREATE TABLE IF NOT EXISTS automation_runs(id INTEGER PRIMARY KEY, automation INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE, started TEXT NOT NULL, finished TEXT, status TEXT NOT NULL, cause TEXT NOT NULL, output TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, model TEXT NOT NULL DEFAULT '', message INTEGER);
+CREATE INDEX IF NOT EXISTS automation_run_time ON automation_runs(automation, started);
+-- What the model proposed in chat. Nothing runs until the owner confirms the card.
+CREATE TABLE IF NOT EXISTS automation_proposals(id INTEGER PRIMARY KEY, message INTEGER NOT NULL, draft TEXT NOT NULL, tainted INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', automation INTEGER, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+CREATE INDEX IF NOT EXISTS automation_proposal_message ON automation_proposals(message);
+
+-- Turns set aside by an edit, a regeneration or a branch. The messages stay; only context and the
+-- window skip them, and removing the row brings them back.
+CREATE TABLE IF NOT EXISTS superseded(message INTEGER PRIMARY KEY REFERENCES messages(id), replaced_by INTEGER NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, kind TEXT NOT NULL DEFAULT 'edit');
+
+-- The canvas: a piece of a reply opened to edit. Saves add versions; nothing is overwritten.
+CREATE TABLE IF NOT EXISTS canvases(id INTEGER PRIMARY KEY, reply INTEGER NOT NULL, title TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', UNIQUE(reply,title));
+CREATE TABLE IF NOT EXISTS canvas_versions(id INTEGER PRIMARY KEY, canvas INTEGER NOT NULL REFERENCES canvases(id), content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);

@@ -5,7 +5,10 @@ use anyhow::{anyhow, Result};
 use rusqlite::{params, OptionalExtension, Row, ToSql};
 use serde::Serialize;
 
-const COLUMNS: &str = "m.id,m.role,m.content,m.created,m.status";
+const COLUMNS: &str = "m.id,m.role,m.content,m.created,m.status,m.origin,(SELECT replaced_by FROM superseded x WHERE x.message=m.id),(SELECT kind FROM superseded x WHERE x.message=m.id)";
+/// Messages that chat context reads: complete, the owner's or OSCAR's replies (not its own
+/// posts or asides), and not set aside.
+pub(crate) const IN_CONTEXT: &str = "m.status='complete' AND COALESCE(m.origin,'')='' AND m.id NOT IN (SELECT message FROM superseded)";
 
 fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -16,11 +19,107 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         status: r.get(4)?,
         score: None,
         elapsed_ms: None,
+        origin: r.get(5)?,
         attachments: vec![],
+        superseded_by: r.get(6)?,
+        superseded_kind: r.get(7)?,
     })
 }
 
 impl Store {
+    /// Sets aside every message of the conversation from `from` on, as one group keyed by
+    /// `by`: the edit that replaced them, or the reply a branch carries on from.
+    pub fn supersede_from(&self, from: i64, by: i64, kind: &str) -> Result<usize> {
+        Ok(self.db.execute(
+            "INSERT OR IGNORE INTO superseded(message,replaced_by,kind) SELECT id,?,? FROM messages WHERE id>=? AND id<>? AND COALESCE(origin,'') NOT LIKE 'automation%'",
+            params![by, kind, from, by],
+        )?)
+    }
+    /// Brings back the group keyed by `by`, and sets aside the line that took its place, so
+    /// the conversation reads as it did before. Restoring the fold that appears swaps back.
+    pub fn restore_superseded(&self, by: i64) -> Result<usize> {
+        self.transaction(|| {
+            let (first, kind): (Option<i64>, Option<String>) = self.db.query_row(
+                "SELECT MIN(message), MIN(kind) FROM superseded WHERE replaced_by=?",
+                [by],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let (Some(first), Some(kind)) = (first, kind) else {
+                return Ok(0);
+            };
+            // The line now in the conversation where the group was: from the edited message
+            // on, or everything after the reply a branch carried on from.
+            let from = if kind == "branch" { by + 1 } else { first.min(by) };
+            let current: Vec<i64> = self.ids(
+                "SELECT id FROM messages WHERE id>=? AND COALESCE(origin,'') NOT LIKE 'automation%' AND id NOT IN (SELECT message FROM superseded) ORDER BY id",
+                [from],
+            )?;
+            let restored = self
+                .db
+                .execute("DELETE FROM superseded WHERE replaced_by=?", [by])?;
+            // An edit's fold is keyed by the first message of the line that replaced it; a
+            // branch's by its reply.
+            let key = if kind == "branch" { by } else { first };
+            for id in current {
+                self.db.execute(
+                    "INSERT OR IGNORE INTO superseded(message,replaced_by,kind) VALUES(?,?,?)",
+                    params![id, key, kind],
+                )?;
+            }
+            Ok(restored)
+        })
+    }
+    fn ids(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<i64>> {
+        let mut q = self.db.prepare(sql)?;
+        let rows = q.query_map(args, |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    /// The conversation as the window shows it (from Clear view on, nothing set aside), as
+    /// Markdown. Asides and OSCAR's own posts are marked.
+    pub fn export_markdown(&self) -> Result<String> {
+        let start: i64 = self.value("display_start", 0);
+        let rows = self.messages_where(
+            "WHERE m.id>=? AND m.status='complete' AND m.content!='' AND m.id NOT IN (SELECT message FROM superseded) ORDER BY m.id",
+            [start],
+        )?;
+        let mut out = String::from(
+            "# OSCAR conversation
+",
+        );
+        for m in rows {
+            let who = match (&m.role, m.origin.as_deref()) {
+                (Role::User, Some(o)) if o.starts_with("aside") => "You (aside)",
+                (Role::User, _) => "You",
+                (_, Some(o)) if o.starts_with("aside") => "OSCAR (aside)",
+                (_, Some(_)) => "OSCAR (on its own)",
+                _ => "OSCAR",
+            };
+            out.push_str(&format!(
+                "
+## {who} · {}
+
+{}
+",
+                m.created,
+                // What the owner asked OSCAR to forget stays out of the file too.
+                self.recallable(&m, false)?.trim()
+            ));
+        }
+        Ok(out)
+    }
+    pub fn add_with_origin(
+        &self,
+        role: Role,
+        content: &str,
+        status: MessageStatus,
+        origin: Option<&str>,
+    ) -> Result<i64> {
+        self.db.execute(
+            "INSERT INTO messages(role,content,status,origin) VALUES(?,?,?,?)",
+            params![role, content, status, origin],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
     pub fn add(&self, role: Role, content: &str, status: MessageStatus) -> Result<i64> {
         self.db.execute(
             "INSERT INTO messages(role,content,status) VALUES(?,?,?)",
@@ -75,21 +174,37 @@ impl Store {
         rows.extend(self.messages_where("WHERE m.id>? ORDER BY m.id LIMIT ?", [id, limit])?);
         Ok(rows)
     }
+    /// The neighbours of a recalled message that chat context may read: no asides, no
+    /// OSCAR's own posts, nothing set aside.
+    pub fn around_in_context(&self, id: i64, limit: i64) -> Result<Vec<Message>> {
+        let mut rows = self.messages_where(
+            &format!("WHERE m.id<=? AND {IN_CONTEXT} ORDER BY m.id DESC LIMIT ?"),
+            [id, limit],
+        )?;
+        rows.reverse();
+        rows.extend(self.messages_where(
+            &format!("WHERE m.id>? AND {IN_CONTEXT} ORDER BY m.id LIMIT ?"),
+            [id, limit],
+        )?);
+        Ok(rows)
+    }
     /// Completed messages matching the words, best first.
     pub fn matching(&self, query: &str, limit: i64) -> Result<Vec<Message>> {
         if query.is_empty() {
             return Ok(vec![]);
         }
         self.rows(
-            &format!("SELECT {COLUMNS} FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND m.status='complete' ORDER BY rank LIMIT ?"),
+            &format!("SELECT {COLUMNS} FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND {IN_CONTEXT} ORDER BY rank LIMIT ?"),
             params![query, limit],
             message,
         )
     }
+    /// Chat context. Items OSCAR posted on its own (automation reports) are left out: they
+    /// may restate untrusted page or tool text, and chat must not take it as its own words.
     pub fn recent(&self, limit: i64) -> Result<Vec<Message>> {
         let start: i64 = self.value("context_start", 0);
         self.messages_where(
-            "WHERE m.id>=? AND m.status='complete' ORDER BY m.id DESC LIMIT ?",
+            &format!("WHERE m.id>=? AND {IN_CONTEXT} ORDER BY m.id DESC LIMIT ?"),
             [start, limit],
         )
     }
@@ -129,7 +244,7 @@ impl Store {
             self.rows(
                 &format!("SELECT {COLUMNS},f.rank FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND {filters} {page} ORDER BY {order} m.id DESC LIMIT 50"),
                 args.as_slice(),
-                |r| Ok(Message { score: r.get(5)?, ..message(r)? }),
+                |r| Ok(Message { score: r.get(8)?, ..message(r)? }),
             )?
         };
         if !ranked {

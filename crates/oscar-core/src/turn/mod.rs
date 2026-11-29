@@ -6,6 +6,7 @@ mod harness;
 mod intake;
 mod persist;
 mod prompt;
+pub(crate) mod unattended;
 
 use crate::{
     action::SendMessage,
@@ -33,6 +34,10 @@ pub(crate) struct Intake {
     pub text: String,
     pub attachments: Vec<String>,
     pub started: Instant,
+    /// "aside:<reply>" for a select-to-explain question; its reply carries the same.
+    pub origin: Option<String>,
+    /// A model chosen for this message only (regenerate with another model).
+    pub model: Option<String>,
 }
 
 /// What kind of work this is and which models may do it.
@@ -52,6 +57,8 @@ pub(crate) struct Gathered {
     pub activity: Vec<harness::Activity>,
     pub recalled_messages: Vec<i64>,
     pub recalled_memories: Vec<i64>,
+    /// MCP App pages tools showed with their results, for the reply to display.
+    pub apps: Vec<serde_json::Value>,
 }
 
 /// A prompt that fits its budget, and what it was built from.

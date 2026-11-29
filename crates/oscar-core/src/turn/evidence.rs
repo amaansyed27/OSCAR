@@ -55,10 +55,7 @@ impl Runtime {
         let first = plan.targets.first();
         let sees = first.is_some_and(|t| t.spec.vision == Some(true));
         // A model that can call tools looks, reads and searches when it decides to.
-        let tooled = first.is_some_and(|t| {
-            t.spec.tools == Some(true)
-                && crate::providers::tools::supports_tools(t.provider.protocol)
-        });
+        let tooled = first.is_some_and(super::harness::tooled);
         let mut visual = None;
         if !tooled && !images.is_empty() && (has_previews || !sees) {
             let (observations, usage) =
@@ -96,6 +93,7 @@ impl Runtime {
             activity: vec![],
             recalled_messages: vec![],
             recalled_memories: vec![],
+            apps: vec![],
         })
     }
 }

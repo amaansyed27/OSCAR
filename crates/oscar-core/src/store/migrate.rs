@@ -3,7 +3,7 @@ use super::Store;
 use anyhow::Result;
 use std::path::Path;
 
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 impl Store {
     pub(super) fn migrate(&self, file: &Path) -> Result<()> {
@@ -30,6 +30,9 @@ impl Store {
             "INTEGER NOT NULL DEFAULT 0",
         )?;
         self.add_column("spans", "part", "TEXT NOT NULL DEFAULT 'quote'")?;
+        // v6: an item OSCAR posted on its own (an automation run) says so.
+        self.add_column("messages", "origin", "TEXT")?;
+        self.add_column("superseded", "kind", "TEXT NOT NULL DEFAULT 'edit'")?;
         if version < VERSION {
             self.transaction(|| {
                 if version < 4 {

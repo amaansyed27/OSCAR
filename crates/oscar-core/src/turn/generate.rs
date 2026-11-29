@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 const CHECKPOINT: Duration = Duration::from_millis(500);
+const NO_TOOLS: &str = "You have no tools in this answer: you cannot read or write files, use connections, store memories or open web pages. Never say you did; tell the user plainly what you could not do.";
 
 impl Runtime {
     #[allow(clippy::too_many_arguments)]
@@ -28,8 +29,16 @@ impl Runtime {
         requests: &mut i64,
         reply: &mut Option<(i64, String)>,
     ) -> Result<Draft> {
+        let origin = intake.origin.clone();
         let id = self
-            .db(|s| s.add(Role::Assistant, "", MessageStatus::Pending))
+            .db(move |s| {
+                s.add_with_origin(
+                    Role::Assistant,
+                    "",
+                    MessageStatus::Pending,
+                    origin.as_deref(),
+                )
+            })
             .await?;
         *reply = Some((id, String::new()));
         self.emit(Event::StreamStart {
@@ -37,12 +46,42 @@ impl Runtime {
             user: intake.id,
         });
         let search = self.web_allowed().await;
-        let offered = harness::offered(intake, plan, gathered, search);
+        let mut offered = harness::offered(intake, plan, gathered, search);
+        offered.extend(self.skill_specs().await);
+        let mcp = self.mcp_offer(&intake.text).await;
+        let mut held = mcp.held;
+        offered.extend(mcp.specs);
         let ceiling = self.settings().await?.ceiling();
         let mut messages = prompt.messages.clone();
-        let mut found = Found::default();
+        let mut found = Found {
+            turn: id,
+            // Untrusted from the start: web pages and attached files. (A server's own tool
+            // descriptions are as trusted as the server the owner added; its results are not.)
+            tainted: !gathered.research.sources.is_empty() || !intake.attachments.is_empty(),
+            ..Default::default()
+        };
+        // Connections are on but the chosen model can't call tools: say so in the margin, and
+        // tell the model, so it never claims to have read, stored or fetched anything.
+        if self.has_connections() && !plan.targets.first().is_some_and(harness::tooled) {
+            let activity = harness::Activity {
+                tool: "connections".into(),
+                label: "This model can't use tools, so your connections were not used".into(),
+                ok: false,
+            };
+            self.emit(Event::Activity {
+                id,
+                tool: activity.tool.clone(),
+                label: Some(activity.label.clone()),
+                ok: Some(false),
+            });
+            found.activity.push(activity);
+            let list = messages.as_array_mut().unwrap();
+            let at = list.iter().take_while(|m| m["role"] == "system").count();
+            list.insert(at, json!({"role": "system", "content": NO_TOOLS}));
+        }
         let mut first_token_ms = None;
-        let mut usage = json!({});
+        // Estimated prompt tokens of MCP tool schemas per request, as given and as sent.
+        let mut usage = json!({"tool_tokens_full": mcp.before, "tool_tokens": mcp.after});
         let mut spent = 0.;
         let mut calls_made = 0;
         for step in 0..=MAX_STEPS {
@@ -77,6 +116,13 @@ impl Runtime {
                     });
                     Ok(())
                 },
+                |provider, seconds| {
+                    self.emit(Event::Waiting {
+                        id,
+                        provider: provider.into(),
+                        seconds,
+                    })
+                },
             )
             .await?;
             *requests += done.usage["answer_requests"]
@@ -98,6 +144,7 @@ impl Runtime {
                 stopped(cancel)?;
                 prompt.context.revision = revision;
                 gathered.activity = found.activity;
+                gathered.apps = found.apps;
                 gathered.recalled_messages = found.messages;
                 gathered.recalled_memories = found.memories;
                 usage["answer_requests"] = json!(*requests);
@@ -130,8 +177,23 @@ impl Runtime {
                     label: None,
                     ok: None,
                 });
-                let (result, activity) =
-                    self.call(call, intake, gathered, &mut found, cancel).await;
+                let (result, activity) = if call.name == crate::offer::MORE_TOOLS {
+                    let (ok, said) = crate::offer::load(&mut held, &mut offered, &call.arguments);
+                    let label = format!(
+                        "Loaded more tools: {}",
+                        said.split(':').next().unwrap_or("")
+                    );
+                    (
+                        said,
+                        harness::Activity {
+                            tool: call.name.clone(),
+                            label,
+                            ok,
+                        },
+                    )
+                } else {
+                    self.call(call, intake, gathered, &mut found, cancel).await
+                };
                 self.emit(Event::Activity {
                     id,
                     tool: activity.tool.clone(),
@@ -148,7 +210,7 @@ impl Runtime {
         }
         unreachable!("the last step offers no tools")
     }
-    async fn web_allowed(&self) -> bool {
+    pub(crate) async fn web_allowed(&self) -> bool {
         let mode = self.settings().await.map(|s| s.search_mode);
         mode.is_ok_and(|m| m != SearchMode::Off) && self.platform.credential("tavily", None).is_ok()
     }
