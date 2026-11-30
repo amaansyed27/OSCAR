@@ -114,17 +114,13 @@ const step = (name) => console.log(`ok - ${name}`);
 
     await page.locator(".rail .item:has(> .label:text-is(\"Memories\"))").click();
     await page.locator(".memories h1").waitFor();
-    await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
-    for (const [i, title] of ["Connections", "Skills and plugins", "Activity"].entries()) {
-      await page.locator(".sections button").nth(i).click();
-      await page.locator(".inner h2", { hasText: title }).waitFor();
-    }
     await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
-    for (const [i, title] of ["About you", "Style", "Memory and privacy", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Appearance"].entries()) {
-      await page.locator(".sections button").nth(i).click();
+    // Connections live in Settings now; Appearance last, for the theme step below.
+    for (const title of ["About you", "Style", "Memory and privacy", "Accounts", "Skills and plugins", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
+      await page.locator(".sections button", { hasText: title }).first().click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }
-    step("Memories, every Tools section and every Settings section open");
+    step("Memories and every Settings section open");
 
     await page.locator(".themes button", { hasText: "Dark" }).click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");

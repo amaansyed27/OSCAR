@@ -15,6 +15,7 @@
   import Turn from "./Turn.svelte";
   import Initiated from "./Initiated.svelte";
   import SetAside from "./SetAside.svelte";
+  import ConnectCard from "./ConnectCard.svelte";
 
   let text = $state("");
   let picking = $state(false);
@@ -38,6 +39,8 @@
     for (const r of rows) {
       // Questions about a reply sit under it (asidesFor), not in the stream.
       if (r.origin?.startsWith("aside:")) continue;
+      // Replies on an automation's page live on that page.
+      if (r.origin?.endsWith(":reply")) continue;
       // Turns set aside by an edit or a branch fold together.
       if (r.superseded_by) {
         const last = turns.at(-1);
@@ -168,9 +171,10 @@
               {/if}
             {/each}
           {/each}
-          {#if app.streaming && liveUser && !liveAbout}
+          {#if app.streaming && liveUser && !liveAbout && !liveUser.origin?.endsWith(":reply")}
             <Turn user={liveUser} live={app.streaming} last />
           {/if}
+          {#if app.connectOffer && !liveUser?.origin?.endsWith(":reply")}<ConnectCard offer={app.connectOffer} />{/if}
         {/if}
         </div>
         {#if panel}<div class="side"><Panel {items} close={() => (panelChoice = false)} /></div>{/if}

@@ -1,39 +1,79 @@
 <!--
-  One automation: what it does, when, what it may change without asking, its limits, and
-  every run with what it said. Run now, pause, edit and delete sit with its state.
+  One automation, read like a conversation: its sentence at the top, then every run and every
+  exchange with the owner in order, and a reply box at the end. A reply is a turn scoped to
+  this automation; a change it suggests arrives as a card to confirm. Limits, permissions and
+  the full form sit under Advanced.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import { app, utc } from "../../lib/state.svelte";
-  import { causeWords, nextLabel, seconds, statusWords, toolWords, when } from "../../lib/automations";
-  import type { Automation, Run } from "../../lib/types";
+  import { causeWords, nextLabel, seconds, sentence, statusWords, toolWords, when } from "../../lib/automations";
+  import type { Automation, Message, Proposal, Run } from "../../lib/types";
   import Approval from "../Approval.svelte";
+  import ProposalCard from "../Proposal.svelte";
+  import ConnectCard from "../ConnectCard.svelte";
 
   let { automation: a, edit, open = null }: { automation: Automation; edit: () => void; open?: number | null } = $props();
   let runs = $state<Run[] | null>(null);
+  let said = $state<Message[]>([]);
+  let cards = $state<Record<number, Proposal[]>>({});
   let failed = $state("");
   let expanded = $state<number | null>(null);
+  let advanced = $state(false);
   let confirmDelete = $state(false);
   let problem = $state("");
+  let reply = $state("");
+  let sending = $state(false);
+  let end = $state<HTMLDivElement>();
   const running = $derived(app.running[a.id]);
+  const origin = $derived(`automation:${a.id}:reply`);
 
+  // Several things reload the thread; only the newest answer is kept.
+  let asked = 0;
   async function load() {
+    const mine = ++asked;
     try {
-      runs = await app.call("automationRuns", { automation: a.id, limit: 60 });
+      const t = await app.call("automationThread", a.id);
+      if (mine !== asked) return;
+      runs = t.runs;
+      said = t.items.filter((m) => m.origin === origin);
       failed = "";
+      for (const m of said.filter((m) => m.role === "assistant")) void loadCards(m.id);
     } catch (e) {
-      failed = (e as Error).message;
+      if (mine === asked) failed = (e as Error).message;
     }
   }
-  // Reload when a run starts or ends (the list's lastRun and running change with it).
+  const loadCards = (id: number) => app.call("automationProposals", id).then((c) => (cards[id] = c)).catch(() => {});
+  // Reload when a run starts or ends, and when a reply here finishes.
   $effect(() => {
+    void a.id;
     void a.lastRun?.id;
     void a.lastRun?.status;
     void running;
     void load();
   });
+  const live = $derived(app.streaming && app.rows.find((r) => r.id === app.streaming?.user)?.origin === origin ? app.streaming : null);
+  const liveUser = $derived(live ? app.rows.find((r) => r.id === live.user) : null);
+  let was = false;
+  $effect(() => {
+    if (was && !live) void load();
+    was = !!live;
+  });
   $effect(() => {
     if (open) expanded = open;
   });
+
+  type Item = { at: number; run?: Run; message?: Message };
+  const thread = $derived<Item[]>(
+    [...(runs ?? []).map((r) => ({ at: +utc(r.started), run: r })), ...said.map((m) => ({ at: +utc(m.created), message: m }))].sort((x, y) => x.at - y.at),
+  );
+  // The newest sits at the bottom, by the reply box.
+  $effect(() => {
+    void thread.length;
+    void live?.text.length;
+    void tick().then(() => end?.scrollIntoView({ block: "nearest" }));
+  });
+
   async function act(f: () => Promise<unknown>) {
     problem = "";
     try {
@@ -47,138 +87,163 @@
   const stop = () => act(() => app.call("stopAutomationRun", a.id));
   const pause = (paused: boolean) => act(() => app.call("setAutomationPaused", { id: a.id, paused }));
   const remove = () => act(() => app.call("deleteAutomation", a.id));
+  async function send() {
+    const text = reply.trim();
+    if (!text || sending || app.streaming) return;
+    sending = true;
+    problem = "";
+    reply = "";
+    try {
+      await app.call("send", { text, attachments: [], automation: a.id });
+    } catch (e) {
+      problem = (e as Error).message;
+      reply = text;
+      // No "complete" follows a failed turn, so the app must not stay busy.
+      app.streaming = null;
+    }
+    sending = false;
+    void load();
+  }
   const stamp = (s: string) => {
     const d = utc(s);
-    return d.toDateString() === new Date().toDateString()
-      ? d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-      : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${time}`;
   };
   const tone = (r: Run) => (r.status === "done" ? "ok" : ["failed", "limit"].includes(r.status) ? "bad" : ["skipped", "missed", "stopped"].includes(r.status) ? "quiet" : "live");
-  const waiting = $derived(app.approvals.filter((x) => x.automation === a.name));
+  const meta = (r: Run) => [stamp(r.started), r.finished && r.ms && !["missed", "skipped"].includes(r.status) ? seconds(r.ms) : "", r.status === "done" ? (r.cost ? `$${r.cost.toFixed(4)}` : "free") : "", causeWords[r.cause] && r.cause !== "schedule" ? causeWords[r.cause] : ""].filter(Boolean).join(" · ");
+  const body = (r: Run) => (r.status === "missed" ? `Missed, OSCAR was off. ${a.missed === "once" ? "It runs once when OSCAR is back." : "Skipped, as set."}` : r.output || r.error || statusWords[r.status]);
+  // A run's approvals name the automation; a reply's belong to its live turn here.
+  const waiting = $derived(app.approvals.filter((x) => x.automation === a.name || (live && x.turn === live.id)));
+  const offer = $derived(live && app.connectOffer?.turn === live.id ? app.connectOffer : null);
+  const s = $derived(sentence(a));
 </script>
 
 <h2>{a.name}</h2>
-<p class="lede">{a.instructions}</p>
-
-<div class="state" class:paused={a.state === "paused"} class:waiting={running && waiting.length}>
-  <span class="dot"></span>
-  <span class="now">
+<p class="play">
+  {s.when.charAt(0).toUpperCase() + s.when.slice(1)}: {s.what}. OSCAR {s.tell}.
+  <span class="quiet">
     {#if running && waiting.length}Waiting for your OK
     {:else if running}Running now
-    {:else if a.state === "paused"}{a.reason || "Paused"}
-    {:else if a.nextRun}Next run {nextLabel(a, undefined, true)}
-    {:else}{a.trigger.kind === "reminder" ? "Done: the reminder has gone off" : "Waiting for a change"}{/if}
+    {:else if a.state === "paused"}<span class="paused">{a.reason || "Paused"}</span>
+    {:else if a.nextRun}Next: {nextLabel(a, undefined, true)}{/if}
+    ·
+    {#if running}<button class="link" onclick={stop}>Stop</button>{:else}<button class="link" onclick={runNow}>Run now</button>{/if}
+    · {#if a.state === "paused"}<button class="link" onclick={() => pause(false)}>Resume</button>{:else}<button class="link" onclick={() => pause(true)}>Pause</button>{/if}
+    · <button class="link" aria-expanded={advanced} onclick={() => (advanced = !advanced)}>Advanced</button>
   </span>
-  <span class="actions">
-    {#if running}<button class="btn" onclick={stop}>Stop</button>
-    {:else}<button class="btn primary" onclick={runNow}>Run now</button>{/if}
-    {#if a.state === "paused"}<button class="btn" onclick={() => pause(false)}>Resume</button>
-    {:else}<button class="btn" onclick={() => pause(true)}>Pause</button>{/if}
-    <button class="btn" onclick={edit}>Edit</button>
-    {#if confirmDelete}
-      <button class="btn" onclick={() => (confirmDelete = false)}>Keep</button>
-      <button class="btn danger" onclick={remove}>Delete it and its runs</button>
-    {:else}
-      <button class="btn" onclick={() => (confirmDelete = true)}>Delete</button>
-    {/if}
-  </span>
-</div>
+</p>
 {#if problem}<p class="problem">{problem}</p>{/if}
 {#each waiting as request (request.id)}<div class="ask"><Approval {request} /></div>{/each}
+{#if offer}<ConnectCard {offer} />{/if}
 
-<section class="group facts">
-  <div><dt>When</dt><dd>{when(a.trigger)}<small>{a.zone} · a time missed while OSCAR was closed is {a.missed === "once" ? "run once on return" : "skipped"}</small></dd></div>
-  <div>
-    <dt>May change without asking</dt>
-    <dd>
-      {#if a.grants.length}{#each a.grants as g}<span class="grant mono">{toolWords(g)}</span>{/each}
-      {:else}Nothing. It reads and looks things up; anything else waits for your OK.{/if}
-    </dd>
-  </div>
-  <div><dt>Limits per run</dt><dd class="mono">{a.budget.steps} steps · {a.budget.seconds} s · {a.budget.tokens.toLocaleString()} tokens · {a.budget.cost ? `$${a.budget.cost}` : "free models only"} · {a.budget.runsPerDay} runs a day</dd></div>
-  <div><dt>Tells you</dt><dd>{({ always: "After every run", problems: "Only when something goes wrong", never: "Never; results stay here" })[a.notify]}</dd></div>
-</section>
+{#if advanced}
+  <section class="facts">
+    <div><dt>When</dt><dd>{when(a.trigger)}<small>{a.zone} · a time missed while OSCAR was closed is {a.missed === "once" ? "run once on return" : "skipped"}</small></dd></div>
+    <div>
+      <dt>May change without asking</dt>
+      <dd>
+        {#if a.grants.length}{#each a.grants as g}<span class="grant mono">{toolWords(g)}</span>{/each}
+        {:else}Nothing. It reads and looks things up; anything else waits for your OK.{/if}
+      </dd>
+    </div>
+    <div><dt>Limits per run</dt><dd class="mono">{a.budget.steps} steps · {a.budget.seconds} s · {a.budget.tokens.toLocaleString()} tokens · {a.budget.cost ? `$${a.budget.cost}` : "free models only"} · {a.budget.runsPerDay} runs a day</dd></div>
+    <p class="row">
+      <button class="btn" onclick={edit}>Edit everything</button>
+      {#if confirmDelete}
+        <button class="btn" onclick={() => (confirmDelete = false)}>Keep</button>
+        <button class="btn danger" onclick={remove}>Delete it and its runs</button>
+      {:else}
+        <button class="btn" onclick={() => (confirmDelete = true)}>Delete</button>
+      {/if}
+    </p>
+  </section>
+{/if}
 
-<section class="group">
-  <h3>Runs</h3>
+<div class="thread" aria-live="polite">
   {#if failed}
-    <p class="problem">Runs couldn't be loaded: {failed} <button class="btn" onclick={load}>Try again</button></p>
+    <p class="problem">This couldn't be loaded: {failed} <button class="btn" onclick={load}>Try again</button></p>
   {:else if runs === null}
     <div class="loading" aria-busy="true"><span></span><span></span></div>
-  {:else if !runs.length}
-    <p class="quiet">No runs yet. Run now to try it.</p>
-  {:else}
-    {#each runs as r (r.id)}
-      <div class="run {tone(r)}">
-        <button class="head" onclick={() => (expanded = expanded === r.id ? null : r.id)} aria-expanded={expanded === r.id}>
-          <span class="time mono">{stamp(r.started)}</span>
-          <span class="status">{statusWords[r.status]}<small>{causeWords[r.cause] ?? r.cause}</small></span>
-          <span class="said">{r.output || r.error}</span>
-          <span class="ms mono">{r.finished && r.ms ? seconds(r.ms) : ""}</span>
-        </button>
-        {#if expanded === r.id}
-          <div class="detail">
-            {#if r.output}<p class="out">{r.output}</p>{/if}
-            {#if r.error}<p class="err">{r.error}</p>{/if}
-            {#if !["skipped", "missed"].includes(r.status)}<dl>
-              <div><dt>Took</dt><dd class="mono">{seconds(r.ms)}</dd></div>
-              <div><dt>Requests</dt><dd class="mono">{r.requests}</dd></div>
-              <div><dt title="From the provider's reply where it gives one, otherwise estimated">Tokens, est.</dt><dd class="mono">{r.tokens.toLocaleString()}</dd></div>
-              <div><dt title="Estimated from list prices">Cost, est.</dt><dd class="mono">{r.cost ? `$${r.cost.toFixed(4)}` : "free"}</dd></div>
-              {#if r.model}<div><dt>Model</dt><dd class="mono">{r.model.replace(/^.*::/, "")}</dd></div>{/if}
-            </dl>{/if}
-            {#if r.message}<button class="btn" onclick={() => (app.page = "conversation")}>See it in the conversation</button>{/if}
-          </div>
+  {:else if !thread.length && !live}
+    <p class="quiet none">No runs yet. <button class="link" onclick={runNow}>Run it now</button> to see what it does.</p>
+  {/if}
+  {#each thread as item (item.run ? `r${item.run.id}` : `m${item.message?.id}`)}
+    {#if item.run}
+      {@const r = item.run}
+      <div class="msg run {tone(r)}">
+        <button class="meta mono" onclick={() => (expanded = expanded === r.id ? null : r.id)} aria-expanded={expanded === r.id}>{meta(r)}</button>
+        <p>{body(r)}</p>
+        {#if expanded === r.id && !["skipped", "missed"].includes(r.status)}
+          <dl>
+            <div><dt>Took</dt><dd class="mono">{seconds(r.ms)}</dd></div>
+            <div><dt>Requests</dt><dd class="mono">{r.requests}</dd></div>
+            <div><dt title="From the provider's reply where it gives one, otherwise estimated">Tokens, est.</dt><dd class="mono">{r.tokens.toLocaleString()}</dd></div>
+            <div><dt title="Estimated from list prices">Cost, est.</dt><dd class="mono">{r.cost ? `$${r.cost.toFixed(4)}` : "free"}</dd></div>
+            {#if r.model}<div><dt>Model</dt><dd class="mono">{r.model.replace(/^.*::/, "")}</dd></div>{/if}
+          </dl>
         {/if}
       </div>
-    {/each}
+    {:else if item.message?.role === "user"}
+      <div class="msg me"><p>{item.message.content}</p></div>
+    {:else if item.message}
+      {@const m = item.message}
+      <div class="msg oscar">
+        {#if cards[m.id]?.length}<span class="meta">Suggested a change</span>{/if}
+        <p>{m.content}</p>
+        {#each cards[m.id] ?? [] as card (card.id)}<ProposalCard {card} reload={() => loadCards(m.id)} />{/each}
+      </div>
+    {/if}
+  {/each}
+  {#if live}
+    {#if liveUser && !said.some((m) => m.id === liveUser.id)}<div class="msg me"><p>{liveUser.content}</p></div>{/if}
+    <div class="msg oscar live"><p>{live.text || app.narration || "Thinking…"}</p></div>
   {/if}
-</section>
+  <div bind:this={end}></div>
+</div>
+
+<form class="reply" onsubmit={(e) => (e.preventDefault(), send())}>
+  <textarea rows="1" bind:value={reply} placeholder="Reply to change it, or ask about a run…" aria-label="Reply about {a.name}"
+    onkeydown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}></textarea>
+  <button class="btn primary" disabled={!reply.trim() || sending || !!app.streaming}>Send</button>
+</form>
 
 <style>
-  .state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 760px; padding: 12px 0; margin-bottom: 26px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sage); }
-  .paused .dot { background: var(--accent-fill); }
-  .now { flex: 1; min-width: 200px; }
-  .paused .now { color: var(--accent); }
-  .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .play { margin: 0 0 22px; max-width: 760px; font-size: 15.5px; line-height: 1.7; color: var(--ink-2); }
+  .quiet { color: var(--ink-3); font-size: 13px; }
+  .paused { color: var(--accent); }
+  .link { color: var(--ink-3); font-size: 13px; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+  .link:hover { color: var(--ink); }
   .problem { color: var(--accent); font-size: 13px; }
-  .ask { max-width: 760px; margin-bottom: 26px; }
-  .waiting .dot { background: var(--accent-fill); }
-  .facts { display: grid; gap: 14px; }
+  .ask { max-width: 760px; margin-bottom: 20px; }
+  .facts { display: grid; gap: 14px; max-width: 760px; margin: 0 0 26px; padding: 16px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
   .facts dt { font-size: 12px; color: var(--ink-3); margin-bottom: 2px; }
   .facts dd { margin: 0; }
   .facts small { display: block; font-size: 12.5px; color: var(--ink-3); }
   .facts dd.mono { font-size: 12.5px; }
+  .facts .row { display: flex; gap: 8px; margin: 0; }
   .grant { display: inline-block; margin: 0 6px 4px 0; padding: 2px 8px; border-radius: 6px; background: var(--sunk); font-size: 12px; }
-  .quiet { color: var(--ink-3); }
-  .run { border-top: 1px solid var(--rule); }
-  .run:last-of-type { border-bottom: 1px solid var(--rule); }
-  .head { display: grid; grid-template-columns: 96px 130px minmax(0, 1fr) 60px; gap: 16px; align-items: baseline; width: 100%; padding: 11px 0; text-align: left; }
-  .head:hover { background: linear-gradient(90deg, transparent, var(--hover) 10%, var(--hover) 90%, transparent); }
-  .time, .ms { font-size: 12px; color: var(--ink-3); }
-  .ms { text-align: right; }
-  .status { font-size: 13px; }
-  .status small { display: block; font-size: 11.5px; color: var(--ink-3); }
-  .ok .status { color: var(--sage); }
-  .bad .status { color: var(--accent); }
-  .quiet .status { color: var(--ink-3); }
-  .live .status { color: var(--blue); }
-  .said { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .detail { padding: 0 0 14px 112px; }
-  .out, .err { margin: 0 0 10px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: var(--measure); }
-  .err { color: var(--accent); }
-  dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 10px; }
+  .thread { max-width: 760px; }
+  .none { margin: 0; padding: 14px 0; border-top: 1px solid var(--rule); }
+  .msg { padding: 12px 0; border-top: 1px solid var(--rule); }
+  .msg p { margin: 3px 0 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .meta { font-size: 12px; color: var(--ink-3); text-align: left; }
+  button.meta:hover { color: var(--ink); }
+  .run.quiet p { color: var(--ink-3); font-size: 13.5px; }
+  .run.bad p { color: var(--accent); }
+  .run.live .meta::after { content: " · running"; color: var(--blue); }
+  .msg.me { border: 0; text-align: right; padding: 8px 0; }
+  .msg.me p { display: inline-block; text-align: left; max-width: 80%; background: var(--bubble); padding: 8px 14px; border-radius: 16px; }
+  .msg.me + .msg.oscar { border-top: 0; padding-top: 4px; }
+  .msg.oscar.live p { color: var(--ink-2); }
+  dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 10px 0 0; }
   dl dt { font-size: 11.5px; color: var(--ink-3); }
   dl dd { margin: 0; font-size: 12.5px; }
+  .reply { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: flex-end; max-width: 760px; margin-top: 16px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--raised); box-shadow: var(--shadow), 0 0 0 1px var(--rule); }
+  .reply textarea { flex: 1; min-height: 24px; max-height: 160px; resize: none; border: 0; outline: 0; background: none; font-size: 14.5px; line-height: 1.5; padding: 4px 0; field-sizing: content; }
+  .reply textarea::placeholder { color: var(--ink-3); }
   .loading { display: grid; gap: 10px; }
   .loading span { height: 14px; border-radius: 7px; background: var(--sunk); animation: pulse 1.4s var(--ease) infinite; }
   .loading span:nth-child(2) { width: 70%; }
   @keyframes pulse { 50% { opacity: .5; } }
   @media (prefers-reduced-motion: reduce) { .loading span { animation: none; } }
-  @media (max-width: 860px) {
-    .head { grid-template-columns: 70px 1fr 50px; }
-    .said { display: none; }
-    .detail { padding-left: 0; }
-  }
 </style>

@@ -1,8 +1,9 @@
 // The Automations screens driven by clicks, with no live models: a local fixture model, the fake
 // MCP server and an isolated data folder. Covers making an automation from the chat card, editing
-// it, running it now, its history and the item in the conversation, pausing and resuming, a low
-// free pool pausing it, and an unattended change held until it is approved, with screenshots in
-// both themes in .oscar/ui-automations-ui/.
+// it, running it now, its thread and the item in the conversation, pausing and resuming, a low
+// free pool pausing it, an unattended change held until it is approved, telling OSCAR one in
+// words, and a reply on its page that stays out of the main chat, with screenshots in both themes
+// in .oscar/ui-automations-ui/.
 // Usage: npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-automations-ui.cjs
 const desktop = require("./desktop-driver.cjs");
 const assert = require("node:assert/strict");
@@ -33,7 +34,13 @@ const server = http.createServer(async (req, res) => {
   const headers = { "x-ratelimit-remaining-requests": String(quota.left), "x-ratelimit-limit-requests": String(quota.limit), "x-ratelimit-reset-requests": "6h" };
   if (!request.stream) {
     res.writeHead(200, { ...headers, "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ choices: [{ message: { content: "{}" }, finish_reason: "stop" }] }));
+    // "Tell OSCAR": one question first, then the draft once it is answered.
+    const asked = JSON.stringify(messages);
+    const told = asked.includes("Turn what the owner wants OSCAR to do on its own");
+    const content = told
+      ? JSON.stringify({ name: "Morning plan", instructions: "Tell me what is due today.", kind: "schedule", cron: "0 9 * * *", question: asked.includes("Which list") ? null : "Which list?", options: ["Work", "Home"] })
+      : "{}";
+    return res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }] }));
   }
   res.writeHead(200, { ...headers, "Content-Type": "text/event-stream" });
   const send = (delta) => res.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: null }] })}\n\n`);
@@ -114,8 +121,9 @@ const shot = async (page, name) => {
 
     await check("the empty screen says how to make one and that runs need OSCAR running", async () => {
       await automations();
-      await page.locator(".empty", { hasText: "Nothing automated yet" }).waitFor();
-      await page.locator(".lede", { hasText: "only while OSCAR is running on this PC" }).waitFor();
+      await page.locator(".none", { hasText: "Nothing automated yet" }).waitFor({ timeout: 20000 });
+      await page.locator(".lede", { hasText: "while OSCAR is open on this PC" }).waitFor();
+      await page.locator("form.tell input").waitFor();
       await shot(page, "empty-light");
     });
 
@@ -136,13 +144,15 @@ const shot = async (page, name) => {
     });
 
     await check("editing renames it and changes its schedule", async () => {
-      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await page.getByRole("button", { name: "Advanced", exact: true }).click();
+      await page.getByRole("button", { name: "Edit everything" }).click();
       await page.getByLabel("Name").fill("Weekday brief");
       await page.getByLabel("Pattern (minute hour day month weekday)").fill("30 7 * * 1-5");
       await page.getByRole("button", { name: "Save changes" }).click();
       await page.locator(".inner h2", { hasText: "Weekday brief" }).waitFor();
       const a = await find("Weekday brief");
       assert.equal(a.trigger.cron, "30 7 * * 1-5");
+      if (!(await page.locator(".facts").count())) await page.getByRole("button", { name: "Advanced", exact: true }).click();
       await page.locator(".facts", { hasText: "07:30" }).waitFor();
     });
 
@@ -151,11 +161,10 @@ const shot = async (page, name) => {
       id = (await find("Weekday brief")).id;
       await page.getByRole("button", { name: "Run now" }).click();
       await until("the run to finish", async () => (await runs(id)).some((r) => r.status === "done"), 60000);
-      const head = page.locator(".run .head").first();
-      await head.waitFor();
-      assert.match(await head.innerText(), /related-work chapter/);
-      await head.click();
-      await page.locator(".run .detail .out", { hasText: "related-work chapter" }).waitFor();
+      const run = page.locator(".msg.run", { hasText: "related-work chapter" }).first();
+      await run.waitFor();
+      await run.locator(".meta").click();
+      await run.locator("dl", { hasText: "Requests" }).waitFor();
       await shot(page, "history-light");
       await rail("Conversation");
       const item = page.locator(".initiated", { hasText: "related-work chapter" });
@@ -166,10 +175,10 @@ const shot = async (page, name) => {
 
     await check("pause and resume change its state", async () => {
       await page.getByRole("button", { name: "Pause" }).click();
-      await page.locator(".state.paused", { hasText: "Paused by you" }).waitFor();
+      await page.locator(".play .paused", { hasText: "Paused by you" }).waitFor();
       assert.equal((await find("Weekday brief")).state, "paused");
       await page.getByRole("button", { name: "Resume" }).click();
-      await page.locator(".state:not(.paused)", { hasText: "Next run" }).waitFor();
+      await page.locator(".play .quiet", { hasText: "Next:" }).waitFor();
     });
 
     await check("a nearly empty free pool pauses it and says why", async () => {
@@ -178,7 +187,7 @@ const shot = async (page, name) => {
       await automations();
       await open("Weekday brief");
       await page.getByRole("button", { name: "Run now" }).click();
-      await page.locator(".state.paused", { hasText: "free pool is nearly used up" }).waitFor({ timeout: 20000 });
+      await page.locator(".play .paused", { hasText: "free pool is nearly used up" }).waitFor({ timeout: 20000 });
       const r = (await runs(id))[0];
       assert.equal(r.status, "skipped");
       assert.match(r.error, /free pool/);
@@ -192,7 +201,7 @@ const shot = async (page, name) => {
       await automations();
       await open("Weekday brief");
       await page.getByRole("button", { name: "Resume" }).click();
-      await page.locator(".state:not(.paused)").waitFor();
+      await page.locator(".play .quiet", { hasText: "Next:" }).waitFor();
     });
 
     await check("an unattended change waits for approval and runs only once allowed", async () => {
@@ -207,7 +216,7 @@ const shot = async (page, name) => {
       assert.match(await ask.innerText(), /delete_note/);
       const log = () => (fs.existsSync(fakeLog) ? fs.readFileSync(fakeLog, "utf8") : "");
       assert.ok(!log().includes("deleted"), "nothing reaches the server before the owner answers");
-      await page.locator(".state.waiting", { hasText: "Waiting for your OK" }).waitFor();
+      await page.locator(".play .quiet", { hasText: "Waiting for your OK" }).waitFor();
       await shot(page, "approval-light");
       await ask.getByRole("button", { name: "Allow once" }).click();
       const sid = saved.id ?? saved.automation?.id ?? (await find("Tidy notes")).id;
@@ -220,6 +229,42 @@ const shot = async (page, name) => {
       assert.deepEqual((await find("Tidy notes")).grants, [], "allow once grants nothing for later runs");
     });
 
+    await check("telling OSCAR in words plays a sentence, asks once, and saves only on Save it", async () => {
+      await automations();
+      const before = (await list()).length;
+      await page.locator("form.tell input").fill("every morning at 9, tell me what is due today");
+      await page.locator("form.tell button", { hasText: "Draft" }).click();
+      await page.locator(".back .q", { hasText: "Which list?" }).waitFor({ timeout: 30000 });
+      assert.match(await page.locator(".back .play").innerText(), /Tell me what is due today/i);
+      await page.locator(".back .q button", { hasText: "Work" }).click();
+      await page.locator(".back .q").waitFor({ state: "detached", timeout: 30000 });
+      assert.equal((await list()).length, before, "nothing exists before Save it");
+      await shot(page, "tell-light");
+      await page.locator(".back button", { hasText: "Save it" }).click();
+      await until("saved", async () => !!(await find("Morning plan")));
+      assert.equal((await find("Morning plan")).trigger.cron, "0 9 * * *");
+      // The start-at-sign-in ask may show; the test never answers it, so the owner's setting is untouched.
+      await page.locator(".shelf .row", { hasText: "Morning plan" }).waitFor();
+    });
+
+    await check("a reply on an automation's page answers there and stays out of the main chat", async () => {
+      await rail("Conversation");
+      await page.locator(".conversation").waitFor();
+      const inChat = await page.locator(".turn").count();
+      await automations();
+      await open("Weekday brief");
+      await page.getByLabel("Reply about Weekday brief").fill("Why did it skip earlier?");
+      await page.keyboard.press("Enter");
+      await page.locator(".thread .msg.me", { hasText: "Why did it skip earlier?" }).waitFor({ timeout: 10000 });
+      await page.locator(".thread .msg.oscar:not(.live)", { hasText: "Noted." }).waitFor({ timeout: 30000 });
+      await shot(page, "thread-reply-light");
+      await rail("Conversation");
+      await page.locator(".conversation").waitFor();
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator(".turn").count(), inChat, "the reply is not in the main chat");
+      assert.equal(await page.locator(".turn", { hasText: "Why did it skip earlier?" }).count(), 0);
+    });
+
     await check("the same screens read well in the dark theme", async () => {
       await core("setSettings", { theme: "dark" });
       await page.reload();
@@ -227,9 +272,10 @@ const shot = async (page, name) => {
       await automations();
       await shot(page, "overview-dark");
       await open("Weekday brief");
-      await page.locator(".run .head").first().click();
+      await page.locator(".msg.run .meta").first().click();
       await shot(page, "history-dark");
-      await page.locator(".sections button", { hasText: "New automation" }).click();
+      await automations();
+      await page.getByRole("button", { name: "Make one by hand" }).click();
       await shot(page, "new-dark");
     });
 

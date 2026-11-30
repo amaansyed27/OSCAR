@@ -77,3 +77,29 @@ export function blank(zone: string): Draft {
     budget: { steps: 4, seconds: 120, tokens: 40000, cost: 0, runsPerDay: 24 }, notify: "always", missed: "once",
   };
 }
+
+/** The two shelves on the overview. */
+export const shelf = (t: Trigger) => (t.kind === "schedule" || t.kind === "reminder" ? "On a schedule" : "When something changes");
+/** Whether a trigger keeps times, so OSCAR being closed would make it miss them. */
+export const timed = (t: Trigger) => t.kind === "schedule" || t.kind === "reminder";
+
+export const notifyWords: Record<Draft["notify"], string> = { always: "tells you after each run", problems: "tells you only when something goes wrong", never: "keeps the results here, quietly" };
+export const nextNotify: Record<Draft["notify"], Draft["notify"]> = { always: "problems", problems: "never", never: "always" };
+
+/** A draft read back as one sentence, in parts the owner can tap. */
+export function sentence(d: Draft): { when: string; what: string; tell: string } {
+  const w = when(d.trigger);
+  const what = d.instructions.trim().replace(/[.\s]+$/, "");
+  return { when: w.charAt(0).toLowerCase() + w.slice(1), what: what.charAt(0).toLowerCase() + what.slice(1), tell: notifyWords[d.notify] };
+}
+
+/** How the last run went, honestly: a missed time says why it was missed. */
+export function lastWords(a: Automation): string {
+  if (a.state === "paused") return a.reason || "Paused";
+  const r = a.lastRun;
+  if (!r) return "No runs yet";
+  if (r.status === "missed") return "Missed, OSCAR was off";
+  const at = utc(r.started).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (r.status === "done") return a.trigger.kind === "poll" && !r.output.trim() ? `No change at ${at}` : `Done at ${at}`;
+  return statusWords[r.status];
+}

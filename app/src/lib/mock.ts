@@ -2,7 +2,7 @@
 // into any state with ?scene= so every state can be seen and screenshotted.
 // The people, places and numbers are fictional fixtures, not the owner's data.
 import type { Bridge } from "./bridge";
-import type { Actions, Automation, CatalogModel, Draft, PoolUsage, Proposal, Run, McpOverview, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
+import type { Actions, Automation, CatalogModel, Connection, DayMark, Draft, PoolUsage, Proposal, Run, McpOverview, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
 
 const scene = new URLSearchParams(location.search).get("scene") ?? "chat";
 const day = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString();
@@ -289,6 +289,59 @@ const pool: Omit<PoolUsage, "spending"> = {
     ],
   },
 };
+// Slice 06, for layout only (fictional): accounts, Tell OSCAR, the ring and the thread.
+let google: Connection | null = null;
+let googleClient = false;
+const replies: Message[] = [];
+const connectionList = (): Connection[] => [
+  ...(google ? [google] : []),
+  ...mcp.servers.map((s): Connection => {
+    const st = mcp.status.find((x) => x.name === s.name);
+    return { id: s.name, kind: "server", label: s.name, who: "", state: s.enabled ? (st?.state === "ready" ? "connected" : "failed") : "off", reaches: [], trust: ["Can read", "Asks before changing", "Never deletes"], servers: [s.name], tools: st?.tools ?? [], expires: null, problem: st?.problem ?? "",
+      activity: scene === "empty" ? [] : [{ id: 1, created: ago(2), origin: "chat", turn: null, server: s.name, tool: "read_text_file", arguments: "{}", result: "", ok: true, ms: 40, risk: "read", decision: "allowed" }] };
+  }),
+];
+const slice06: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actions[A][1] } = {
+  connections: () => ({ connections: connectionList(), googleClient, signingIn: null }),
+  setGoogleClient: (c) => ((googleClient = !!c), null),
+  connectAccount: (f) => {
+    const id = f.kind === "google" ? "google" : f.name || "server";
+    emit({ type: "sign-in", id, state: "waiting", url: null, problem: "" });
+    setTimeout(() => {
+      if (f.kind === "google") google = { id: "google", kind: "google", label: "Google", who: "you@example.com", state: "connected", reaches: ["Gmail, read", "Calendar, read", "Drive files OSCAR makes"], trust: ["Can read", "Never deletes"], servers: ["google"], tools: ["gmail_search", "calendar_events", "drive_create"], expires: null, problem: "", activity: [] };
+      emit({ type: "sign-in", id, state: "connected", url: null, problem: "" });
+      if (scene === "connect" && f.kind === "google") emit({ type: "connect-offer", turn: 1, account: "google", label: "Google", reason: "", ready: false });
+    }, 2500);
+    return null;
+  },
+  cancelSignIn: () => (emit({ type: "sign-in", id: "google", state: "failed", url: null, problem: "Cancelled." }), null),
+  declineConnect: (turn) => (emit({ type: "connect-offer", turn, account: "google", label: "Google", reason: "", ready: false }), null),
+  revokeConnection: (id) => (id === "google" && (google = null), null),
+  searchSkills: (q) => [
+    { source: "example/skills", skillId: `${q}-helper`, name: `${q}-helper`, installs: 1200, installed: false },
+    { source: "example/more-skills", skillId: q, name: q, installs: 310, installed: false },
+  ],
+  installSkill: (s) => ({ name: s.skillId, description: "", license: "MIT", scripts: [], from: s.source }),
+  describeAutomation: (q) => {
+    const weekday = /weekday/i.test(q.text);
+    const hour = Number(q.text.match(/\b(\d{1,2})\b/)?.[1] ?? 8);
+    const mail = /mail|inbox/i.test(q.text);
+    const draft: Draft = { name: q.text.replace(/^every[^,]*,\s*/i, "").slice(0, 40).replace(/^./, (c) => c.toUpperCase()), instructions: q.text.replace(/^every[^,]*,\s*/i, ""), trigger: { kind: "schedule", cron: `0 ${hour} * * ${weekday ? "1-5" : "*"}` }, zone, grants: [], budget, notify: "always", missed: "once" };
+    return { draft, question: mail && !q.answer ? { text: "Which inbox?", options: ["Work", "Personal", "Both"] } : null, nextRuns: [soon(4)], worksBestWith: mail ? "google" : null, problem: null };
+  },
+  automationThread: (id) => ({ automation: autos.find((a) => a.id === id)!, runs: runsMock.filter((r) => r.automation === id), items: replies.filter((m) => m.origin === `automation:${id}:reply`) }),
+  automationDay: () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const today = (iso: string) => new Date(iso) >= start && +new Date(iso) < +start + 864e5;
+    const marks: DayMark[] = [
+      ...runsMock.filter((r) => today(r.started)).map((r) => ({ automation: r.automation, at: r.started, kind: r.status, run: r.id })),
+      ...autos.filter((a) => a.state === "active" && a.nextRun && today(a.nextRun)).map((a) => ({ automation: a.id, at: a.nextRun!, kind: "due" })),
+    ];
+    return { start: start.toISOString(), now: new Date().toISOString(), zone, marks };
+  },
+  automationSuggestions: () => memories.filter((m) => m.state === "active" && m.occurred).slice(0, 2).map((m) => ({ text: `Remind me a week before: ${m.text.replace(/\.$/, "")}`, memory: m.id, quote: m.quote || m.text, worksBestWith: null })),
+};
 const saveAuto = (s: { id?: number; draft: Draft }): Automation => {
   const old = autos.find((a) => a.id === s.id);
   const next = s.draft.trigger.kind === "schedule" || s.draft.trigger.kind === "reminder" ? soon(12) : null;
@@ -460,6 +513,13 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   source: (id) => messages.find((m) => m.id === id) ?? null,
   send: async (arg) => {
     if (scene === "limited") throw new Error("GroqCloud is rate limited; retry after 42 seconds.");
+    if (arg.automation) {
+      const origin = `automation:${arg.automation}:reply`;
+      const user: Message = { id: nextId++, role: "user", content: arg.text, created: new Date().toISOString(), status: "complete", attachments: [], origin };
+      const assistant: Message = { id: nextId++, role: "assistant", content: "Noted. The preview doesn't change automations; the app shows a card to confirm.", created: new Date(Date.now() + 1000).toISOString(), status: "complete", attachments: [], origin };
+      replies.push(user, assistant);
+      return { user, assistant };
+    }
     const user: Message = { id: nextId++, role: "user", content: arg.text, created: new Date().toISOString(), status: "pending", attachments: [] };
     const assistant = await reply(user);
     return { user, assistant };
@@ -510,11 +570,16 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     skipped: [{ source: "marginalia", why: "busy (HTTP 429)" }],
   }),
   ...automationHandlers,
+  ...slice06,
   answerApproval: () => null,
   importAttachment: (f) => ({ id: crypto.randomUUID(), name: f.name, mime: "application/octet-stream", bytes: Math.round(f.data.length * 0.75), chunks: 1 }),
 };
 
 export function mock(): Bridge {
+  if (scene === "connect") {
+    // A turn that needs Google first: the Connect card, then the answer.
+    setTimeout(() => emit({ type: "connect-offer", turn: 1, account: "google", label: "Google", reason: "to read your inbox for this.", ready: googleClient }), 400);
+  }
   if (scene === "streaming") {
     // Start a reply as soon as the page has drawn, to show the live state.
     setTimeout(() => {

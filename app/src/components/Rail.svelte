@@ -13,7 +13,6 @@
     { page: "conversation", icon: "chat", label: "Conversation", reading: () => (app.busy ? app.narration : "") },
     { page: "memories", icon: "memory", label: "Memories", reading: () => (app.status?.memories ? `${app.status.memories}` : "") },
     { page: "automations", icon: "clock", label: "Automations", reading: () => app.automationsReading },
-    { page: "tools", icon: "tools", label: "Tools", reading: () => (app.approvals.length ? "needs you" : app.tools.ready ? `${app.tools.ready} on` : "") },
   ];
   let hovered = $state(false);
   let open = $state(false);

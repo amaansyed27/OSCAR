@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
-  import type { PluginRecord, PluginSummary, Skill } from "../../lib/types";
+  import type { PluginRecord, PluginSummary, Skill, SkillListing } from "../../lib/types";
   import Switch from "../Switch.svelte";
 
   let skills = $state<Skill[]>([]);
@@ -14,6 +14,26 @@
   let drafting = $state(false);
   let folder = $state("");
   let preview = $state<PluginSummary | null>(null);
+  // skills.sh: a search, then one skill added into OSCAR's own skills folder.
+  let query = $state("");
+  let found = $state<SkillListing[] | null>(null);
+  let searching = $state(false);
+  let installing = $state<string | null>(null);
+  let addedNote = $state<string | null>(null);
+  async function search() {
+    searching = true;
+    found = (await act(() => app.call("searchSkills", query.trim()))) ?? null;
+    searching = false;
+  }
+  async function add(l: SkillListing) {
+    installing = `${l.source}/${l.skillId}`;
+    const out = await act(() => app.call("installSkill", { source: l.source, skillId: l.skillId }));
+    installing = null;
+    if (!out) return;
+    addedNote = `Added ${out.name}${out.license ? ` · ${out.license}` : " · no licence stated"}${out.scripts.length ? ` · its ${out.scripts.length === 1 ? "script runs" : "scripts run"} only after you allow ${out.scripts.length === 1 ? "it" : "them"}` : ""}.`;
+    if (found) found = found.map((f) => (f === l ? { ...f, installed: true } : f));
+    await load();
+  }
 
   const sourceWord = (s: string) => (s.startsWith("plugin:") ? s.slice(7) : s === "app" ? "with OSCAR" : s === "user" ? "yours" : s);
   async function load() {
@@ -84,6 +104,24 @@
   {:else}
     <button class="btn more" onclick={startDraft} disabled={drafting || !app.rows.length}>{drafting ? "Writing a draft…" : "Draft a skill from this conversation"}</button>
   {/if}
+</section>
+
+<section class="group">
+  <h3>From skills.sh</h3>
+  <form class="open" onsubmit={(e) => (e.preventDefault(), search())}>
+    <input class="field" type="search" placeholder="Find a skill, e.g. pdf, changelog, slides" aria-label="Search skills.sh" bind:value={query} />
+    <button class="btn" disabled={!query.trim() || searching}>{searching ? "Looking…" : "Search"}</button>
+  </form>
+  {#if addedNote}<p class="note">{addedNote}</p>{/if}
+  {#if found && !found.length}<p class="empty">Nothing on skills.sh for that.</p>{/if}
+  {#each found ?? [] as l (`${l.source}/${l.skillId}`)}
+    <div class="line">
+      <span class="what"><b>{l.name}</b><span class="mono">{l.source}</span></span>
+      <span class="reading">{l.installs.toLocaleString()} installs</span>
+      {#if l.installed}<span class="reading">added</span>
+      {:else}<button class="btn" disabled={!!installing} onclick={() => add(l)}>{installing === `${l.source}/${l.skillId}` ? "Adding…" : "Add"}</button>{/if}
+    </div>
+  {/each}
 </section>
 
 <section class="group">

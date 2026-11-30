@@ -1,5 +1,5 @@
-// Tools in the real desktop app: a real MCP server, real third-party skills, live free-model
-// turns that ask for approval (one allowed, one denied), then the Tools and Usage screens in
+// Connections, skills and tools in the real desktop app: a real MCP server, real third-party skills, live free-model
+// turns that ask for approval (one allowed, one denied), then Accounts, Skills, Activity and Usage in
 // both themes. Isolated data under .oscar/. Screenshots go to .oscar/ui-tools/.
 // Usage: OSCAR_LIVE_SKILLS=<anthropics/skills>/skills node tests/desktop-tools.cjs
 //        (after `npm run ui:build` and `cargo build -p oscar-desktop`)
@@ -82,33 +82,33 @@ const shot = async (page, name) => {
 
     for (const t of ["light", "dark"]) {
       await theme(t);
-      await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
-      await page.locator(".inner h2", { hasText: "Connections" }).waitFor();
+      await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+      await page.locator(".sections button", { hasText: "Accounts" }).first().click();
+      await page.locator(".inner h2", { hasText: "Accounts" }).waitFor();
       await shot(page, `tools-connections-top-${t}`);
-      await page.locator(".server .head").first().click();
+      await page.locator(".acc button", { hasText: "Manage" }).first().click();
       await page.waitForTimeout(500);
       await shot(page, `tools-connections-${t}`);
-      await page.locator(".sections button").nth(1).click();
+      await page.locator(".sections button", { hasText: "Skills and plugins" }).click();
       await page.waitForTimeout(600);
       await shot(page, `tools-skills-${t}`);
-      await page.locator(".sections button").nth(2).click();
+      await page.locator(".sections button", { hasText: "Activity" }).click();
       await page.locator(".call .head").first().waitFor({ timeout: 5000 }).catch(() => {});
       await page.locator(".call .head").first().click().catch(() => {});
       await page.waitForTimeout(500);
       await shot(page, `tools-activity-${t}`);
-      await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
-      await page.locator(".sections button").nth(2).click();
+      await page.locator(".sections button", { hasText: "Usage" }).click();
       await page.waitForTimeout(1200);
       await shot(page, `settings-usage-${t}`);
       await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
     }
     await theme("light");
     await page.setViewportSize({ width: 760, height: 720 }).catch(() => {});
-    await page.locator(".rail .item:has(> .label:text-is(\"Tools\"))").click();
+    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+    await page.locator(".sections button", { hasText: "Accounts" }).first().click();
     await page.waitForTimeout(600);
     await shot(page, "tools-connections-narrow-light");
-    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
-    await page.locator(".sections button").nth(2).click();
+    await page.locator(".sections button", { hasText: "Usage" }).click();
     await page.waitForTimeout(800);
     await shot(page, "settings-usage-narrow-light");
     log.push({ calls: (await core("toolCalls", {})).map((c) => ({ server: c.server, tool: c.tool, risk: c.risk, decision: c.decision, ok: c.ok })) });
