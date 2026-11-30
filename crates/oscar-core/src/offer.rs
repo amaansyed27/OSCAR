@@ -85,11 +85,21 @@ pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str) -> Offe
             });
     }
     let cost = |list: &[ToolSpec]| list.iter().map(tokens).sum::<usize>();
+    // `@name` pins a server's tools into the turn, past the budget and ahead of the rest.
+    let mut pinned: Vec<ToolSpec> = vec![];
+    for name in mentions(ask) {
+        if let Some(list) = by_server.remove(&name) {
+            pinned.extend(list);
+        }
+    }
+    let budget = BUDGET.saturating_sub(cost(&pinned));
     let total: usize = by_server.values().map(|l| cost(l)).sum();
-    if total <= BUDGET {
-        let specs: Vec<ToolSpec> = by_server.into_values().flatten().collect();
+    if total <= budget {
+        let after = total + cost(&pinned);
+        let mut specs = pinned;
+        specs.extend(by_server.into_values().flatten());
         return Offer {
-            after: total,
+            after,
             specs,
             before,
             ..Default::default()
@@ -120,6 +130,8 @@ pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str) -> Offe
     order.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut offer = Offer {
         before,
+        after: cost(&pinned),
+        specs: pinned,
         ..Default::default()
     };
     let reserve = BUDGET / 10; // room for `more_tools` itself
@@ -136,6 +148,27 @@ pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str) -> Offe
     offer.after += tokens(&more);
     offer.specs.push(more);
     offer
+}
+
+/// The `@name`s in a message: connections, servers or skills the owner pinned for this turn.
+pub fn mentions(ask: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for (i, _) in ask.match_indices('@') {
+        // An address (ana@example.com) is not a mention.
+        if ask[..i].chars().last().is_some_and(|c| c.is_alphanumeric()) {
+            continue;
+        }
+        let name: String = ask[i + 1..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .take(64)
+            .collect::<String>()
+            .to_lowercase();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
 }
 
 fn more_tools(held: &BTreeMap<String, Vec<ToolSpec>>) -> ToolSpec {
@@ -191,6 +224,12 @@ pub fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mentions_are_names_after_an_at_sign_not_addresses() {
+        assert_eq!(mentions("@google what's due? mail ana@example.com, @Notes"), ["google", "notes"]);
+        assert!(mentions("no pins here").is_empty());
+    }
 
     fn tool(server: &str, name: &str, description: &str) -> McpTool {
         McpTool {
@@ -280,5 +319,18 @@ mod tests {
         assert!(offered.iter().any(|s| s.name == "mcp__calendar__t0"));
         let (ok, said) = load(&mut held, &mut offered, r#"{"server":"nope"}"#);
         assert!(!ok && said.contains("files"), "{said}");
+    }
+
+    #[test]
+    fn an_at_name_pins_its_server_past_the_budget() {
+        let mut tools = many("calendar", 20, "meetings and events");
+        tools.extend(many("github", 20, "issues and pull requests"));
+        tools.extend(many("files", 20, "documents in a folder"));
+        tools.extend(many("notes", 20, "notes"));
+        let o = offer(tools, &[], "@files @notes what changed in github?");
+        let has = |s: &str| o.specs.iter().any(|t| t.name.starts_with(&format!("mcp__{s}__")));
+        assert!(has("files") && has("notes"), "pinned servers go out whatever the budget");
+        assert!(o.specs[0].name.starts_with("mcp__files__"), "pinned first");
+        assert!(o.held.contains_key("calendar"));
     }
 }

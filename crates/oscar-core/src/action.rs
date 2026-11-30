@@ -99,6 +99,14 @@ pub enum Action {
     SaveMcpServer(crate::store::ServerForm),
     RemoveMcpServer(String),
     TrustMcpServer(String),
+    /// Accounts and servers as one list, with what each may do and its latest calls.
+    Connections,
+    /// Starts signing in; `sign-in` events follow.
+    ConnectAccount(crate::accounts::actions::ConnectForm),
+    CancelSignIn,
+    RevokeConnection(String),
+    /// The owner's own Google OAuth client; None removes it.
+    SetGoogleClient(Option<crate::accounts::actions::GoogleClientForm>),
 
     // Automations
     Automations,

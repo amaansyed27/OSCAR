@@ -254,6 +254,7 @@ fn plan(plugin: &str, key: &str, config: &Value, installed: &Path) -> Result<Pla
     let runs = match &transport {
         Transport::Stdio { command, args, .. } => format!("{command} {}", args.join(" ")),
         Transport::Http { url } => url.clone(),
+        Transport::Builtin { name } => name.clone(),
     };
     let server = Server {
         name: name.clone(),
@@ -261,6 +262,7 @@ fn plan(plugin: &str, key: &str, config: &Value, installed: &Path) -> Result<Pla
         enabled: needs.is_empty(),
         secrets: vec![],
         timeout_seconds: None,
+        account: None,
     };
     server.validate()?;
     Ok(PlannedServer {

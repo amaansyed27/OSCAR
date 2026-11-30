@@ -42,6 +42,9 @@ pub struct Runtime {
     /// Skills shipped with the app, if the surface has a folder for them.
     pub(crate) app_skills: Mutex<Option<PathBuf>>,
     pub automations: crate::automations::engine::Automations,
+    /// The one sign-in under way: its connection and how to stop it.
+    pub(crate) signing: Mutex<Option<(String, CancellationToken)>>,
+    pub(crate) sign_in_wait: Mutex<Duration>,
     /// When this Runtime opened (unix seconds), for the session usage window.
     pub opened: i64,
 }
@@ -74,7 +77,7 @@ impl Runtime {
         let store = Arc::new(Mutex::new(store));
         let platform = Platform::new(&root, store.clone())?;
         let reader = Arc::new(Mutex::new(Store::reader(file)?));
-        Ok(Arc::new_cyclic(|me| Self {
+        let runtime = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             reader,
             store,
@@ -92,8 +95,13 @@ impl Runtime {
             connects: Default::default(),
             app_skills: Mutex::new(None),
             automations: Default::default(),
+            signing: Mutex::new(None),
+            sign_in_wait: Mutex::new(crate::accounts::loopback::SIGN_IN_WAIT),
             opened: chrono::Utc::now().timestamp(),
-        }))
+        });
+        let _ = runtime.mcp.vault.set(runtime.store.clone());
+        *runtime.mcp.google_at.lock().unwrap() = runtime.platform.google_endpoints();
+        Ok(runtime)
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
     pub async fn run(self: Arc<Self>) {
@@ -380,6 +388,14 @@ impl Runtime {
             Action::SaveMcpServer(form) => self.save_server(form).await,
             Action::RemoveMcpServer(name) => self.remove_server(name).await,
             Action::TrustMcpServer(name) => self.trust_server(name).await,
+            Action::Connections => self.connections().await,
+            Action::ConnectAccount(form) => self.connect_account(form).await,
+            Action::CancelSignIn => {
+                self.cancel_sign_in();
+                self.connections().await
+            }
+            Action::RevokeConnection(id) => self.revoke_connection(id).await,
+            Action::SetGoogleClient(form) => self.set_google_client(form).await,
             Action::UsagePool => {
                 let platform = self.platform.clone();
                 let (pool, spending) = tokio::task::spawn_blocking(move || {

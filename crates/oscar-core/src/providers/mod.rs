@@ -203,6 +203,17 @@ impl Platform {
     pub(crate) fn store(&self) -> std::sync::MutexGuard<'_, Store> {
         self.store.lock().unwrap()
     }
+    /// The owner's Google OAuth client from the loader, if they put it there.
+    pub(crate) fn google_client(&self) -> Option<crate::accounts::google::Client> {
+        let id = self.env.get("GOOGLE_OAUTH_CLIENT_ID")?.trim().to_string();
+        let secret = self.env.get("GOOGLE_OAUTH_CLIENT_SECRET")?.trim().to_string();
+        (!id.is_empty() && !secret.is_empty()).then_some(crate::accounts::google::Client { id, secret })
+    }
+    /// A local fake Google for tests (OSCAR_GOOGLE_BASE). Debug builds, loopback only.
+    pub(crate) fn google_endpoints(&self) -> Option<crate::accounts::google::Endpoints> {
+        let base = self.env.get("OSCAR_GOOGLE_BASE")?;
+        crate::accounts::google::Endpoints::at(base).ok()
+    }
     pub(crate) fn is_fixture(&self) -> bool {
         self.env.contains_key("OSCAR_FIXTURE_ENDPOINT")
     }

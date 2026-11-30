@@ -34,6 +34,8 @@ CREATE INDEX IF NOT EXISTS job_state ON jobs(state,id);
 -- MCP servers the owner added. Secret values are sealed with the user's Windows key.
 CREATE TABLE IF NOT EXISTS mcp_servers(name TEXT PRIMARY KEY, config TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS mcp_secrets(server TEXT NOT NULL, name TEXT NOT NULL, sealed TEXT NOT NULL, PRIMARY KEY(server,name));
+-- Connections: a sign-in (OAuth) and the servers it opens. Tokens are sealed with Windows DPAPI.
+CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, who TEXT NOT NULL DEFAULT '', scopes TEXT NOT NULL DEFAULT '[]', servers TEXT NOT NULL DEFAULT '[]', connected TEXT NOT NULL, expires TEXT, state TEXT NOT NULL DEFAULT 'connected', sealed TEXT);
 -- The owner's standing choices: scope is 'server:<name>' or a tool's full name; rule is allow, ask or block.
 CREATE TABLE IF NOT EXISTS tool_rules(scope TEXT PRIMARY KEY, rule TEXT NOT NULL);
 -- Every tool call, with arguments and results already redacted.

@@ -234,22 +234,36 @@ impl Store {
              WHERE id < ?1 AND (?2='%%' OR tool LIKE ?2 OR server LIKE ?2 OR arguments LIKE ?2 OR result LIKE ?2 OR decision LIKE ?2)
              ORDER BY id DESC LIMIT ?3",
             params![before.unwrap_or(i64::MAX), like, limit.clamp(1, 200)],
-            |r| {
-                Ok(ToolCallRecord {
-                    id: r.get(0)?,
-                    created: r.get(1)?,
-                    origin: r.get(2)?,
-                    turn: r.get(3)?,
-                    server: r.get(4)?,
-                    tool: r.get(5)?,
-                    arguments: r.get(6)?,
-                    result: r.get(7)?,
-                    ok: r.get(8)?,
-                    ms: r.get(9)?,
-                    risk: r.get(10)?,
-                    decision: r.get(11)?,
-                })
-            },
+            read_call,
         )
     }
+    /// The latest calls through these servers: one connection's activity.
+    pub fn activity_for(&self, servers: &[String], limit: i64) -> Result<Vec<ToolCallRecord>> {
+        if servers.is_empty() {
+            return Ok(vec![]);
+        }
+        self.rows(
+            "SELECT id,created,origin,turn,server,tool,arguments,result,ok,ms,risk,decision FROM tool_calls
+             WHERE server IN (SELECT value FROM json_each(?1)) ORDER BY id DESC LIMIT ?2",
+            params![serde_json::to_string(servers)?, limit.clamp(1, 200)],
+            read_call,
+        )
+    }
+}
+
+fn read_call(r: &rusqlite::Row<'_>) -> rusqlite::Result<ToolCallRecord> {
+    Ok(ToolCallRecord {
+        id: r.get(0)?,
+        created: r.get(1)?,
+        origin: r.get(2)?,
+        turn: r.get(3)?,
+        server: r.get(4)?,
+        tool: r.get(5)?,
+        arguments: r.get(6)?,
+        result: r.get(7)?,
+        ok: r.get(8)?,
+        ms: r.get(9)?,
+        risk: r.get(10)?,
+        decision: r.get(11)?,
+    })
 }

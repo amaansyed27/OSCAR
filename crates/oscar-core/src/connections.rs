@@ -138,6 +138,10 @@ impl Runtime {
     pub fn set_approval_wait(&self, wait: Duration) {
         *self.approvals.wait.lock().unwrap() = wait;
     }
+    /// Shortens how long a sign-in waits for the browser. For tests.
+    pub fn set_sign_in_wait(&self, wait: Duration) {
+        *self.sign_in_wait.lock().unwrap() = wait;
+    }
 
     // ---- Actions ----
 
@@ -154,8 +158,19 @@ impl Runtime {
         .await
     }
     /// Saves a server and starts it in the background; its status says when it is ready or why not.
-    pub(crate) async fn save_server(&self, form: ServerForm) -> Result<Value> {
+    pub(crate) async fn save_server(&self, mut form: ServerForm) -> Result<Value> {
+        // Only signing in ties a server to an account; a form can't, or an edited address
+        // could be sent someone else's token. A saved tie stays only if nothing else changed.
         let name = form.server.name.clone();
+        let kept = self
+            .read({
+                let n = form.previous.clone().unwrap_or_else(|| name.clone());
+                move |s| Ok(s.mcp_server(&n).ok())
+            })
+            .await?
+            .filter(|old| old.name == name && old.transport == form.server.transport)
+            .and_then(|old| old.account);
+        form.server.account = kept;
         let previous = form.previous.clone();
         let form_enabled = form.server.enabled;
         self.db(move |s| s.save_mcp_server(&form)).await?;
@@ -182,7 +197,16 @@ impl Runtime {
     pub(crate) async fn remove_server(&self, name: String) -> Result<Value> {
         self.mcp.remove(&name).await;
         self.forget_session(&name);
-        self.db(move |s| s.remove_mcp_server(&name)).await?;
+        // A server that signed in takes its sealed sign-in with it.
+        self.db(move |s| {
+            let owner = s.mcp_server(&name).ok().and_then(|v| v.account);
+            s.remove_mcp_server(&name)?;
+            match owner {
+                Some(id) if id != crate::accounts::google::ID => s.remove_account(&id),
+                _ => Ok(()),
+            }
+        })
+        .await?;
         self.mcp_overview().await
     }
     /// Clear Chat ends the conversation, and with it every "for this conversation" answer.

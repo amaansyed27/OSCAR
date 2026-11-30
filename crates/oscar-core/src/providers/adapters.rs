@@ -575,7 +575,7 @@ pub async fn stream_with(
     // Routes that fit and failed for a passing reason, retried after a pause.
     let mut transient_rounds = 0;
     let mut retry: Vec<(Target, bool)> = vec![];
-    let mut charged = 0.;
+    let mut charged: f64;
     let mut pausing = String::new();
     let all = || -> std::collections::VecDeque<_> {
         targets

@@ -47,6 +47,8 @@ pub enum Transport {
     },
     /// A server reached over streamable HTTP.
     Http { url: String },
+    /// A server OSCAR runs itself, for a connected account ("google").
+    Builtin { name: String },
 }
 
 /// One server as the owner configured it. Secret values never leave the store; only names.
@@ -63,6 +65,9 @@ pub struct Server {
     /// Longest one call may take, in seconds (1 to 600). Unset means 60.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<u64>,
+    /// The connection that signs this server in (OAuth), if it uses one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 fn yes() -> bool {
     true
@@ -183,6 +188,10 @@ struct Slot {
 #[derive(Default)]
 pub struct Mcp {
     slots: Mutex<HashMap<String, Slot>>,
+    /// Where signed-in servers keep their sealed tokens.
+    pub(crate) vault: std::sync::OnceLock<Arc<Mutex<crate::store::Store>>>,
+    /// Where Google is (a local fake in tests).
+    pub(crate) google_at: Mutex<Option<crate::accounts::google::Endpoints>>,
 }
 
 impl Mcp {
@@ -329,7 +338,7 @@ impl Mcp {
         if !server.enabled {
             return Ok(None);
         }
-        let outcome = tokio::time::timeout(CONNECT_WAIT, open(&server, &secrets))
+        let outcome = tokio::time::timeout(CONNECT_WAIT, self.open(&server, &secrets))
             .await
             .unwrap_or_else(|_| {
                 Err(anyhow!(
@@ -473,6 +482,56 @@ impl Mcp {
     }
 }
 
+impl Mcp {
+    fn vault(&self) -> Result<Arc<Mutex<crate::store::Store>>> {
+        self.vault
+            .get()
+            .cloned()
+            .ok_or_else(|| anyhow!("Connections aren't ready yet."))
+    }
+    async fn open(
+        &self,
+        server: &Server,
+        secrets: &[(String, String)],
+    ) -> Result<(Client, Vec<Tool>, String)> {
+        match (&server.transport, &server.account) {
+            (Transport::Builtin { name }, _) if name == crate::accounts::google::SERVER => {
+                use crate::accounts::google::{Endpoints, Google, Handler};
+                use rmcp::ServiceExt;
+                let vault = self.vault()?;
+                let client = vault.lock().unwrap().google_client().ok_or_else(|| {
+                    anyhow!("Add your Google OAuth client in Settings, Accounts first.")
+                })?;
+                let at = self.google_at.lock().unwrap().clone().unwrap_or_else(Endpoints::google);
+                let handler = Handler(Google::new(vault, client, at)?);
+                let (here, there) = tokio::io::duplex(1 << 20);
+                tokio::spawn(async move {
+                    if let Ok(running) = handler.serve(there).await {
+                        let _ = running.waiting().await;
+                    }
+                });
+                let client = client_config().serve(here).await?;
+                finish(client).await
+            }
+            (Transport::Builtin { name }, _) => Err(anyhow!("OSCAR has no built-in server called {name}.")),
+            (Transport::Http { url }, Some(account)) => {
+                use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+                let http = reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(server.call_wait())
+                    .build()?;
+                let auth = crate::accounts::oauth::client(self.vault()?, account, url, http).await?;
+                let config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
+                let client = client_config()
+                    .serve(StreamableHttpClientTransport::with_client(auth, config))
+                    .await?;
+                finish(client).await
+            }
+            _ => open(server, secrets).await,
+        }
+    }
+}
+
 async fn open(
     server: &Server,
     secrets: &[(String, String)],
@@ -503,7 +562,12 @@ async fn open(
                 .serve(StreamableHttpClientTransport::with_client(http, config))
                 .await?
         }
+        Transport::Builtin { .. } => unreachable!("built-in servers open through Mcp::open"),
     };
+    finish(client).await
+}
+
+async fn finish(client: Client) -> Result<(Client, Vec<Tool>, String)> {
     let tools = client.list_all_tools().await?;
     let reports = client
         .peer_info()

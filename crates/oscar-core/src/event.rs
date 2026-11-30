@@ -78,6 +78,14 @@ pub enum Event {
         automation: i64,
         run: i64,
     },
+    /// How signing in to a connection is going: "waiting" (with the page to open),
+    /// "connected" or "failed" (with the reason).
+    SignIn {
+        id: String,
+        state: String,
+        url: Option<String>,
+        problem: String,
+    },
     /// A conversation item OSCAR posted on its own.
     Initiated {
         message: Message,

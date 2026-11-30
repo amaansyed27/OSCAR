@@ -120,6 +120,7 @@ pub fn server(id: &str, name: &str, folder: Option<&str>) -> anyhow::Result<Serv
         enabled: true,
         secrets: vec![],
         timeout_seconds: None,
+        account: None,
     })
 }
 
@@ -139,6 +140,16 @@ fn connector(server: &Server) -> Option<&'static Connector> {
 }
 /// The risk the catalog knows for a tool, if this server still runs a catalog package.
 pub fn known_risk(server: &Server, tool: &str) -> Option<Risk> {
+    // OSCAR's own servers know their tools: reads are reads, a save is a change.
+    if let Transport::Builtin { name } = &server.transport {
+        if name == crate::accounts::google::SERVER {
+            return crate::accounts::google::tools()
+                .into_iter()
+                .find(|t| t.0 == tool)
+                .map(|t| if t.3 { Risk::Read } else { Risk::Write });
+        }
+        return None;
+    }
     connector(server)?
         .risks
         .iter()
