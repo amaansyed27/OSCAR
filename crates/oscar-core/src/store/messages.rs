@@ -137,6 +137,17 @@ impl Store {
             )
             .optional()?)
     }
+    /// Messages whose origin starts with `prefix` (an automation's runs and replies), oldest first.
+    pub fn messages_with_origin(&self, prefix: &str, limit: i64) -> Result<Vec<Message>> {
+        let like = format!("{}%", prefix.replace('%', "").replace('_', "\\_"));
+        let mut list = self.rows(
+            &format!("SELECT {COLUMNS} FROM messages m WHERE m.origin LIKE ?1 ESCAPE '\\' ORDER BY m.id DESC LIMIT ?2"),
+            params![like, limit],
+            message,
+        )?;
+        list.reverse();
+        Ok(list)
+    }
     pub fn message(&self, id: i64) -> Result<Message> {
         self.find_message(id)?
             .ok_or_else(|| anyhow!("That message is not available."))

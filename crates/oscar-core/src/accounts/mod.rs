@@ -2,6 +2,7 @@
 //! opens, with what they may do in plain words. Chat, Memory, Search and Automations all read
 //! this one object. Tokens are sealed with Windows DPAPI and never leave this module.
 pub mod actions;
+pub mod chat;
 pub mod google;
 pub mod loopback;
 pub mod oauth;

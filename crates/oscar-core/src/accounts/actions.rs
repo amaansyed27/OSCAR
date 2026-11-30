@@ -164,6 +164,10 @@ impl Runtime {
             Ok(()) => self.emit(Event::SignIn { id: id.clone(), state: "connected".into(), url: None, problem: String::new() }),
             Err(e) => self.emit(Event::SignIn { id: id.clone(), state: "failed".into(), url: None, problem: e.to_string() }),
         }
+        if !cancel.is_cancelled() {
+            let problem = outcome.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+            let _ = self.signed.send((id.clone(), outcome.is_ok(), problem));
+        }
         outcome.map(|_| id)
     }
 

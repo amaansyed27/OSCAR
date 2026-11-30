@@ -214,6 +214,10 @@ impl Platform {
         let base = self.env.get("OSCAR_GOOGLE_BASE")?;
         crate::accounts::google::Endpoints::at(base).ok()
     }
+    /// A local stand-in for skills.sh and GitHub archives (OSCAR_SKILLS_BASE). Debug, loopback.
+    pub(crate) fn skills_base(&self) -> Option<crate::market::Bases> {
+        crate::market::Bases::at(self.env.get("OSCAR_SKILLS_BASE")?).ok()
+    }
     pub(crate) fn is_fixture(&self) -> bool {
         self.env.contains_key("OSCAR_FIXTURE_ENDPOINT")
     }

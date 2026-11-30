@@ -45,6 +45,9 @@ pub struct Runtime {
     /// The one sign-in under way: its connection and how to stop it.
     pub(crate) signing: Mutex<Option<(String, CancellationToken)>>,
     pub(crate) sign_in_wait: Mutex<Duration>,
+    /// Each finished sign-in: (connection, connected, problem). A turn waiting on a Connect
+    /// card listens here.
+    pub(crate) signed: tokio::sync::broadcast::Sender<(String, bool, String)>,
     /// When this Runtime opened (unix seconds), for the session usage window.
     pub opened: i64,
 }
@@ -97,6 +100,7 @@ impl Runtime {
             automations: Default::default(),
             signing: Mutex::new(None),
             sign_in_wait: Mutex::new(crate::accounts::loopback::SIGN_IN_WAIT),
+            signed: tokio::sync::broadcast::channel(8).0,
             opened: chrono::Utc::now().timestamp(),
         });
         let _ = runtime.mcp.vault.set(runtime.store.clone());
@@ -394,6 +398,10 @@ impl Runtime {
                 self.cancel_sign_in();
                 self.connections().await
             }
+            Action::DeclineConnect(turn) => {
+                let _ = self.signed.send((format!("decline:{turn}"), false, "The owner said not now.".into()));
+                self.connections().await
+            }
             Action::RevokeConnection(id) => self.revoke_connection(id).await,
             Action::SetGoogleClient(form) => self.set_google_client(form).await,
             Action::UsagePool => {
@@ -415,6 +423,10 @@ impl Runtime {
                 Ok(json!({"pool": pool, "spending": spending, "windows": windows, "history": history, "breakdown": breakdown,
                     "windowsLabel": "OSCAR's own windows, counted from its ledger, not the providers' windows"}))
             }
+            Action::DescribeAutomation(d) => self.describe_automation(d).await,
+            Action::AutomationThread(id) => self.automation_thread(id).await,
+            Action::AutomationDay => self.automation_day().await,
+            Action::AutomationSuggestions => self.automation_suggestions().await,
             Action::Automations => Ok(json!({
                 "automations": self.read(|s| s.automations()).await?,
                 "running": self.automations.running_now(),
@@ -468,6 +480,8 @@ impl Runtime {
                 output(self.skills().await)
             }
             Action::DraftSkill => self.draft_skill().await,
+            Action::SearchSkills(q) => self.search_skills(q).await,
+            Action::InstallSkill(form) => self.install_skill(form).await,
             Action::SaveSkill(form) => {
                 self.save_skill(form).await?;
                 output(self.skills().await)

@@ -86,6 +86,16 @@ pub enum Event {
         url: Option<String>,
         problem: String,
     },
+    /// The model asked to connect an account mid-turn: the owner sees one Connect card,
+    /// ready when the account can be signed in to now. Sent again with ready false and an
+    /// empty reason when the turn stops waiting, so the card can settle.
+    ConnectOffer {
+        turn: i64,
+        account: String,
+        label: String,
+        reason: String,
+        ready: bool,
+    },
     /// A conversation item OSCAR posted on its own.
     Initiated {
         message: Message,
