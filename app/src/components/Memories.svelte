@@ -249,8 +249,8 @@
   .row:hover { background: var(--hover); color: var(--ink); }
   .row[aria-current="true"] { background: var(--sunk); color: var(--ink); }
   .when { font-size: 11px; color: var(--ink-3); }
-  .task { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; font-size: 14px; color: var(--ink-2); }
-  .ring { width: 9px; height: 9px; border: 1.5px solid var(--accent-fill); border-radius: 50%; flex: none; transform: translateY(1px); }
+  .task { display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; font-size: 14px; color: var(--ink-2); }
+  .ring { width: 9px; height: 9px; border: 1.5px solid var(--accent-fill); border-radius: 50%; flex: none; margin-top: calc((1lh - 9px) / 2); }
   .none { margin: 18px 8px; color: var(--ink-3); font-size: 14px; }
 
   .detail { padding: 40px 48px; }

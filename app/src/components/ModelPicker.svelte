@@ -192,7 +192,7 @@
   .row:hover { background: var(--hover); }
   .row.on { background: var(--sunk); }
   .row.next { padding-right: 10px; }
-  .name { font-size: 14px; color: var(--ink); }
+  .name { font-size: 14px; line-height: 20px; color: var(--ink); }
   .aside { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-3); }
   .row:not(.next) .aside { right: 34px; }
   .sub { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--ink-3); }
@@ -204,7 +204,8 @@
   .meter { width: 48px; height: 3px; border-radius: 2px; background: var(--rule); overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--sage); }
   .meter i.low { background: var(--accent-fill); }
-  .tick { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--accent); }
+  /* On the name's line, so it lines up on two- and three-line model rows too. */
+  .tick { position: absolute; right: 10px; top: 7px; height: 20px; display: grid; place-items: center; color: var(--accent); }
   .seg { display: flex; gap: 2px; margin: 2px 6px 4px; padding: 2px; border-radius: 9px; background: var(--sunk); }
   .seg button { flex: 1; height: 28px; border-radius: 7px; font-size: 13px; color: var(--ink-2); text-transform: capitalize; }
   .seg button:hover { color: var(--ink); }

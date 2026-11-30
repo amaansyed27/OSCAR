@@ -197,7 +197,7 @@
   .src:hover:not(:disabled) { background: var(--hover); }
   .src b { font-weight: 400; font-size: 14px; line-height: 1.2; }
   .src small { grid-column: 2; font-size: 11.5px; color: var(--ink-3); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dot { grid-row: span 2; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--rule-2); transition: background var(--mid) var(--ease), transform 300ms var(--spring); }
+  .dot { grid-row: 1; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--rule-2); transition: background var(--mid) var(--ease), transform 300ms var(--spring); }
   .src.ok .dot { background: var(--sage); }
   .src.ready .dot { background: var(--sage); opacity: .55; }
   .src.bad .dot { background: var(--accent); }

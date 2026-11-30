@@ -104,7 +104,7 @@
   .inner :global(.seg button[aria-pressed="true"]) { background: var(--raised); color: var(--ink); box-shadow: var(--lift, 0 1px 2px rgb(0 0 0 / .12)); }
   .inner :global(.unit) { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 13px; }
   .inner :global(.unit .field) { width: 112px; font-size: 13.5px; text-align: right; font-variant-numeric: tabular-nums; }
-  .inner :global(.fold) { color: var(--ink-3); font-size: 13px; padding: 6px 0; }
+  .inner :global(.fold) { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 13px; padding: 6px 0; }
   .inner :global(.fold:hover) { color: var(--ink); }
   .inner :global(.group > h3) { margin: 0 0 10px; font-weight: 400; font-size: 12px; letter-spacing: .03em; color: var(--ink-3); }
   .inner :global(.line) { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--rule); }

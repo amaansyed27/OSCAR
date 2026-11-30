@@ -36,8 +36,8 @@
   .bar i { display: block; height: 100%; background: var(--sage); transition: width var(--mid) var(--ease); }
   ul { list-style: none; margin: 0; padding: 0; }
   li { border-top: 1px solid var(--rule); }
-  button { display: flex; gap: 12px; align-items: baseline; width: 100%; padding: 9px 0; text-align: left; }
-  .box { width: 16px; height: 16px; border: 1.5px solid var(--ink-4); border-radius: 5px; flex: none; transform: translateY(3px); display: grid; place-items: center; transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+  button { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 9px 0; text-align: left; }
+  .box { width: 16px; height: 16px; border: 1.5px solid var(--ink-4); border-radius: 5px; flex: none; margin-top: calc((1lh - 16px) / 2); display: grid; place-items: center; transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
   svg { width: 11px; height: 11px; fill: none; stroke: var(--paper); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 12; stroke-dashoffset: 12; transition: stroke-dashoffset var(--mid) var(--ease); }
   button:hover .box { border-color: var(--sage); }
   .done .box { background: var(--sage); border-color: var(--sage); }

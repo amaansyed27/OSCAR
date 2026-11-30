@@ -17,21 +17,29 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 | 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Built, merged to main |
 | 05 | Automations + Usage v2 | Built, merged to main; chat-created run completion and unattended write approval not seen live |
 | 05b | Rich replies v2 + personalisation | Built, merged to main; UI being reworked with the owner now |
-| 06 | Workers & computer use: private container per Worker, taught routines, approval gates, audit trail | Next |
-| 07 | Ship it: Windows 0.0.1 (installer, onboarding, signed builds, auto-update, export/delete, security pass) | |
-| 08 | Voice: bake-off first (whisper.cpp, faster-whisper, sherpa-onnx, Groq Whisper, Piper, Kokoro, Silero), streaming + barge-in | |
-| 09 | OSCAR Companion: floating Orb, expressions, proactive presence | |
-| 10 | Chief of Staff: mail, calendar, commitments, briefings | |
-| 11 | Cloud Core on Oracle Always Free: one-click setup OSCAR does itself, pairing, sync, backup | |
-| 12–13 | OSCAR Mobile (Android) + Android features | |
-| 14 | ZeroBook home server + local models | Last |
-| — | Public launch (website, docs, demo, outreach) | Parked: OSCAR stays private for a while |
+| 06 | Files & artifacts: one contract — anything written to a workspace `outputs/` becomes an artifact, whoever made it (OSCAR's model via a sandboxed runner with Python + Node + ffmpeg, later ACP agents, MCP tools, Workers, media models). Viewers by file type (image, svg, audio, video, pdf, office, html, csv, code, 3D; unknown → file card), SKILL.md crafts for quality, versions + provenance (the code that made it) | Next, before work mode |
+| 07 | Work mode: folder chip + file tools; terminal; work trail; then the Plugins/Tools page | |
+| 08 | OSCAR Companion & personality: floating Orb, expressions, proactive presence, an OSCAR personality and brand pass across the app | |
+| 09a | Workers: Agents tab, OSCAR delegates from chat and supervises, private sandbox per Worker, files + terminal + browser, approval gates, work trail | |
+| 09b | Computer use: Windows UI control, teach-a-task routines, owner takeover for logins/2FA/CAPTCHAs | |
+| 10 | Hardening: export/delete, security pass | |
+| 11 | Voice: bake-off first (whisper.cpp, faster-whisper, sherpa-onnx, Groq Whisper, Piper, Kokoro, Silero), streaming + barge-in | |
+| 12 | Chief of Staff: mail, calendar, commitments, briefings | |
+| 13 | Cloud Core on Oracle Always Free: one-click setup OSCAR does itself, pairing, sync, backup | |
+| 14 | OSCAR Mobile (Android) | |
+| 15 | Android features + first release: versioning starts, signed installer, updater (checks and auto-updates, Codex-style), personalised immersive first-run onboarding | |
+| 16 | ZeroBook home server + local models | Last |
+| — | Public launch (website, docs, demo, outreach) | Parked: OSCAR is a personal Dawnlight experiment, not released |
 | — | LRA v2, hardware | Only on measured need / deferred |
 
 ## Current work (live fixes with the owner)
 
-Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → work mode (not designed yet) (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
+Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → **files & artifacts (Slice 06)** → work mode (Slice 07, not designed yet) → Companion & personality (Slice 08) → Workers and computer use (Slice 09).
 
+- **UI alignment pass and one Thinking control** (this run, owner: "that tick mark alignment, also this alignment issue is on many components throughout the app ... leave only the thinking in that switcher, remove the extra one which in the chatbar").
+  - **Root causes:** icons were inline SVGs sitting on the text baseline, so wrappers that weren't flex (the picker tick, the Permission tick, the Settings "fold" buttons) drew them a few px high. The global `.icon` rule also forced 18px, so every `size=` in the app was ignored (13px chevrons drew at 18).
+  - **Fixes:** icons are block-level and keep their requested size. Small markers (picker tick, provider swatches, key-health dots, OSCAR Search source dots, checklist boxes, memory task rings) sit on their title line rather than between title and subtitle, using explicit line heights instead of magic offsets. Large tiles (Search mode icons) still span their block, by design. The chat bar's "Thinking: …" chip is gone; thinking is set only in the model picker (Off/Auto/Deep for waterfalls, the model's own levels for one model).
+  - **FIXTURE-TESTED (dev preview, mock data, 1280×720, both themes):** a measuring script compared each icon/marker centre with its neighbouring text across the chat scenes, model picker, Permission menu, Memories, Automations, Tools, Usage and every Settings section. Everything is within 1.5 px, except the three 34px Search mode tiles (intended). Picker tick centre = model-name centre exactly. `svelte-check` 0 errors; desktop suite passes. Evidence: `.oscar/evidence/align-*.png`, `align-desktop-test.txt`. NOT VERIFIED: the owner's eye in the real app, now that icons are at their intended (sometimes smaller) sizes.
 - **Auto modes follow whatever providers have keys** (this run, owner: "auto free, efficient, super etc need to update automatically and be dynamic irrespective to added providers").
   - **Per provider, not all-or-nothing:** a provider with a checked model takes part with its checked models only, ranked first. A provider with nothing checked yet (just added, or its first check still running) takes part with its unchecked models, ranked after those. So adding a provider works at once, and one provider's checks no longer shut the others out. Free mode's zero-price rule and Efficient's known-price rule still apply to both groups.
   - **Super no longer needs hand-entered scores** (it used to fail with "no recorded quality evidence"): a recorded score still wins; otherwise it ranks on an estimate from the listing (size in the name such as 120b or 1t, ignoring an "a22b" active size; pro/large vs mini/flash/lite; reasoning; tools; 128k+ context). The picker hint now reads "The strongest model your keys can reach."
@@ -183,7 +191,7 @@ npm run test:rich-ui
 ```powershell
 npm run test:automations-ui
 ```
-Local build and check (no release before Slice 07):
+Local build and check (no release before Slice 15):
 ```powershell
 npm run build; npm run test:release
 ```

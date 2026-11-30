@@ -69,12 +69,12 @@
   .q { margin: 4px 8px 6px; font-size: 12px; color: var(--ink-3); }
   .pop button { display: grid; grid-template-columns: 18px 1fr 16px; gap: 10px; align-items: start; width: 100%; padding: 8px; border-radius: 8px; text-align: left; color: var(--ink-2); }
   .pop button:hover, .pop button:focus-visible { background: var(--hover); }
-  .pop button :global(.icon) { margin-top: 2px; }
+  .pop button :global(.icon) { margin-top: 2px; } /* centred on the 20px title line */
   .text { display: grid; gap: 1px; }
-  b { font-weight: 400; color: var(--ink); font-size: 13.5px; }
+  b { font-weight: 400; color: var(--ink); font-size: 13.5px; line-height: 20px; }
   .text span { font-size: 12px; line-height: 1.4; color: var(--ink-3); }
   .pop button.full, .pop button.full b { color: var(--accent); }
-  .tick { color: var(--sage); margin-top: 2px; }
+  .tick { display: grid; place-items: center; height: 20px; color: var(--sage); }
   @keyframes up { from { opacity: 0; transform: translateY(4px); } }
   @media (max-width: 700px) { .lbl { display: none; } }
 </style>

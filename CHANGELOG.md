@@ -2,6 +2,11 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — UI alignment pass
+
+- Icons and small markers line up with their text across the app (picker tick, swatches, status dots, checklist boxes); icon sizes are honoured instead of forced to 18 px.
+- Thinking is set only in the model picker; the chat bar's Thinking chip is removed.
+
 ## 2026-11-30 — Background refresh checked live
 
 - Saving a key during a running refresh now refreshes that provider at once instead of being skipped.

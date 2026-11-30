@@ -174,12 +174,12 @@
   .pick { display: grid; grid-template-columns: 10px 1fr; grid-template-rows: auto auto; align-items: center; column-gap: 11px; padding: 8px 10px; border-radius: 10px; text-align: left; color: var(--ink-2); transition: background var(--fast) var(--ease); }
   .pick:hover { background: var(--hover); color: var(--ink); }
   .pick[aria-current="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--lift, 0 1px 2px rgb(0 0 0 / .1)); }
-  .pn { min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pn small { display: block; font-size: 12px; color: var(--ink-3); }
+  .pn { min-width: 0; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pn small { display: block; font-size: 12px; line-height: 16px; color: var(--ink-3); }
   .mini { grid-column: 2; height: 3px; margin-top: 5px; border-radius: 2px; background: var(--rule); overflow: hidden; }
   .mini i { display: block; height: 100%; transition: width 500ms var(--spring); }
   .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-  .pick .swatch { grid-row: 1; }
+  .pick .swatch { align-self: start; margin-top: 5px; } /* on the name's 20px line */
 
   .detail { min-width: 0; background: var(--paper); overflow-y: auto; max-height: 560px; }
   .in { padding: 16px 22px; animation: slide var(--mid) var(--ease); }
@@ -204,7 +204,7 @@
   .qt:empty { background: none; }
   .qt i { display: block; height: 100%; border-radius: 2px; background: var(--sage); }
   .faint { opacity: .75; }
-  .fold { margin-top: 10px; }
+  .fold { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; }
   .more { font-size: 13px; color: var(--ink-3); margin: 10px 0 0; }
   .link { color: var(--accent); }
   .quiet { color: var(--ink-3); font-size: 14px; margin: 6px 0; }

@@ -40,5 +40,5 @@ button { background: none; border: 0; cursor: pointer; padding: 0; }
 ::selection { background: var(--accent-soft); }
 .mono { font-family: "DM Mono", ui-monospace, monospace; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon { display: block; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }

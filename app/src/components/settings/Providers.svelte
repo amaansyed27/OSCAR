@@ -250,13 +250,14 @@
   .pick { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; text-align: left; color: var(--ink-2); transition: background var(--fast) var(--ease); }
   .pick:hover { background: var(--hover); color: var(--ink); }
   .pick[aria-current="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--lift, 0 1px 2px rgb(0 0 0 / .1)); }
-  .pn { min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pn small { display: block; font-size: 12px; color: var(--ink-3); }
+  .pn { min-width: 0; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pn small { display: block; font-size: 12px; line-height: 16px; color: var(--ink-3); }
   .add.pick { margin-top: auto; }
-  .plus { display: grid; place-items: center; width: 10px; color: var(--accent); }
+  .plus { display: grid; place-items: center; align-self: start; height: 20px; width: 10px; color: var(--accent); }
   .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .pick .swatch { align-self: start; margin-top: 5px; } /* on the name's 20px line */
   .swatch.big { width: 14px; height: 14px; border-radius: 4px; margin-top: 7px; }
-  .pdots { display: inline-flex; gap: 3px; }
+  .pdots { display: inline-flex; align-items: center; align-self: start; height: 20px; gap: 3px; }
   .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--rule-2); }
   .keys .dot { width: 9px; height: 9px; }
   .dot.ok { background: var(--sage); }
@@ -281,8 +282,11 @@
   .pol.trains { color: var(--warn); }
   .keys { list-style: none; margin: 0; padding: 0; }
   .keys li { display: grid; grid-template-columns: 12px 1fr minmax(0, 190px) auto auto 30px; align-items: center; gap: 14px; padding: 9px 0; border-top: 1px solid var(--rule); }
-  .name { min-width: 0; font-size: 14px; }
-  .name small { display: block; font-size: 12px; color: var(--ink-3); font-family: "DM Mono", monospace; }
+  .name { min-width: 0; font-size: 14px; line-height: 20px; }
+  .keys li > .dot, .keys li > .timer { align-self: start; margin-top: calc((20px - var(--h)) / 2); } /* on the key name's line */
+  .keys li > .dot { --h: 9px; }
+  .keys li > .timer { --h: 12px; }
+  .name small { display: block; line-height: 16px; font-size: 12px; color: var(--ink-3); font-family: "DM Mono", monospace; }
   .state { font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .state.bad { color: var(--accent); }
   .state.ok { color: var(--sage); }

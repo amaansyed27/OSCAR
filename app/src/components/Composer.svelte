@@ -1,11 +1,11 @@
 <!--
   Where the owner writes. Enter sends, Shift+Enter breaks a line. Files can be dropped or
-  pasted. Left: attach and how freely OSCAR may act. Then search and reasoning effort; right:
-  the model and send.
+  pasted. Left: attach and how freely OSCAR may act. Then search; right: the model
+  (and how hard it thinks, in the picker) and send.
 -->
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { isWaterfall, shortName, price } from "../lib/models";
+  import { shortName, price } from "../lib/models";
   import type { AttachmentRef, SearchMode } from "../lib/types";
   import Icon from "./Icon.svelte";
   import ModelPicker from "./ModelPicker.svelte";
@@ -19,10 +19,6 @@
   let dragging = $state(false);
 
   const model = $derived(app.currentModel);
-  const waterfall = $derived(isWaterfall(app.settings?.model ?? ""));
-  // Waterfalls think Off, Auto or Deep; a chosen model thinks in its own levels, or not at all.
-  const efforts = $derived(waterfall ? ["off", "auto", "deep"] : (model?.reasoning ?? []));
-  const effort = $derived(waterfall ? (app.settings?.waterfall_thinking ?? "auto") : (app.settings?.reasoning ?? ""));
   const cost = $derived(model ? price(model) : null);
   const keyless = $derived(app.status?.configured === false);
   const canSend = $derived(!!text.trim() && !uploading && !app.busy && !keyless);
@@ -101,11 +97,6 @@
     const now = app.settings?.search_mode ?? "auto";
     void app.choose({ search_mode: order[(order.indexOf(now) + 1) % 3] });
   }
-  function cycleEffort() {
-    if (!efforts.length) return;
-    const next = efforts[(efforts.indexOf(effort) + 1) % efforts.length];
-    void app.choose(waterfall ? { waterfall_thinking: next as "off" | "auto" | "deep" } : { reasoning: next });
-  }
   const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 </script>
 
@@ -148,11 +139,6 @@
       <button class="tool" class:on={app.settings.search_mode === "on"} class:off={app.settings.search_mode === "off"} title={searchHint[app.settings.search_mode]} onclick={cycleSearch}>
         <Icon name="globe" /><span class="lbl">{searchLabel[app.settings.search_mode]}</span>
       </button>
-      {#if efforts.length > 1}
-        <button class="tool" class:off={effort === "off" || effort === "none"} title={waterfall ? "How hard the waterfall's models think: Off, Auto or Deep" : `${model?.name} thinks at: ${efforts.join(", ")}`} onclick={cycleEffort}>
-          <Icon name="think" /><span class="lbl">Thinking: {effort}</span>
-        </button>
-      {/if}
       <span class="push"></span>
       <div class="model">
         <button class="tool chip" aria-haspopup="dialog" aria-expanded={picking} onclick={() => (picking = !picking)} title={cost?.text}>
