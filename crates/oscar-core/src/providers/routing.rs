@@ -349,7 +349,11 @@ impl Platform {
                 }
                 if m.spec.provider == "fixture" || (self.verified(&m.spec.id) && self.credential(&m.spec.provider, None).is_ok()) {
                     checked.push(self.on_account(m.spec, None)?.0);
-                } else if !proven.contains(&m.spec.provider) && self.credential(&m.spec.provider, None).is_ok() {
+                } else if !proven.contains(&m.spec.provider)
+                    && m.spec.kind.as_deref().is_none_or(|k| k == "chat")
+                    && super::checks::looks_like_chat(&m.spec)
+                    && self.credential(&m.spec.provider, None).is_ok()
+                {
                     unchecked.push(self.on_account(m.spec, None)?.0);
                 }
             }
@@ -467,6 +471,19 @@ mod tests {
         let mut thinking = spec("llama-70b");
         thinking.reasoning = vec!["effort".into()];
         assert!(estimated_quality(&thinking) > q("llama-70b"));
+    }
+    #[test]
+    fn speech_image_and_embedding_models_are_not_taken_for_chat() {
+        let spec = |model: &str| -> Spec {
+            serde_json::from_value(serde_json::json!({"id": model, "provider": "t", "model": model, "name": model, "context": null, "output": null, "vision": null, "tools": null, "structured": null, "streaming": null, "reasoning": [], "reasoning_parameter": null, "input_price": null, "output_price": null, "free": false, "quality": null, "evidence": ""})).unwrap()
+        };
+        use crate::providers::checks::looks_like_chat;
+        for not in ["gemini-2.5-flash-preview-tts", "nvidia/nv-embedqa-mistral-7b-v2", "meta-llama/llama-prompt-guard-2-86m", "gemini-3-pro-image-banana", "nvidia/nvclip"] {
+            assert!(!looks_like_chat(&spec(not)), "{not}");
+        }
+        for chat in ["openai/gpt-oss-safeguard-20b", "gemini-3.5-flash", "mistralai/mistral-large-4-1t-a52b"] {
+            assert!(looks_like_chat(&spec(chat)), "{chat}");
+        }
     }
     #[test]
     fn no_search_for_trivial() {

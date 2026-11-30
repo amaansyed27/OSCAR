@@ -51,4 +51,5 @@ An OSCAR version, if we do it:
 - **OSCAR Search, next:** Stack Exchange (needs reqwest's gzip feature); Brave rests often, so pace it further or drop it if it stays walled; Marginalia with a personal key; keep source health across restarts; more open sources (Mojeek has no free API; Wikipedia in the owner's language).
 - **Serper:** its API wasn't checked against live docs, so it isn't added.
 - **A purpose column in the usage ledger** (conversation, automation, memory tidying, title, check), so "Where it went" on Usage can split more than conversation vs automations.
-- **Model quality scores for Auto Super:** Artificial Analysis has a free API (needs a key and attribution, `/api/v2/language/models/free`). Owner to decide; until then Super uses a name-based estimate.
+- **Model quality scores for Auto Super / Efficient:** Artificial Analysis free API (`/api/v2/language/models/free`, `x-api-key`, 100 requests per 24 h, attribution required; terms forbid sharing credentials, so each user brings their own key, no bundling). Free tier matches models by name/slug only. Owner is getting a key; build on their go.
+- **First full check run is long** (~25 min with Gemini rate limits): consider spreading checks or capping Gemini per run.

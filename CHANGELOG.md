@@ -2,6 +2,11 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — Background refresh checked live
+
+- Saving a key during a running refresh now refreshes that provider at once instead of being skipped.
+- Checks and Auto skip models whose names show they can't chat (speech, image, embedding, guard).
+
 ## 2026-11-30 — Auto modes follow the providers you have
 
 - Auto uses checked models first, and unchecked ones from providers with nothing checked yet, so a new provider works at once.

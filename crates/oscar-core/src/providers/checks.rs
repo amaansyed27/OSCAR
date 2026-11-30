@@ -139,11 +139,17 @@ impl Platform {
             .unwrap_or(false)
     }
     /// Keeps Auto current with whatever providers have keys: refreshes stale model lists,
-    /// then checks new or stale models (free inference only, paced). One run at a time.
+    /// then checks new or stale models (free inference only, paced). One run per scope at a
+    /// time: a key saved during the full run still gets its own provider's run at once.
     pub async fn refresh(&self, only: Option<&str>, relist: bool, cancel: &CancellationToken, progress: impl Fn(&str)) -> Result<()> {
-        static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Ok(());
+        static RUNNING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let scope = only.unwrap_or("*").to_owned();
+        {
+            let mut running = RUNNING.lock().unwrap();
+            if running.contains(&scope) {
+                return Ok(());
+            }
+            running.push(scope.clone());
         }
         let result = async {
             for provider in self.all_providers()? {
@@ -160,7 +166,7 @@ impl Platform {
             self.check(only, false, cancel, progress).await.map(|_| ())
         }
         .await;
-        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+        RUNNING.lock().unwrap().retain(|s| *s != scope);
         result
     }
     fn record(
@@ -232,7 +238,7 @@ impl Platform {
             let mut candidates: Vec<_> = self
                 .models(Some(&provider.id))?
                 .into_iter()
-                .filter(|m| m.enabled && m.spec.kind.as_deref().is_none_or(|k| k == "chat"))
+                .filter(|m| m.enabled && m.spec.kind.as_deref().is_none_or(|k| k == "chat") && looks_like_chat(&m.spec))
                 .filter(|m| self.free_here(&m.spec))
                 .collect();
             // Models likeliest to be free on a billable provider go first.
@@ -455,4 +461,15 @@ impl Platform {
             Ok(())
         }
     }
+}
+
+/// Some provider lists call speech, image, embedding and guard models "chat". Their names
+/// give them away; skipping them saves free requests in checks and keeps them out of Auto.
+pub fn looks_like_chat(spec: &super::Spec) -> bool {
+    const NOT_CHAT: [&str; 16] = [
+        "embed", "tts", "clip", "rerank", "retriever", "detector", "lyria", "banana", "imagen",
+        "whisper", "transcrib", "prompt-guard", "prompt guard", "nemoguard", "-pii", "starcoder",
+    ];
+    let name = format!("{} {}", spec.model, spec.name).to_lowercase();
+    !NOT_CHAT.iter().any(|w| name.contains(w))
 }

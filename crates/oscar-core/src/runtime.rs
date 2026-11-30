@@ -110,7 +110,9 @@ impl Runtime {
                     }
                     let cancel = me.shutdown.child_token();
                     let _ = me.platform.refresh(None, false, &cancel, |message| me.emit(Event::Checking { message: message.into() })).await;
-                    wait = Duration::from_secs(6 * 3600);
+                    // OSCAR_REFRESH_EVERY (seconds) shortens the wait for tests.
+                    let every = std::env::var("OSCAR_REFRESH_EVERY").ok().and_then(|s| s.parse().ok()).unwrap_or(6 * 3600);
+                    wait = Duration::from_secs(every);
                 }
             });
         }
