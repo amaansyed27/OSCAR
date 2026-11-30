@@ -12,6 +12,7 @@
   import Approval from "../Approval.svelte";
   import ProposalCard from "../Proposal.svelte";
   import ConnectCard from "../ConnectCard.svelte";
+  import Reply from "../Reply.svelte";
 
   let { automation: a, edit, open = null }: { automation: Automation; edit: () => void; open?: number | null } = $props();
   let runs = $state<Run[] | null>(null);
@@ -172,7 +173,7 @@
       {@const r = item.run}
       <div class="msg run {tone(r)}">
         <button class="meta mono" onclick={() => (expanded = expanded === r.id ? null : r.id)} aria-expanded={expanded === r.id}>{meta(r)}</button>
-        <p>{body(r)}</p>
+        {#if r.output && r.status !== "missed"}<div class="text"><Reply id={-r.id} text={r.output} /></div>{:else}<p>{body(r)}</p>{/if}
         {#if expanded === r.id && !["skipped", "missed"].includes(r.status)}
           <dl>
             <div><dt>Took</dt><dd class="mono">{seconds(r.ms)}</dd></div>
@@ -189,7 +190,7 @@
       {@const m = item.message}
       <div class="msg oscar">
         {#if cards[m.id]?.length}<span class="meta">Suggested a change</span>{/if}
-        <p>{m.content}</p>
+        <div class="text"><Reply id={m.id} text={m.content} /></div>
         {#each cards[m.id] ?? [] as card (card.id)}<ProposalCard {card} reload={() => loadCards(m.id)} />{/each}
       </div>
     {/if}
@@ -231,6 +232,7 @@
   .run.quiet p { color: var(--ink-3); font-size: 13.5px; }
   .run.bad p { color: var(--accent); }
   .run.live .meta::after { content: " · running"; color: var(--blue); }
+  .msg .text { margin-top: 3px; font-size: 15px; overflow-wrap: anywhere; }
   .msg.me { border: 0; text-align: right; padding: 8px 0; }
   .msg.me p { display: inline-block; text-align: left; max-width: 80%; background: var(--bubble); padding: 8px 14px; border-radius: 16px; }
   .msg.me + .msg.oscar { border-top: 0; padding-top: 4px; }
