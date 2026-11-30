@@ -34,7 +34,7 @@
 - **Label everything** VERIFIED-IN-APP, FIXTURE-TESTED or NOT VERIFIED.
 - **Work in small, testable increments.** No speculative infrastructure.
 - **Run desktop tests serially.** The single-instance lock means the owner's OSCAR must be closed first.
-- **No version tags or bumps until the first real release (Slice 07, 0.0.1).**
+- **No version tags or bumps until Slice 17,** which adds versioning, the installer and the updater. OSCAR is a personal Dawnlight experiment, not a released product.
 - **Commit at checkpoints.** Never push or merge without the owner's OK. No AI attribution in commits.
 
 ## Files (the only reporting files)

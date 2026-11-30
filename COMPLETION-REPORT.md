@@ -17,24 +17,26 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 | 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Built, merged to main |
 | 05 | Automations + Usage v2 | Built, merged to main; chat-created run completion and unattended write approval not seen live |
 | 05b | Rich replies v2 + personalisation | Built, merged to main; UI being reworked with the owner now |
-| 06 | Files & artifacts: one contract — anything written to a workspace `outputs/` becomes an artifact, whoever made it (OSCAR's model via a sandboxed runner with Python + Node + ffmpeg, later ACP agents, MCP tools, Workers, media models). Viewers by file type (image, svg, audio, video, pdf, office, html, csv, code, 3D; unknown → file card), SKILL.md crafts for quality, versions + provenance (the code that made it) | Next, before work mode |
-| 07 | Work mode: folder chip + file tools; terminal; work trail; then the Plugins/Tools page | |
-| 08 | OSCAR Companion & personality: floating Orb, expressions, proactive presence, an OSCAR personality and brand pass across the app | |
-| 09a | Workers: Agents tab, OSCAR delegates from chat and supervises, private sandbox per Worker, files + terminal + browser, approval gates, work trail | |
-| 09b | Computer use: Windows UI control, teach-a-task routines, owner takeover for logins/2FA/CAPTCHAs | |
-| 10 | Hardening: export/delete, security pass | |
-| 11 | Voice: bake-off first (whisper.cpp, faster-whisper, sherpa-onnx, Groq Whisper, Piper, Kokoro, Silero), streaming + barge-in | |
-| 12 | Chief of Staff: mail, calendar, commitments, briefings | |
-| 13 | Cloud Core on Oracle Always Free: one-click setup OSCAR does itself, pairing, sync, backup | |
-| 14 | OSCAR Mobile (Android) | |
-| 15 | Android features + first release: versioning starts, signed installer, updater (checks and auto-updates, Codex-style), personalised immersive first-run onboarding | |
-| 16 | ZeroBook home server + local models | Last |
+| 06 | Connections & Automations, done right. Opens with the big audit + full test run of the app as it is (every NOT VERIFIED item). Connections woven into the product: one Connection object (OAuth identity + MCP servers + scopes + trust) read by chat, Files, Memory, Search, Automations; OAuth connect incl. Google via the owner's own client; inline Connect in chat; `@` mentions; skills.sh for skills; a quiet Accounts list in Settings; the Tools page retired. Automations: describe it to OSCAR first (form is the fallback), played back as a tappable sentence, one thread per automation (edit by talking), a day ring with next run and last result, suggestions from memory, "Works best with X · Connect", start-with-Windows asked at the first timed automation; chat-created runs verified live | Next |
+| 07 | Files & artifacts: one contract — anything written to a workspace `outputs/` becomes an artifact, whoever made it (OSCAR's model via a sandboxed runner with Python + Node + ffmpeg, later ACP agents, MCP tools, Workers, media models). Viewers by file type (image, svg, audio, video, pdf, office, html, csv, code, 3D; unknown → file card), SKILL.md crafts for quality, versions + provenance (the code that made it); Google Drive as a place to save | |
+| 08 | Work mode: folder chip + file tools; terminal; work trail | |
+| 09 | OSCAR Companion & personality: floating Orb, expressions, proactive presence, an OSCAR personality and brand pass across the app | |
+| 10 | Growth (learning like a human): background consolidation turns episodes into lessons (inferences with evidence, confidence, sources; visible, correctable, forgettable, decaying; never override the owner's own words); feedback (corrections, regenerations, edits) as evidence; skills offered from repeated tasks and refined after each use; automations offered from patterns; the "grows with you" sidebar tab, a 3D graph of lessons and skills forming over time | Directly after Companion |
+| 11a | Workers: Agents tab, OSCAR delegates from chat and supervises, private sandbox per Worker, files + terminal + browser, approval gates, work trail | |
+| 11b | Computer use: Windows UI control, teach-a-task routines, owner takeover for logins/2FA/CAPTCHAs | |
+| 12 | Hardening: export/delete, security pass | |
+| 13 | Voice: bake-off first (whisper.cpp, faster-whisper, sherpa-onnx, Groq Whisper, Piper, Kokoro, Silero), streaming + barge-in | |
+| 14 | Chief of Staff: mail, calendar, commitments, briefings | |
+| 15 | Cloud Core on Oracle Always Free: one-click setup OSCAR does itself, pairing, sync, backup | |
+| 16 | OSCAR Mobile (Android) | |
+| 17 | Android features + first release: versioning starts, signed installer, updater (checks and auto-updates, Codex-style), personalised immersive first-run onboarding | |
+| 18 | ZeroBook home server + local models | Last |
 | — | Public launch (website, docs, demo, outreach) | Parked: OSCAR is a personal Dawnlight experiment, not released |
 | — | LRA v2, hardware | Only on measured need / deferred |
 
 ## Current work (live fixes with the owner)
 
-Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → **files & artifacts (Slice 06)** → work mode (Slice 07, not designed yet) → Companion & personality (Slice 08) → Workers and computer use (Slice 09).
+Order agreed (restructured 2026-12-01): finish the UI revamp, bugs and feature fixes (done) → **Connections & Automations (Slice 06), opening with the big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → files & artifacts (Slice 07) → work mode (Slice 08) → Companion & personality (Slice 09) → Growth (Slice 10) → Workers and computer use (Slice 11).
 
 - **UI alignment pass and one Thinking control** (this run, owner: "that tick mark alignment, also this alignment issue is on many components throughout the app ... leave only the thinking in that switcher, remove the extra one which in the chatbar").
   - **Root causes:** icons were inline SVGs sitting on the text baseline, so wrappers that weren't flex (the picker tick, the Permission tick, the Settings "fold" buttons) drew them a few px high. The global `.icon` rule also forced 18px, so every `size=` in the app was ignored (13px chevrons drew at 18).
@@ -191,7 +193,7 @@ npm run test:rich-ui
 ```powershell
 npm run test:automations-ui
 ```
-Local build and check (no release before Slice 15):
+Local build and check (no release before Slice 17):
 ```powershell
 npm run build; npm run test:release
 ```
