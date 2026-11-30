@@ -4,7 +4,7 @@ import type { CatalogModel, Provider, Waterfall } from "./types";
 export const AUTO = [
   { id: "auto:free", name: "Auto Free", hint: "The best checked free model for each message. Never paid." },
   { id: "auto:efficient", name: "Auto Efficient", hint: "Fast and cheap first, stronger when the message needs it." },
-  { id: "auto:super", name: "Auto Super", hint: "The strongest model with recorded quality evidence." },
+  { id: "auto:super", name: "Auto Super", hint: "The strongest model your keys can reach." },
 ] as const;
 
 /** Waterfalls try models in order: the three built in, then the owner's own. */

@@ -794,10 +794,15 @@ fn automatic_modes_use_only_models_that_passed_a_live_check() {
             [],
         )
         .unwrap();
-    // Once a model has answered a check, Auto draws only on checked models.
+    // Once a provider has a checked model, Auto uses only its checked ones, first. Providers
+    // with nothing checked yet still take part, after them, with their unchecked models.
     let (targets, _) = p.targets("auto:free", "hello", false, false, None).unwrap();
-    assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].spec.id, "groq::openai/gpt-oss-20b");
+    assert_eq!(targets.iter().filter(|t| t.spec.provider == "groq").count(), 1);
+    assert!(targets.iter().all(|t| t.spec.free));
+    // Super never fails for want of hand-entered scores: it ranks on what the listing shows.
+    let (best, _) = p.targets("auto:super", "hello", false, false, None).unwrap();
+    assert!(!best.is_empty());
     let listed = p.models(Some("groq")).unwrap();
     assert!(listed.iter().any(|m| m.verified && m.free_here));
 }

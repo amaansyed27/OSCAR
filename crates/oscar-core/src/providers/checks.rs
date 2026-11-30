@@ -122,11 +122,46 @@ impl Platform {
             )
             .unwrap_or(false)
     }
-    /// True once any model has answered a chat check.
-    pub fn checked_any(&self) -> bool {
+    /// Providers with at least one model that answered its chat check.
+    pub fn proven_providers(&self) -> std::collections::HashSet<String> {
         self.store()
-            .exists("SELECT 1 FROM model_checks WHERE probe='chat' AND status='works'", [])
+            .rows("SELECT DISTINCT model FROM model_checks WHERE probe='chat' AND status='works'", [], |r| r.get::<_, String>(0))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|m| m.split_once("::").map(|(p, _)| p.to_owned()))
+            .collect()
+    }
+    /// True when this provider's model list is more than a day old (or was never fetched).
+    pub fn listing_stale(&self, provider: &str) -> bool {
+        !self
+            .store()
+            .exists("SELECT 1 FROM cloud_models WHERE provider=? AND updated > datetime('now','-1 day')", [provider])
             .unwrap_or(false)
+    }
+    /// Keeps Auto current with whatever providers have keys: refreshes stale model lists,
+    /// then checks new or stale models (free inference only, paced). One run at a time.
+    pub async fn refresh(&self, only: Option<&str>, relist: bool, cancel: &CancellationToken, progress: impl Fn(&str)) -> Result<()> {
+        static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
+        }
+        let result = async {
+            for provider in self.all_providers()? {
+                let conversational = provider.kind == Kind::Inference && provider.protocol.converses() && provider.enabled;
+                if only.is_some_and(|p| p != provider.id) || !conversational || self.credentials(&provider.id)?.is_empty() {
+                    continue;
+                }
+                crate::turn::stopped(cancel)?;
+                if relist || self.listing_stale(&provider.id) {
+                    progress(&format!("Updating {} models", provider.name));
+                    let _ = self.discover(&provider.id, None).await;
+                }
+            }
+            self.check(only, false, cancel, progress).await.map(|_| ())
+        }
+        .await;
+        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+        result
     }
     fn record(
         &self,

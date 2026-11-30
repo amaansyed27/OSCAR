@@ -2,6 +2,12 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — Auto modes follow the providers you have
+
+- Auto uses checked models first, and unchecked ones from providers with nothing checked yet, so a new provider works at once.
+- Auto Super ranks on a capability estimate when no score is recorded, instead of failing.
+- Model lists and checks refresh in the background at start, every 6 hours and when a key is saved.
+
 ## 2026-11-30 — Auto answers out of the box
 
 - Auto uses the enabled free models until any model has passed a live check; a new install checks its models once in the background.

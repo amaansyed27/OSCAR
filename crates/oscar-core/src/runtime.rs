@@ -97,13 +97,21 @@ impl Runtime {
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
     pub async fn run(self: Arc<Self>) {
-        // Nothing checked yet (a new install): check the models once in the background, so
-        // Auto soon draws on models known to answer. Free inference only, paced like a manual run.
-        if !self.platform.is_fixture() && !self.platform.checked_any() {
+        // Auto follows the providers with keys: shortly after start and every six hours,
+        // stale model lists are refreshed and new or stale models checked, in the background.
+        if !self.platform.is_fixture() {
             let me = self.clone();
             tokio::spawn(async move {
-                let cancel = me.shutdown.child_token();
-                let _ = me.platform.check(None, false, &cancel, |message| me.emit(Event::Checking { message: message.into() })).await;
+                let mut wait = Duration::from_secs(20);
+                loop {
+                    tokio::select! {
+                        _ = me.shutdown.cancelled() => break,
+                        _ = tokio::time::sleep(wait) => {}
+                    }
+                    let cancel = me.shutdown.child_token();
+                    let _ = me.platform.refresh(None, false, &cancel, |message| me.emit(Event::Checking { message: message.into() })).await;
+                    wait = Duration::from_secs(6 * 3600);
+                }
             });
         }
         // Automations keep their own clock so a long learning pass never delays them.
@@ -536,6 +544,14 @@ impl Runtime {
             Action::SaveProvider(form) => output(self.platform.save_provider(&form)?),
             Action::SaveCredential(form) => {
                 let id = self.platform.save_credential(&form)?;
+                // A new key: list and check that provider's models now, so Auto can use them.
+                if let (false, Some(me)) = (self.platform.is_fixture(), self.me.upgrade()) {
+                    let provider = form.provider.clone();
+                    tokio::spawn(async move {
+                        let cancel = me.shutdown.child_token();
+                        let _ = me.platform.refresh(Some(&provider), true, &cancel, |message| me.emit(Event::Checking { message: message.into() })).await;
+                    });
+                }
                 Ok(json!({"id": id, "saved": true}))
             }
             Action::CredentialAction(change) => output(self.platform.change_credential(&change)?),

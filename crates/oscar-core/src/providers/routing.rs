@@ -116,8 +116,8 @@ pub fn rank(
         models.retain(|m| estimate(m, input, 4000).is_some_and(|p| p <= max));
     }
     if mode == "super" {
-        let quality = |m: &Spec| m.task_quality.get(&decision.task).copied().or(m.quality);
-        models.retain(|m| quality(m).is_some());
+        // A score the owner recorded wins; otherwise what the model's own listing shows.
+        let quality = |m: &Spec| Some(m.task_quality.get(&decision.task).copied().or(m.quality).unwrap_or_else(|| estimated_quality(m)));
         models.sort_by(|a, b| {
             quality(b)
                 .partial_cmp(&quality(a))
@@ -136,9 +136,39 @@ pub fn rank(
         });
     }
     if models.is_empty() {
-        return Err(anyhow!(match mode{"free"=>"No free model that passed a live check fits this request. Run Check models in Settings → Models. Free mode never uses paid inference.","super"=>"No suitable model has recorded quality evidence. Choose a model yourself in the model picker.",_=>"No suitable model has known pricing and capabilities. Run Check models in Settings → Models, or choose a model yourself."}));
+        return Err(anyhow!(match mode{"free"=>"No free model that passed a live check fits this request. Run Check models in Settings → Models. Free mode never uses paid inference.","super"=>"No model with a key can take this request. Add a provider in Settings → Providers and keys, or choose a model yourself.",_=>"No suitable model has known pricing and capabilities. Run Check models in Settings → Models, or choose a model yourself."}));
     }
     Ok(models)
+}
+/// How capable a model probably is, 0–100, from what its listing shows: its size in the name
+/// (120b, 1t; an "a12b" active size is ignored), its tier words, reasoning, tools and context.
+/// Only used to order Super when no score is recorded.
+pub fn estimated_quality(m: &Spec) -> f64 {
+    let name = m.model.to_lowercase();
+    let size = re(r"(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)([bt])\b")
+        .captures_iter(&name)
+        .filter_map(|c| c[1].parse::<f64>().ok().map(|n| if &c[2] == "t" { n * 1000. } else { n }))
+        .fold(None, |best: Option<f64>, n| Some(best.map_or(n, |b| b.max(n))));
+    let mut score = match size {
+        Some(b) => (b.max(1.).log2() * 6.).min(60.),
+        None => 36., // about a 64b model when the name doesn't say
+    };
+    if re(r"\b(pro|large|ultra|max|opus|plus)\b").is_match(&name) {
+        score += 8.;
+    }
+    if re(r"\b(mini|nano|lite|small|tiny|flash|haiku|guard|embed)\b").is_match(&name) {
+        score -= 8.;
+    }
+    if !m.reasoning.is_empty() {
+        score += 10.;
+    }
+    if m.tools == Some(true) {
+        score += 5.;
+    }
+    if m.context.is_some_and(|c| c >= 128_000) {
+        score += 5.;
+    }
+    score.clamp(0., 100.)
 }
 pub fn estimate(m: &Spec, input: usize, output: usize) -> Option<f64> {
     Some((m.input_price? * input as f64 + m.output_price? * output as f64) / 1_000_000.)
@@ -306,27 +336,31 @@ impl Platform {
         let automatic = selection.strip_prefix("auto:");
         let mut chosen: Vec<(Spec, Option<Fallback>)> = vec![];
         if let Some(mode) = automatic {
-            // Automatic choices draw on models that answered a live check. Until any model
-            // has (a new install, or before the first check finishes), they draw on the
-            // enabled models with a key instead, so OSCAR answers out of the box; the mode's
-            // own rules, such as free mode's zero price, still apply.
-            let none_checked = !self.checked_any();
-            let mut specs = vec![];
+            // Automatic choices follow whatever providers have keys. Models that answered a
+            // live check come first. A provider with no checked model yet (just added, or its
+            // first check still running) takes part with its unchecked models after them, so
+            // a new provider works at once. Each mode's own rules, such as free mode's zero
+            // price, apply to both.
+            let proven = self.proven_providers();
+            let (mut checked, mut unchecked) = (vec![], vec![]);
             for m in self.models(None)? {
-                let ready = m.enabled
-                    && (none_checked || self.verified(&m.spec.id))
-                    && self.credential(&m.spec.provider, None).is_ok();
-                if ready || (m.enabled && m.spec.provider == "fixture") {
-                    specs.push(self.on_account(m.spec, None)?.0);
+                if !m.enabled {
+                    continue;
+                }
+                if m.spec.provider == "fixture" || (self.verified(&m.spec.id) && self.credential(&m.spec.provider, None).is_ok()) {
+                    checked.push(self.on_account(m.spec, None)?.0);
+                } else if !proven.contains(&m.spec.provider) && self.credential(&m.spec.provider, None).is_ok() {
+                    unchecked.push(self.on_account(m.spec, None)?.0);
                 }
             }
-            let ranked = rank(
-                specs,
-                mode,
-                &decision,
-                count(text) + 1024,
-                settings.ceiling(),
-            )?;
+            let input = count(text) + 1024;
+            let first = rank(checked, mode, &decision, input, settings.ceiling());
+            let more = rank(unchecked, mode, &decision, input, settings.ceiling());
+            let ranked = match (first, more) {
+                (Ok(mut a), Ok(b)) => (a.extend(b), a).1,
+                (Ok(a), Err(_)) | (Err(_), Ok(a)) => a,
+                (Err(e), Err(_)) => return Err(e),
+            };
             chosen.extend(ranked.into_iter().map(|s| (s, None)));
         } else {
             let mut unavailable = None;
@@ -420,6 +454,20 @@ impl Platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn estimated_quality_orders_by_what_the_listing_shows() {
+        let spec = |model: &str| -> Spec {
+            serde_json::from_value(serde_json::json!({"id": model, "provider": "t", "model": model, "name": model, "context": null, "output": null, "vision": null, "tools": null, "structured": null, "streaming": null, "reasoning": [], "reasoning_parameter": null, "input_price": null, "output_price": null, "free": false, "quality": null, "evidence": ""})).unwrap()
+        };
+        let q = |model: &str| estimated_quality(&spec(model));
+        assert!(q("openai/gpt-oss-120b") > q("openai/gpt-oss-20b"));
+        assert!(q("kimi-k2-1t-instruct") > q("openai/gpt-oss-120b"));
+        assert!(q("qwen3-235b-a22b") > q("qwen3-32b"), "the active size is not the model's size");
+        assert!(q("gemini-pro") > q("gemini-flash-lite"));
+        let mut thinking = spec("llama-70b");
+        thinking.reasoning = vec!["effort".into()];
+        assert!(estimated_quality(&thinking) > q("llama-70b"));
+    }
     #[test]
     fn no_search_for_trivial() {
         assert!(!decide("Hello", SearchMode::Auto, false, false).search);
