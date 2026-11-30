@@ -32,7 +32,11 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 
 Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → work mode (not designed yet) (folder chip and file tools; terminal; work trail) → Plugins/Tools page → computer use (Slice 06).
 
-- **OSCAR Search works out of the box; SearXNG in Docker is an optional extra** (this run). Core and UI.
+- **Auto answers out of the box** (this run, after the owner's "hi" got "No free model that passed a live check fits this request").
+  - **Cause:** Auto (OSCAR's built-in waterfalls) drew only on models that passed a live check, and the owner's data had none: 40 enabled models, an empty `model_checks`. A check run then marked every Groq model failed, because the check sent the model's list price ($0.075 / $0.30) instead of the free-account price ($0), and the owner's $0 spending limit refused it.
+  - **Fixes:** until any model has passed a check, Auto draws on the enabled models with a key, and free mode's zero-price rule still applies, so no paid inference is used. Once any model has passed, Auto uses only checked models, as before. A new install checks its models once in the background at startup (free only, the usual 2.5 s pacing). Checks price free-account models at $0. A `failed` check is no longer "fresh" for 7 days, so it is retried on the next run.
+  - **VERIFIED-IN-APP (isolated data folder, the owner's keys as free accounts, $0 limits, Auto Free, no checks yet):** "hi" was answered ("Hi! How can I help you today?"). The startup check ran by itself, and all five Groq chat models passed (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, `allam-2-7b`, `gpt-oss-safeguard-20b`). The two prompt-guard models failed, as expected for non-chat models. FIXTURE-TESTED: the platform test now covers both states (none checked → free models; one checked → only that one); all 17 core suites pass. NOT VERIFIED on the owner's own data: it already has OpenRouter checks, so the startup check won't run there. Press Check models once to re-check the Groq models that failed wrongly.
+- **OSCAR Search works out of the box; SearXNG in Docker is an optional extra** (earlier this run). Core and UI.
   - **No Docker, no Python, no key needed.** Everything OSCAR Search needs runs inside OSCAR. SearXNG can't ship inside OSCAR (it is a Python web app, Linux-first), so OSCAR Search covers the main part of what it adds with its own built-in sources instead.
   - **New built-in sources:** Brave's results page (read like a browser; results rebuilt from the data in the page, 2 s gap, rests 10 minutes when busy), and DuckDuckGo Lite, used when DuckDuckGo's main page is busy or empty. A 200 answer that is a captcha page now counts as busy, not as "no results". Tried and rejected live: Mojeek (block page), Bing (no results without scripts), Yahoo (500), Startpage and Qwant (403).
   - **AI fallback:** when a keyed engine (Tavily, Brave Search, Exa) fails to connect or a query fails, research falls back to OSCAR Search, so the model's `web` tool and pre-answer evidence still get results.
@@ -140,7 +144,8 @@ Order agreed: finish the UI revamp, bugs and feature fixes → **big audit and f
 
 ## Try first
 
-1. Settings → Search: start Docker Desktop, press Check again, then Run SearXNG (the first run downloads the image). Then type a question into "Try OSCAR Search" and watch the threads. Then remove or switch off the Tavily keys and ask OSCAR something current in chat, to see OSCAR Search answer a real turn.
+1. Settings → Models → Check models, so the Groq models that failed wrongly are re-checked. Then say hi on Auto Free.
+2. Settings → Search: start Docker Desktop, press Check again, then Run SearXNG (the first run downloads the image). Then type a question into "Try OSCAR Search" and watch the threads. Then remove or switch off the Tavily keys and ask OSCAR something current in chat, to see OSCAR Search answer a real turn.
 2. Settings: click the usage ring on the rail, then a bar on Usage and limits to unstack it; try History at 30 days. On Search, check the Tavily keys' monthly counts against Tavily's dashboard. On Models, press Check again.
 2. The new conversation screen: ask something that triggers a web search, then look for the Sources lane on the right.
 3. Decide on Groq rotation (see Known issues).

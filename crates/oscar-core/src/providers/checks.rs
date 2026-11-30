@@ -122,6 +122,12 @@ impl Platform {
             )
             .unwrap_or(false)
     }
+    /// True once any model has answered a chat check.
+    pub fn checked_any(&self) -> bool {
+        self.store()
+            .exists("SELECT 1 FROM model_checks WHERE probe='chat' AND status='works'", [])
+            .unwrap_or(false)
+    }
     fn record(
         &self,
         model: &str,
@@ -139,7 +145,7 @@ impl Platform {
     fn fresh(&self, model: &str) -> bool {
         let since = chrono::Utc::now().timestamp() - FRESH_FOR;
         self.store()
-            .exists("SELECT 1 FROM model_checks WHERE model=? AND probe='chat' AND checked>? AND status!='rate-limited'", params![model, since])
+            .exists("SELECT 1 FROM model_checks WHERE model=? AND probe='chat' AND checked>? AND status NOT IN ('rate-limited','failed')", params![model, since])
             .unwrap_or(false)
     }
     /// Checks keys, then models, serially. `force` re-checks fresh results.
@@ -219,6 +225,12 @@ impl Platform {
                     reasoning: model.spec.reasoning.iter().find(|l| *l == "low").cloned(),
                     private: true,
                 };
+                // Candidates are free through these keys (a free account on a provider that
+                // can't bill one costs nothing whatever its list price), so the check must
+                // not be refused by a $0 spending limit.
+                target.spec.input_price = Some(0.);
+                target.spec.output_price = Some(0.);
+                target.spec.free = true;
                 if target.spec.context.is_none() {
                     // Enough to answer one word, whatever the real window is.
                     target.spec.context = Some(super::routing::PROVEN_CONTEXT);

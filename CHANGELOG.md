@@ -2,6 +2,11 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-11-30 — Auto answers out of the box
+
+- Auto uses the enabled free models until any model has passed a live check; a new install checks its models once in the background.
+- Model checks price free-account models at $0, so a $0 spending limit no longer fails them; failed checks are retried on the next run.
+
 ## 2026-11-30 — OSCAR Search out of the box
 
 - OSCAR Search needs nothing installed: Brave's results page and DuckDuckGo Lite join the built-in sources; captcha pages count as busy.

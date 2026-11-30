@@ -778,11 +778,13 @@ fn list_prices_count_only_where_a_free_account_can_be_billed() {
 #[test]
 fn automatic_modes_use_only_models_that_passed_a_live_check() {
     let (_d, p) = platform();
+    // Before any model is checked (a new install), Auto Free still answers, from free models.
     p.change_credential(
         &form!("credentialAction", CredentialAction, {"id":"environment","free_account":true}),
     )
     .unwrap();
-    assert!(p.targets("auto:free", "hello", false, false, None).is_err());
+    let (first, _) = p.targets("auto:free", "hello", false, false, None).unwrap();
+    assert!(!first.is_empty() && first.iter().all(|t| t.spec.free));
     p.store
         .lock()
         .unwrap()
@@ -792,6 +794,7 @@ fn automatic_modes_use_only_models_that_passed_a_live_check() {
             [],
         )
         .unwrap();
+    // Once a model has answered a check, Auto draws only on checked models.
     let (targets, _) = p.targets("auto:free", "hello", false, false, None).unwrap();
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].spec.id, "groq::openai/gpt-oss-20b");

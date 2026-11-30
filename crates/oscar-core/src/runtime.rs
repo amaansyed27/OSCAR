@@ -97,6 +97,15 @@ impl Runtime {
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
     pub async fn run(self: Arc<Self>) {
+        // Nothing checked yet (a new install): check the models once in the background, so
+        // Auto soon draws on models known to answer. Free inference only, paced like a manual run.
+        if !self.platform.is_fixture() && !self.platform.checked_any() {
+            let me = self.clone();
+            tokio::spawn(async move {
+                let cancel = me.shutdown.child_token();
+                let _ = me.platform.check(None, false, &cancel, |message| me.emit(Event::Checking { message: message.into() })).await;
+            });
+        }
         // Automations keep their own clock so a long learning pass never delays them.
         let me = self.clone();
         tokio::spawn(async move {

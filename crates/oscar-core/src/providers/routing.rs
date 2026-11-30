@@ -306,11 +306,15 @@ impl Platform {
         let automatic = selection.strip_prefix("auto:");
         let mut chosen: Vec<(Spec, Option<Fallback>)> = vec![];
         if let Some(mode) = automatic {
+            // Automatic choices draw on models that answered a live check. Until any model
+            // has (a new install, or before the first check finishes), they draw on the
+            // enabled models with a key instead, so OSCAR answers out of the box; the mode's
+            // own rules, such as free mode's zero price, still apply.
+            let none_checked = !self.checked_any();
             let mut specs = vec![];
             for m in self.models(None)? {
-                // Automatic choices draw only on models that answered a live check.
                 let ready = m.enabled
-                    && self.verified(&m.spec.id)
+                    && (none_checked || self.verified(&m.spec.id))
                     && self.credential(&m.spec.provider, None).is_ok();
                 if ready || (m.enabled && m.spec.provider == "fixture") {
                     specs.push(self.on_account(m.spec, None)?.0);
