@@ -11,6 +11,7 @@ import json
 import os
 import sys
 
+from pptx.oxml.ns import qn
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -53,6 +54,10 @@ class Deck:
         s.fill.fore_color.rgb = self.rgb(key)
         s.line.fill.background()
         s.shadow.inherit = False
+        # Fill and line are set above; the theme style would still add a shadow in LibreOffice.
+        style = s._element.find(qn("p:style"))
+        if style is not None:
+            s._element.remove(style)
         return s
 
     def text(self, slide, text, x, y, w, h, family, largest, smallest=None, color="ink", bold=False,

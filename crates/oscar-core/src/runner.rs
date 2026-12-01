@@ -242,14 +242,76 @@ pub async fn box_registered() -> bool {
         .unwrap_or(false)
 }
 
-/// The OSCAR Box as a runner. Each run gets `/exchange/<id>`, which Windows reaches at
-/// `\\wsl.localhost\oscar-box\exchange\<id>`.
+/// Runs a root command in the box with `input` on its stdin; returns its stdout.
+async fn wsl_pipe(args: &[&str], input: Vec<u8>, wait: Duration) -> Result<Vec<u8>> {
+    use tokio::io::AsyncWriteExt;
+    let mut c = wsl();
+    c.args(["-d", BOX, "-u", "root", "--exec"]).args(args).stdin(std::process::Stdio::piped());
+    let mut child = crate::mcp::contained(c).spawn().context("wsl.exe is not available")?;
+    let mut stdin = child.stdin().take().context("no stdin")?;
+    let feed = tokio::spawn(async move {
+        let _ = stdin.write_all(&input).await;
+        drop(stdin);
+    });
+    let out = tokio::time::timeout(wait, Box::into_pin(child.wait_with_output()))
+        .await
+        .map_err(|_| anyhow!("The box did not answer within {} s.", wait.as_secs()))??;
+    let _ = feed.await;
+    if !out.status.success() {
+        return Err(anyhow!("{}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(out.stdout)
+}
+
+/// A folder as a tar stream.
+fn pack(dir: &Path) -> Result<Vec<u8>> {
+    let mut b = tar::Builder::new(Vec::new());
+    b.follow_symlinks(false);
+    b.append_dir_all(".", dir)?;
+    Ok(b.into_inner()?)
+}
+
+/// Unpacks what came back from a run: plain files and folders only (no links, devices or
+/// paths that climb out), at most `MAX_FILES_OUT` bytes of files.
+fn unpack(bytes: &[u8], into: &Path) -> Result<()> {
+    let mut archive = tar::Archive::new(bytes);
+    let mut total = 0u64;
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let kind = entry.header().entry_type();
+        if !(kind.is_file() || kind.is_dir()) {
+            continue;
+        }
+        let path = entry.path()?.into_owned();
+        let rel: PathBuf = path.components().filter(|c| !matches!(c, std::path::Component::CurDir)).collect();
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let rel = safe_relative(&rel.to_string_lossy())?;
+        if kind.is_dir() {
+            std::fs::create_dir_all(into.join(&rel))?;
+            continue;
+        }
+        total += entry.header().size()?;
+        if total > MAX_FILES_OUT {
+            return Err(anyhow!("The run made more than 200 MB of files."));
+        }
+        let to = into.join(&rel);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = std::fs::File::create(&to)?;
+        std::io::copy(&mut entry, &mut file)?;
+    }
+    Ok(())
+}
+
+/// The OSCAR Box as a runner. Each run gets `/exchange/<id>/work` inside the box; files go in
+/// and come back as a tar stream over wsl.exe, so nothing depends on Windows reaching the
+/// box's file share.
 pub struct WslBox;
 
 impl WslBox {
-    fn exchange(id: &str) -> PathBuf {
-        PathBuf::from(format!(r"\\wsl.localhost\{BOX}\exchange\{id}"))
-    }
     async fn root(args: &[&str], wait: Duration) -> Result<String> {
         let mut all = vec!["-d", BOX, "-u", "root", "--exec"];
         all.extend_from_slice(args);
@@ -270,11 +332,19 @@ impl Runner for WslBox {
         let inside = format!("/exchange/{id}");
         Self::root(&["mkdir", "-p", &format!("{inside}/work")], Duration::from_secs(60)).await?;
         Self::root(&["chown", "-R", "box:box", &inside], Duration::from_secs(30)).await?;
-        let work = Self::exchange(&id).join("work");
+        let local = tempfile::tempdir()?;
+        let work = local.path().join("in");
+        let back = local.path().join("back");
         let result = async {
             let staged = job.clone();
             let work_in = work.clone();
-            let inputs = tokio::task::spawn_blocking(move || stage(&staged, &work_in)).await??;
+            let (inputs, packed) = tokio::task::spawn_blocking(move || -> Result<_> {
+                let inputs = stage(&staged, &work_in)?;
+                Ok((inputs, pack(&work_in)?))
+            })
+            .await??;
+            let into = format!("{inside}/work");
+            wsl_pipe(&["tar", "-x", "--no-same-owner", "-C", &into], packed, Duration::from_secs(300)).await?;
             let timeout = job.timeout.min(MAX_WAIT);
             let (wall, memory, net) = (
                 timeout.as_secs().max(1).to_string(),
@@ -286,6 +356,7 @@ impl Runner for WslBox {
             c.args(["-d", BOX, "-u", "root", "--exec", "/usr/local/bin/oscar-run"])
                 .args([inside.as_str(), wall.as_str(), memory.as_str(), net, "--"])
                 .args(&command);
+            let started = std::time::Instant::now();
             let child = crate::mcp::contained(c).spawn()?;
             let output = tokio::select! {
                 _ = cancel.cancelled() => {
@@ -301,11 +372,19 @@ impl Runner for WslBox {
                 },
             };
             let code = output.status.code();
-            // `timeout -s KILL` ends the run with 137 when its time is up.
-            let timed_out = code == Some(137);
-            let (work_out, out_dir) = (work.clone(), out.to_owned());
-            let files =
-                tokio::task::spawn_blocking(move || collect(&work_out, &inputs, &out_dir)).await??;
+            // `timeout -s KILL` kills the run's whole group when its time is up, which WSL
+            // reports as signal 9 (or 137 from a shell): count it only once the time is used.
+            let timed_out = matches!(code, Some(9) | Some(137))
+                && started.elapsed() + Duration::from_millis(500) >= timeout;
+            let into = format!("{inside}/work");
+            let made = wsl_pipe(&["tar", "-c", "-C", &into, "."], vec![], Duration::from_secs(300)).await?;
+            let (back_dir, out_dir) = (back.clone(), out.to_owned());
+            let files = tokio::task::spawn_blocking(move || -> Result<_> {
+                std::fs::create_dir_all(&back_dir)?;
+                unpack(&made, &back_dir)?;
+                collect(&back_dir, &inputs, &out_dir)
+            })
+            .await??;
             Ok(Outcome {
                 exit: code,
                 stdout: cap(&output.stdout),
@@ -356,6 +435,40 @@ impl Runner for Fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_comes_back_is_only_plain_files_inside_the_run() {
+        let mut b = tar::Builder::new(Vec::new());
+        let mut file = |name: &str, body: &[u8]| {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(body.len() as u64);
+            h.set_entry_type(tar::EntryType::Regular);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append_data(&mut h, name, body).unwrap();
+        };
+        file("./out/report.json", b"{}");
+        let mut link = tar::Header::new_gnu();
+        link.set_entry_type(tar::EntryType::Symlink);
+        link.set_size(0);
+        b.append_link(&mut link, "./out/secret", "/mnt/c/Users").unwrap();
+        let bytes = b.into_inner().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        unpack(&bytes, dir.path()).unwrap();
+        assert!(dir.path().join("out/report.json").is_file());
+        assert!(!dir.path().join("out/secret").exists());
+        // A raw header that climbs out is refused.
+        let mut raw = tar::Header::new_old();
+        raw.as_old_mut().name[..10].copy_from_slice(b"../escape\0");
+        raw.set_size(1);
+        raw.set_entry_type(tar::EntryType::Regular);
+        raw.set_cksum();
+        let mut bytes = raw.as_bytes().to_vec();
+        bytes.extend_from_slice(&[b'x'; 512]);
+        bytes.extend_from_slice(&[0; 1024]);
+        assert!(unpack(&bytes, dir.path()).is_err());
+        assert!(!dir.path().parent().unwrap().join("escape").exists());
+    }
 
     #[test]
     fn names_stay_inside_the_run() {
