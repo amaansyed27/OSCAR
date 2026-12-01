@@ -88,7 +88,7 @@ export type OscarEvent =
   | { type: "notify"; title: string; body: string; automation: number; run: number }
   | { type: "initiated"; message: Message }
   | { type: "sign-in"; id: string; state: "waiting" | "connected" | "failed"; url: string | null; problem: string }
-  | { type: "connect-offer"; turn: number; account: string; label: string; reason: string; ready: boolean }
+  | { type: "connect-offer"; turn: number; account: string; label: string; url?: string; reason: string; ready: boolean }
   /** From the desktop shell: a toast or the tray asked to show a run (0, 0 = the list). */
   | { type: "open-run"; automation: number; run: number };
 
@@ -586,7 +586,7 @@ export interface Connection {
   kind: "google" | "mcp" | "server";
   label: string;
   who: string;
-  state: "connected" | "connecting" | "expired" | "failed" | "off" | "held" | "stopped" | "changed";
+  state: "connected" | "connecting" | "expired" | "failed" | "off" | "held" | "stopped" | "changed" | "idle";
   reaches: string[];
   trust: string[];
   servers: string[];

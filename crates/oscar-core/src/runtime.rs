@@ -464,7 +464,7 @@ impl Runtime {
                 Ok(json!({"now": self.now().to_rfc3339()}))
             }
             Action::ToolBudget(ask) => {
-                let o = self.mcp_offer(&ask).await;
+                let o = self.mcp_offer(&ask, true).await;
                 Ok(
                     json!({"before": o.before, "after": o.after, "sent": o.specs.len(), "held": o.held.keys().collect::<Vec<_>>()}),
                 )

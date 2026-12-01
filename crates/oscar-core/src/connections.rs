@@ -103,7 +103,15 @@ impl Runtime {
             servers
                 .into_iter()
                 .filter(|s| s.enabled)
-                .map(|s| self.connect_server(s.name)),
+                .filter_map(|s| {
+                    // A local program starts when a turn first needs it, not with OSCAR.
+                    if matches!(s.transport, crate::mcp::Transport::Stdio { .. }) {
+                        self.mcp.idle(s);
+                        None
+                    } else {
+                        Some(self.connect_server(s.name))
+                    }
+                }),
         )
         .await;
     }
@@ -241,15 +249,102 @@ impl Runtime {
 
     // ---- In a turn ----
 
-    /// What the model may call from the owner's servers this turn, within the tool budget.
-    pub(crate) async fn mcp_offer(&self, ask: &str) -> crate::offer::Offer {
+    /// What the model may call from the owner's servers this turn: the tools it needs now
+    /// and one line for every other connector. `attended`: someone is there to connect one.
+    pub(crate) async fn mcp_offer(&self, ask: &str, attended: bool) -> crate::offer::Offer {
         let rules = self.read(|s| s.tool_rules()).await.unwrap_or_default();
-        let mut offer = crate::offer::offer(self.mcp.tools(), &rules, ask);
-        offer.specs.truncate(MAX_OFFERED);
+        let reach = self.reach(attended).await;
+        let mut offer = crate::offer::offer(self.mcp.tools(), &rules, ask, &reach);
+        if offer.specs.len() > MAX_OFFERED {
+            let more = offer.specs.pop().filter(|s| s.name == crate::offer::MORE_TOOLS);
+            offer.specs.truncate(MAX_OFFERED - 1);
+            offer.specs.extend(more);
+        }
         offer
     }
+    async fn reach(&self, attended: bool) -> crate::offer::Reach {
+        let servers = self.read(|s| s.mcp_servers()).await.unwrap_or_default();
+        let about = |name: &str| -> String {
+            if let Some(p) = crate::accounts::google::PRODUCTS.iter().find(|p| p.0 == name) {
+                return format!("the owner's Google {}", p.1);
+            }
+            let shelf = crate::catalog::SHELF.iter().find(|s| s.id == name).map(|s| s.about);
+            let built = crate::catalog::CONNECTORS.iter().find(|c| c.id == name).map(|c| c.summary);
+            shelf.or(built).unwrap_or("").to_owned()
+        };
+        let mut unconnected = std::collections::BTreeMap::new();
+        if attended {
+            // Sign-in connectors from the shelf; Google has its own Connect tool.
+            for s in crate::catalog::SHELF.iter().filter(|s| s.how == "oauth") {
+                let ready = !crate::accounts::oauth::is_github(s.url) || self.mcp.github_ready();
+                if ready && !servers.iter().any(|x| x.name == s.id) {
+                    unconnected.insert(s.id.to_owned(), s.about.to_owned());
+                }
+            }
+        }
+        crate::offer::Reach {
+            kept: self.mcp.kept(),
+            about: servers.iter().filter(|s| s.enabled).map(|s| (s.name.clone(), about(&s.name))).collect(),
+            idle: self.mcp.idle_servers(),
+            unconnected,
+        }
+    }
+
+    /// The model picked a connector from `more_tools`: its tools load (a local program starts
+    /// first), or, not connected yet, the owner sees a Connect card. It stays loaded a few turns.
+    pub(crate) async fn pick(
+        &self,
+        turn: i64,
+        held: &mut std::collections::BTreeMap<String, Vec<crate::providers::tools::ToolSpec>>,
+        offered: &mut Vec<crate::providers::tools::ToolSpec>,
+        args: &str,
+        attended: bool,
+        cancel: &CancellationToken,
+    ) -> (String, crate::turn::harness::Activity) {
+        let server = serde_json::from_str::<Value>(args)
+            .ok()
+            .and_then(|v| v["server"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let activity = |label: String, ok: bool| crate::turn::harness::Activity {
+            tool: crate::offer::MORE_TOOLS.into(),
+            label,
+            ok,
+        };
+        if held.get(&server).is_some_and(|l| l.is_empty()) {
+            // Not started yet.
+            let started = tokio::select! {
+                r = self.connect_server(server.clone()) => r,
+                _ = cancel.cancelled() => Err(anyhow!("Stopped.")),
+            };
+            if let Err(e) = started {
+                return (format!("{server} couldn't start: {e}"), activity(format!("Couldn't start {server}"), false));
+            }
+            let fresh = self.mcp_offer(&format!("@{server}"), false).await;
+            held.insert(server.clone(), fresh.specs.into_iter().filter(|s| server_of(&s.name) == Some(server.as_str())).collect());
+        }
+        if held.contains_key(&server) {
+            let (ok, said) = crate::offer::load(held, offered, args);
+            self.mcp.keep(&server);
+            return (said, activity(format!("Using {server}"), ok));
+        }
+        let shelf = crate::catalog::SHELF.iter().find(|s| s.id == server && s.how == "oauth");
+        match shelf {
+            Some(s) if attended => {
+                let (said, activity, specs) = self.connect_in_chat_to(turn, s.id, s.name, s.url, args, cancel).await;
+                if !specs.is_empty() {
+                    self.mcp.keep(&server);
+                }
+                offered.extend(specs);
+                (said, activity)
+            }
+            _ => {
+                let (_, said) = crate::offer::load(held, offered, args);
+                (said, activity("Loaded more tools".into(), false))
+            }
+        }
+    }
     pub(crate) fn has_connections(&self) -> bool {
-        !self.mcp.tools().is_empty()
+        !self.mcp.tools().is_empty() || !self.mcp.idle_servers().is_empty()
     }
 
     /// Runs one MCP call through the owner's mode and rules, asking when needed.

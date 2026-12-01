@@ -194,6 +194,8 @@ pub struct Mcp {
     pub(crate) google_at: Mutex<Option<crate::accounts::google::Endpoints>>,
     /// The owner's Google OAuth client, from the loader.
     pub(crate) google_client: Mutex<Option<crate::accounts::google::Client>>,
+    /// Connectors picked lately, with the turns their tools stay loaded.
+    kept: Mutex<HashMap<String, u32>>,
     /// The owner's GitHub OAuth app, from the loader.
     pub(crate) github_client: Mutex<Option<crate::accounts::oauth::Preset>>,
     /// Shows Google's own approval questions in OSCAR's approval UI.
@@ -489,6 +491,31 @@ impl Mcp {
 }
 
 impl Mcp {
+    /// A local program waits to be started until a turn picks it (or a call needs it).
+    pub fn idle(&self, server: Server) {
+        let mut slots = self.slots.lock().unwrap();
+        let slot = slots.entry(server.name.clone()).or_default();
+        slot.state = if server.enabled { "idle" } else { "off" }.into();
+        slot.server = Some(server);
+    }
+    pub fn idle_servers(&self) -> Vec<String> {
+        let slots = self.slots.lock().unwrap();
+        slots.iter().filter(|(_, s)| s.state == "idle").map(|(n, _)| n.clone()).collect()
+    }
+    /// A picked connector stays loaded for the next few turns.
+    pub fn keep(&self, name: &str) {
+        self.kept.lock().unwrap().insert(name.to_owned(), crate::offer::KEEP_TURNS);
+    }
+    pub fn kept(&self) -> Vec<String> {
+        self.kept.lock().unwrap().keys().cloned().collect()
+    }
+    /// One turn passed.
+    pub fn tick(&self) {
+        self.kept.lock().unwrap().retain(|_, n| {
+            *n -= 1;
+            *n > 0
+        });
+    }
     /// The registered app a server's sign-in needs, if any. GitHub without one isn't set up here.
     pub(crate) fn preset(&self, url: &str) -> Result<Option<crate::accounts::oauth::Preset>> {
         if !crate::accounts::oauth::is_github(url) {

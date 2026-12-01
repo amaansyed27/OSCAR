@@ -5,7 +5,7 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
 
-  let { offer }: { offer: { turn: number; account: string; label: string; reason: string; ready: boolean } } = $props();
+  let { offer }: { offer: { turn: number; account: string; label: string; url?: string; reason: string; ready: boolean } } = $props();
   let problem = $state("");
   let busy = $state(false);
   const waiting = $derived(app.signIn?.state === "waiting" && app.signIn.id === offer.account);
@@ -14,10 +14,11 @@
   async function connect() {
     if (busy || waiting) return;
     problem = "";
-    if (!offer.ready) return void (problem = "Google isn't set up on this machine.");
+    if (!offer.ready) return void (problem = `${offer.label} isn't set up on this machine.`);
     busy = true;
     try {
-      await app.call("connectAccount", { kind: "google" });
+      // Google, or a connector that signs in at its own address (Notion, GitHub, …).
+      await app.call("connectAccount", offer.url ? { kind: "mcp", url: offer.url, name: offer.account } : { kind: "google" });
     } catch (e) {
       problem = (e as Error).message;
     }
@@ -35,7 +36,7 @@
   {:else}
     {#if failed || problem}<p class="bad">{failed || problem}</p>{/if}
     <p class="row"><button class="btn primary" disabled={busy} onclick={connect}>{failed ? "Try again" : "Connect"}</button><button class="btn" onclick={decline}>Not now</button>
-      <span class="quiet">Gmail, Drive, Calendar, Tasks and Contacts. Changes ask first.</span></p>
+      <span class="quiet">{offer.url ? "Changes ask first." : "Gmail, Drive, Calendar, Tasks and Contacts. Changes ask first."}</span></p>
   {/if}
 </div>
 

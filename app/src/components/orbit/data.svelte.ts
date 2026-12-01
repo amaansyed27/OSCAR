@@ -161,6 +161,7 @@ export function reading(i: Item): string {
   if (c.state === "failed") return c.problem || "Couldn't reach it";
   if (c.state === "changed") return "Its tools changed · needs your OK";
   if (c.state === "connecting") return "Connecting…";
+  if (c.state === "idle") return "Starts when needed";
   if (c.state === "off") return "Off";
   if (i.id === "google") {
     const n = orbit.googleAccounts().length;
@@ -172,6 +173,6 @@ export function tone(i: Item): "on" | "wait" | "lapsed" | "off" {
   const c = i.connection;
   if (!c) return "off";
   if (c.state === "connecting") return "wait";
-  if (c.state === "connected" || c.state === "stopped") return "on";
+  if (c.state === "connected" || c.state === "stopped" || c.state === "idle") return "on";
   return c.state === "off" ? "off" : "lapsed";
 }

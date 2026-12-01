@@ -65,7 +65,7 @@ class App {
   /** Counts finished sign-ins, so a page can reload the moment one ends. */
   signedIn = $state(0);
   /** The Connect card a turn is waiting on, if any. */
-  connectOffer = $state<{ turn: number; account: string; label: string; reason: string; ready: boolean } | null>(null);
+  connectOffer = $state<{ turn: number; account: string; label: string; url?: string; reason: string; ready: boolean } | null>(null);
   pool = $state<PoolUsage | null>(null);
   /** Each search key's credits this month; read when Search or the usage popover opens. */
   search = $state<SearchUsage | null>(null);

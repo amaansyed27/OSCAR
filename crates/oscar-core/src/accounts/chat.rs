@@ -73,42 +73,11 @@ impl Runtime {
             .unwrap_or_default();
         let reason_text = reason.clone();
         let ready = self.google().is_ok();
-        let mut signed = self.signed.subscribe();
-        self.emit(Event::ConnectOffer {
-            turn,
-            account: google::ID.into(),
-            label: "Google".into(),
-            reason,
-            ready,
-        });
-        // Long enough to add the client and sign in; Stop ends it sooner.
-        let wait = *self.sign_in_wait.lock().unwrap() * 2 + Duration::from_secs(60);
-        let declined = format!("decline:{turn}");
-        let outcome = tokio::select! {
-            got = async {
-                loop {
-                    match signed.recv().await {
-                        Ok((id, true, problem)) if id == google::ID => return Some((true, problem)),
-                        Ok((id, _, problem)) if id == declined => return Some((false, problem)),
-                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(_) => return None,
-                    }
-                }
-            } => got,
-            _ = tokio::time::sleep(wait) => None,
-            _ = cancel.cancelled() => None,
-        };
-        self.emit(Event::ConnectOffer {
-            turn,
-            account: google::ID.into(),
-            label: "Google".into(),
-            reason: String::new(),
-            ready: false,
-        });
+        let outcome = self.wait_for_connect(turn, google::ID, "Google", "", reason, ready, cancel).await;
         match outcome {
             Some((true, _)) => {
                 let specs: Vec<ToolSpec> = self
-                    .mcp_offer(&format!("@{} {reason_text}", products(&reason_text).join(" @")))
+                    .mcp_offer(&format!("@{} {reason_text}", products(&reason_text).join(" @")), false)
                     .await
                     .specs
                     .into_iter()
@@ -127,6 +96,98 @@ impl Runtime {
                     "Google was not connected ({why}). Answer without it, and say in one line what connecting would add."
                 );
                 (said, Activity { tool: CONNECT.into(), label: "Google not connected".into(), ok: false }, vec![])
+            }
+        }
+    }
+
+    /// Shows one Connect card and waits for the owner: Some((connected, problem)), or None
+    /// when the wait ends (Stop, or long enough). The card settles either way.
+    #[allow(clippy::too_many_arguments)]
+    async fn wait_for_connect(
+        &self,
+        turn: i64,
+        account: &str,
+        label: &str,
+        url: &str,
+        reason: String,
+        ready: bool,
+        cancel: &CancellationToken,
+    ) -> Option<(bool, String)> {
+        let mut signed = self.signed.subscribe();
+        self.emit(Event::ConnectOffer {
+            turn,
+            account: account.into(),
+            label: label.into(),
+            url: url.into(),
+            reason,
+            ready,
+        });
+        // Long enough to add the client and sign in; Stop ends it sooner.
+        let wait = *self.sign_in_wait.lock().unwrap() * 2 + Duration::from_secs(60);
+        let declined = format!("decline:{turn}");
+        let outcome = tokio::select! {
+            got = async {
+                loop {
+                    match signed.recv().await {
+                        Ok((id, true, problem)) if id == account => return Some((true, problem)),
+                        Ok((id, _, problem)) if id == declined => return Some((false, problem)),
+                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => return None,
+                    }
+                }
+            } => got,
+            _ = tokio::time::sleep(wait) => None,
+            _ = cancel.cancelled() => None,
+        };
+        self.emit(Event::ConnectOffer {
+            turn,
+            account: account.into(),
+            label: label.into(),
+            url: url.into(),
+            reason: String::new(),
+            ready: false,
+        });
+        outcome
+    }
+
+    /// The model picked a sign-in connector from the shelf that isn't connected: one Connect
+    /// card; when the owner connects it, its tools load for the next step.
+    pub(crate) async fn connect_in_chat_to(
+        &self,
+        turn: i64,
+        id: &str,
+        label: &str,
+        url: &str,
+        args: &str,
+        cancel: &CancellationToken,
+    ) -> (String, Activity, Vec<ToolSpec>) {
+        let reason = serde_json::from_str::<serde_json::Value>(args)
+            .ok()
+            .and_then(|v| v["reason"].as_str().map(|s| crate::text::truncate(s, 120)))
+            .unwrap_or_default();
+        let ready = self.mcp.preset(url).is_ok();
+        let tool = crate::offer::MORE_TOOLS.to_string();
+        match self.wait_for_connect(turn, id, label, url, reason, ready, cancel).await {
+            Some((true, _)) => {
+                let prefix = format!("mcp__{id}__");
+                let specs: Vec<ToolSpec> = self
+                    .mcp_offer(&format!("@{id}"), false)
+                    .await
+                    .specs
+                    .into_iter()
+                    .filter(|s| s.name.starts_with(&prefix))
+                    .collect();
+                let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+                let said = format!("{label} is connected. Loaded its tools: {}. Use them now.", names.join(", "));
+                (said, Activity { tool, label: format!("Connected {label}"), ok: true }, specs)
+            }
+            other => {
+                let why = match other {
+                    Some((_, p)) if !p.is_empty() => p,
+                    _ => "The owner didn't connect it.".into(),
+                };
+                let said = format!("{label} was not connected ({why}). Answer without it, and say in one line what connecting would add.");
+                (said, Activity { tool, label: format!("{label} not connected"), ok: false }, vec![])
             }
         }
     }

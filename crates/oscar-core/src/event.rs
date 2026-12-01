@@ -93,6 +93,8 @@ pub enum Event {
         turn: i64,
         account: String,
         label: String,
+        /// A sign-in connector's address; empty for Google.
+        url: String,
         reason: String,
         ready: bool,
     },

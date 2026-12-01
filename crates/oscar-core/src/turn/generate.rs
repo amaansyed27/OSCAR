@@ -48,7 +48,8 @@ impl Runtime {
         let search = self.web_allowed().await;
         let mut offered = harness::offered(intake, plan, gathered, search);
         offered.extend(self.skill_specs().await);
-        let mcp = self.mcp_offer(&intake.text).await;
+        let mcp = self.mcp_offer(&intake.text, true).await;
+        self.mcp.tick();
         let mut held = mcp.held;
         offered.extend(mcp.specs);
         // One Connect card a turn, and only for a model that can call tools.
@@ -226,19 +227,9 @@ impl Runtime {
                     ok: None,
                 });
                 let (result, activity) = if call.name == crate::offer::MORE_TOOLS {
-                    let (ok, said) = crate::offer::load(&mut held, &mut offered, &call.arguments);
-                    let label = format!(
-                        "Loaded more tools: {}",
-                        said.split(':').next().unwrap_or("")
-                    );
-                    (
-                        said,
-                        harness::Activity {
-                            tool: call.name.clone(),
-                            label,
-                            ok,
-                        },
-                    )
+                    let picked = self.pick(id, &mut held, &mut offered, &call.arguments, true, cancel).await;
+                    stopped(cancel)?;
+                    picked
                 } else if let (true, Some(a)) = (call.name == crate::automations::describe::UPDATE, scoped) {
                     let (said, ok) = match self.update_automation_from_reply(a, &call.arguments, id, found.tainted).await {
                         Ok(v) => (v.to_string(), true),
