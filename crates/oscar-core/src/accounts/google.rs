@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 pub const ID: &str = "google";
 /// What OSCAR says on the wire. Google's servers answered 2025-11-25 (checked 2026-12-01;
 /// the 2026-07-28 header its guide shows was refused as unsupported).
-const PROTOCOL: &str = "2025-11-25";
+const PROTOCOL: &str = "2026-07-28";
 
 /// Google's servers as OSCAR names them: (server, label, endpoint host).
 pub const PRODUCTS: &[(&str, &str, &str)] = &[
@@ -204,7 +204,8 @@ async fn fail(response: reqwest::Response) -> anyhow::Error {
         let said = body["error"]["message"].as_str().unwrap_or("not allowed");
         return anyhow!("Google said no: {}", crate::text::truncate(said, 160));
     }
-    anyhow!("Google answered {status}{}", if code.is_empty() { String::new() } else { format!(" ({code})") })
+    let said = body["error"]["message"].as_str().map(|m| format!(": {}", crate::text::truncate(m, 160))).unwrap_or_default();
+    anyhow!("Google answered {status}{}{said}", if code.is_empty() { String::new() } else { format!(" ({code})") })
 }
 
 /// A JSON-RPC answer, from a JSON body or the first message of an event stream.
@@ -384,14 +385,31 @@ impl Google {
     /// refreshes once and tries again.
     async fn rpc(&self, server: &str, account: Option<&str>, method: &str, params: Value) -> Result<Value> {
         let url = self.at.mcp(server)?;
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        // A retry with answers must not reuse the first request's id (MCP's multi round-trip rule).
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // Google's servers are stateless (MCP 2026-07-28): no session, so every request says
+        // who it is and what it can do in its own _meta.
+        let mut params = params;
+        let meta = params["_meta"].as_object().cloned().unwrap_or_default();
+        let mut meta = Value::Object(meta);
+        meta["io.modelcontextprotocol/protocolVersion"] = json!(PROTOCOL);
+        meta["io.modelcontextprotocol/clientInfo"] = json!({"name": "OSCAR", "version": env!("CARGO_PKG_VERSION")});
+        meta["io.modelcontextprotocol/clientCapabilities"] = json!({"elicitation": {"form": {}}});
+        params["_meta"] = meta;
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let send = |token: Option<String>| {
             let mut r = self
                 .http
                 .post(&url)
                 .header("Accept", "application/json, text/event-stream")
                 .header("MCP-Protocol-Version", PROTOCOL)
+                // The method and tool name ride in headers too, and must match the body.
+                .header("Mcp-Method", method)
                 .json(&body);
+            if let Some(name) = body["params"]["name"].as_str().filter(|_| method == "tools/call") {
+                r = r.header("Mcp-Name", name);
+            }
             if let Some(t) = token {
                 r = r.bearer_auth(t);
             }
@@ -439,24 +457,35 @@ impl Google {
     /// elicitation), `ask` shows it in OSCAR's own approval UI and the call is retried with
     /// the answer; a decline is Google's "denied".
     pub async fn call_tool(&self, server: &str, account: &str, tool: &str, args: Map<String, Value>, ask: &Asker) -> Result<Value> {
-        let capabilities = json!({"io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}}});
-        let mut params = json!({"name": tool, "arguments": args, "_meta": capabilities});
+        let mut params = json!({"name": tool, "arguments": args});
         for _ in 0..3 {
             let r = self.rpc(server, Some(account), "tools/call", params.clone()).await?;
-            if r["resultType"] != "input_required" {
+            // The spec's shape, or Google's live one (2026-12): a plain result whose
+            // structuredContent holds `inputRequiredResult`, with `RESULT_TYPE_INPUT_REQUIRED`
+            // and each request under `elicitRequest`.
+            let r = r["structuredContent"]
+                .get("inputRequiredResult")
+                .or_else(|| r.get("inputRequiredResult"))
+                .cloned()
+                .unwrap_or(r);
+            if !matches!(r["resultType"].as_str(), Some("input_required" | "RESULT_TYPE_INPUT_REQUIRED")) {
                 return Ok(r);
             }
             let mut responses = Map::new();
             for (key, request) in r["inputRequests"].as_object().cloned().unwrap_or_default() {
-                let p = &request["params"];
+                let p = request.get("elicitRequest").unwrap_or(&request["params"]);
                 let message = p["message"].as_str().unwrap_or("Google asks you to confirm this.").to_string();
                 // The first property of the form is the question; its enum is the choice.
-                let (field, prop) = p["requestedSchema"]["properties"]
+                let (field, prop) = p["requestedSchema"]
+                    .get("properties")
+                    .unwrap_or(&p["requestedSchema"])
                     .as_object()
                     .and_then(|m| m.iter().next().map(|(k, v)| (k.clone(), v.clone())))
                     .unwrap_or_default();
-                let values: Vec<String> = prop["enum"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
-                let names: Vec<String> = prop["enumNames"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+                let list = |spec: &str, live: &str| -> Vec<String> {
+                    prop[spec].as_array().or_else(|| prop["enumSchema"][live].as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
+                };
+                let (values, names) = (list("enum", "enumList"), list("enumNames", "enumNames"));
                 let choices: Vec<(String, String)> = values
                     .iter()
                     .enumerate()

@@ -59,6 +59,28 @@ impl Runtime {
         google::Google::new(self.store.clone(), client, at)
     }
 
+    /// Removes one of the default account's Gmail drafts. Gmail's MCP server can make drafts
+    /// but can't remove one; Gmail's own API can, under the compose access OSCAR already
+    /// holds. Used by the live test to clean up after itself.
+    #[doc(hidden)]
+    pub async fn google_delete_draft(&self, draft: &str) -> Result<()> {
+        let g = self.google()?;
+        let account = google::accounts(&self.store.lock().unwrap())
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("No Google account is signed in."))?;
+        let token = g.access(&account.id).await?;
+        let r = reqwest::Client::new()
+            .delete(format!("https://gmail.googleapis.com/gmail/v1/users/me/drafts/{draft}"))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        if !r.status().is_success() {
+            return Err(anyhow!("Gmail answered {} removing the draft.", r.status()));
+        }
+        Ok(())
+    }
+
     /// Google's five apps with their tools as Google lists them, and whether this machine
     /// can sign in. Listing needs no sign-in, so it works before the first account.
     pub(crate) async fn google_apps(&self) -> Result<Value> {

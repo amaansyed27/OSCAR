@@ -688,12 +688,13 @@ impl Runtime {
             turn: Some(turn),
             server: server.into(),
             tool: tool.into(),
-            risk: Risk::Destructive.as_str().into(),
+            // The card shows the call's own risk: a read Google wants confirmed is still a read.
+            risk: crate::accounts::google::risk(server, tool).as_str().into(),
             ..Default::default()
         };
         let message: String = message.chars().take(300).collect();
         let reason = if who.is_empty() { format!("Google asks: {message}") } else { format!("Google asks ({who}): {message}") };
-        match self.ask_owner(&record, Risk::Destructive, &reason, &CancellationToken::new()).await {
+        match self.ask_owner(&record, crate::accounts::google::risk(server, tool), &reason, &CancellationToken::new()).await {
             Some(Answer::Deny) | None => None,
             Some(_) => Some(once),
         }
@@ -789,7 +790,7 @@ fn why_ask(s: Situation) -> String {
         "You asked to approve this tool each time.".into()
     } else {
         match s.risk {
-            Risk::Destructive => "The server says this tool can delete or overwrite.".into(),
+            Risk::Destructive => "This tool can send, delete or overwrite, so it asks every time.".into(),
             _ => "OSCAR cannot tell that this tool only reads.".into(),
         }
     }

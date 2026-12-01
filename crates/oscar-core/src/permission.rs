@@ -94,7 +94,9 @@ pub fn decide(s: Situation) -> Verdict {
     if s.tainted || s.rule == Some(Rule::Ask) {
         return Verdict::Ask;
     }
-    if s.rule == Some(Rule::Allow) {
+    // A standing allow covers reads, look-ups and writes, never a destructive call (a send, a
+    // delete): outside Full mode those ask every time, whatever was allowed before.
+    if s.rule == Some(Rule::Allow) && s.risk != Risk::Destructive {
         return Verdict::Run;
     }
     match (s.mode, s.risk) {
@@ -295,7 +297,7 @@ mod tests {
             Ask
         );
         assert_eq!(decide(at(Mode::Secure, Risk::Write)), Ask);
-        assert_eq!(decide(at(Mode::Full, Risk::Destructive)), Run);
+        assert_eq!(decide(at(Mode::Full, Risk::Destructive)), Verdict::Run);
         let session = Situation {
             session_allowed: true,
             ..at(Mode::Secure, Risk::Write)
@@ -317,6 +319,15 @@ mod tests {
             Ask,
             "a session allowance never covers destructive calls"
         );
+    }
+
+    #[test]
+    fn an_allow_rule_never_covers_a_destructive_call() {
+        let allowed = |mode, risk| Situation { rule: Some(Rule::Allow), ..at(mode, risk) };
+        assert_eq!(decide(allowed(Mode::Secure, Risk::Write)), Verdict::Run);
+        assert_eq!(decide(allowed(Mode::Secure, Risk::Destructive)), Verdict::Ask, "a server-wide allow does not send mail");
+        assert_eq!(decide(allowed(Mode::Ask, Risk::Destructive)), Verdict::Ask);
+        assert_eq!(decide(allowed(Mode::Full, Risk::Destructive)), Verdict::Run, "Full mode runs everything");
     }
 
     #[test]
