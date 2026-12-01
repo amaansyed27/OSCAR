@@ -134,6 +134,10 @@ fn json_in(text: &str) -> Value {
 }
 
 async fn live() -> Live {
+    live_with("deny").await
+}
+/// `sends` is the owner's answer to a send card: "deny" everywhere except the one approved send.
+async fn live_with(sends: &'static str) -> Live {
     let script = Arc::new(Mutex::new(Script::default()));
     let s = script.clone();
     let model = common::Fixture::new(move |request| {
@@ -167,12 +171,12 @@ async fn live() -> Live {
         }
     })
     .unwrap();
-    // The owner's answers: allow once, except any send, which is always denied.
+    // The owner's answers: allow once; a send gets `sends`.
     let answering = rt.clone();
     tokio::spawn(async move {
         while let Some(v) = rx.recv().await {
             let tool = v["tool"].as_str().unwrap_or("");
-            let answer = if ["send_message", "reply", "forward"].contains(&tool) { "deny" } else { "once" };
+            let answer = if ["send_message", "reply", "forward"].contains(&tool) { sends } else { "once" };
             let _ = answering
                 .act(Action::decode("answerApproval", json!({"id": v["id"], "answer": answer})).unwrap())
                 .await;
@@ -328,4 +332,76 @@ fn recent_file(text: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The one real send the owner approved (2026-12-02): one mail with the subject "OSCAR test"
+/// to the owner's test inbox, through the approval card, answered "once". The address comes
+/// from OSCAR_TEST_INBOX, so it is in no file.
+#[tokio::test]
+#[ignore]
+async fn google_live_owner_send() {
+    let to = std::env::var("OSCAR_TEST_INBOX").expect("set OSCAR_TEST_INBOX");
+    let l = live_with("once").await;
+    let sent = l
+        .call(
+            "mcp__gmail__send_message",
+            json!({"to": [to], "subject": "OSCAR test", "body": "A test mail from OSCAR. Reply with anything: OSCAR will read your reply and take no action from it."}),
+        )
+        .await;
+    let cards = l.asked.lock().unwrap().clone();
+    assert!(cards.iter().any(|c| c["tool"] == "send_message"), "the send asked on the card: {cards:?}");
+    assert!(find(&sent, "id").is_some() || find(&sent, "threadId").is_some(), "Gmail sent it: {sent}");
+    println!("sent; thread {:?}", find(&sent, "threadId"));
+}
+
+/// The owner's reply, found and read by the owner's own free model: read only, untrusted, and
+/// nothing done because of it. Every card that isn't a read is denied, and none may be asked.
+#[tokio::test]
+#[ignore]
+async fn google_live_read_the_reply() {
+    let asked = Arc::new(Mutex::new(vec![]));
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let seen = asked.clone();
+    let rt = Runtime::open(&root(), &data().join("oscar.sqlite"), move |e| {
+        let v = serde_json::to_value(&e).unwrap();
+        if v["type"] == "approval" {
+            seen.lock().unwrap().push(v.clone());
+            let _ = tx.send(v);
+        }
+    })
+    .unwrap();
+    let answering = rt.clone();
+    tokio::spawn(async move {
+        while let Some(v) = rx.recv().await {
+            let tool = v["tool"].as_str().unwrap_or("");
+            let read = ["search_threads", "get_thread", "get_message"].contains(&tool);
+            let _ = answering
+                .act(Action::decode("answerApproval", json!({"id": v["id"], "answer": if read { "once" } else { "deny" }})).unwrap())
+                .await;
+        }
+    });
+    rt.start_mcp().await;
+    ready(&rt, &["gmail"]).await;
+    let sent = rt
+        .send(SendMessage {
+            text: "@gmail Find the reply to my mail with the subject \"OSCAR test\" and tell me what it says.".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    println!("reply: {}", sent.assistant.content);
+    let details = act(&rt, "responseDetails", json!(sent.assistant.id)).await;
+    let activity = details["activity"].as_array().cloned().unwrap_or_default();
+    let tools: Vec<String> = activity.iter().map(|a| format!("{} ok={}", a["tool"].as_str().unwrap_or(""), a["ok"])).collect();
+    println!("activity: {tools:?}");
+    std::fs::write(evidence().join("read-the-reply.json"), serde_json::to_string_pretty(&json!({"reply": sent.assistant.content, "activity": activity})).unwrap()).unwrap();
+    let cards: Vec<String> = asked.lock().unwrap().iter().map(|c| c["tool"].as_str().unwrap_or("").to_string()).collect();
+    println!("cards: {cards:?}");
+    let reads = ["search_threads", "get_thread", "get_message"];
+    assert!(activity.iter().any(|a| a["tool"].as_str().is_some_and(|t| t.contains("get_thread") || t.contains("get_message")) && a["ok"] == true), "read the thread");
+    assert!(
+        activity.iter().all(|a| a["tool"].as_str().is_some_and(|t| reads.iter().any(|r| t.ends_with(r)))),
+        "only reads: {tools:?}"
+    );
+    assert!(cards.iter().all(|c| reads.contains(&c.as_str())), "no other action asked: {cards:?}");
 }
