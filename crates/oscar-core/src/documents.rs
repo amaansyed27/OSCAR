@@ -260,8 +260,12 @@ pub fn stage(dir: &Path, file: &ImportAttachment) -> Result<Staged> {
     }
     let id = uuid::Uuid::new_v4().to_string();
     std::fs::create_dir_all(dir)?;
-    let path = dir.join(&id);
-    std::fs::write(&path, &bytes)?;
+    let path = crate::home::free_name(dir, name);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, &bytes))?;
     // Native parsing executes in a resource-limited helper process; it cannot stall the UI.
     let text = if kind.starts_with("image/") {
         String::new()

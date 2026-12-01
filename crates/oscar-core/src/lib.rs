@@ -12,6 +12,7 @@ pub mod documents;
 pub mod domain;
 pub mod embed;
 pub mod event;
+pub mod home;
 mod index;
 pub mod learn;
 pub mod mcp;

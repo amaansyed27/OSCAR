@@ -23,6 +23,8 @@ pub struct Runtime {
     reader: Arc<Mutex<Store>>,
     pub platform: Arc<Platform>,
     data: PathBuf,
+    /// Where OSCAR's insides, the OSCAR folder and the box live.
+    pub(crate) homes: Mutex<crate::home::Homes>,
     emitter: Emitter,
     /// The turn being answered, if any.
     turn: Mutex<Option<CancellationToken>>,
@@ -86,6 +88,7 @@ impl Runtime {
             store,
             platform,
             data: file.parent().unwrap_or(Path::new(".")).to_owned(),
+            homes: Mutex::new(crate::home::Homes::at(file.parent().unwrap_or(Path::new(".")))),
             emitter: Arc::new(emit),
             turn: Mutex::new(None),
             maintenance: Mutex::new(CancellationToken::new()),
@@ -181,6 +184,9 @@ impl Runtime {
     /// The folder beside the database: attachments, skills, plugins, models.
     pub(crate) fn data_dir(&self) -> &Path {
         &self.data
+    }
+    pub fn homes(&self) -> crate::home::Homes {
+        self.homes.lock().unwrap().clone()
     }
     pub(crate) fn emit(&self, event: Event) {
         (self.emitter)(event);
@@ -557,7 +563,8 @@ impl Runtime {
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
 
             Action::ImportAttachment(file) => {
-                let dir = self.data.join("attachments");
+                // A dropped file is the owner's: it lands in the OSCAR folder's Received.
+                let dir = self.homes().received()?;
                 let staged =
                     tokio::task::spawn_blocking(move || crate::documents::stage(&dir, &file))
                         .await??;

@@ -240,14 +240,6 @@ fn configuration_root() -> PathBuf {
     beside.parent().map_or(cwd, Into::into)
 }
 
-/// The same location since the first release. There is only ever one memory.
-fn data_root() -> PathBuf {
-    std::env::var_os("OSCAR_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("oscar")
-        })
-}
 
 /// What an MCP App page may do: run its own inline code and styles, show inline images.
 /// Nothing reaches the network, and no other page may frame it but OSCAR's window.
@@ -347,7 +339,10 @@ fn main() {
         ))
         .setup(|app| {
             let handle = app.handle().clone();
-            let file = data_root().join("oscar.sqlite");
+            // OSCAR's insides live in ~/.oscar; the first run of this build moves them out of
+            // %APPDATA%\oscar once, after a full backup.
+            let (homes, _moved) = oscar_core::home::settle()?;
+            let file = homes.database();
             let runtime = Runtime::open(&configuration_root(), &file, move |event| {
                 if let Event::Notify {
                     title,
@@ -368,7 +363,7 @@ fn main() {
                 }
             }
             // Recall by meaning, from the model kept beside the data; words alone without it.
-            let model = data_root().join("models").join("potion-base-8M");
+            let model = homes.models().join("potion-base-8M");
             let loading = runtime.clone();
             tauri::async_runtime::spawn(async move { loading.load_local_model(model).await });
             // Skills shipped with the app, if a build includes any.

@@ -15,17 +15,17 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app or against the owne
 | 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Merged to main |
 | 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
 | **06** | **Connections & Automations, finished as Orbit** (Reach + Tricks) | **Done on `feat/slice-06`, live Google tests run; merge after owner review** |
-| 07 | Files & artifacts + Doc Wizard and Deck Wizard | |
-| 08 | Work mode | |
+| **07** | **Files & artifacts: OSCAR's homes (`~/.oscar` + the OSCAR folder), the OSCAR Box sandbox (WSL2, x86_64 + arm64) and runner, files in, the artifact panel, Doc Wizard and Deck Wizard, Storage in Settings** | **In progress** |
+| 08 | Work mode; folders mounted into the box, or native under Full; a `.oscar` folder per work folder | |
 | 09 | OSCAR Companion & personality: the Companion Orb (a small always-on window beside the full app), Orb animations and expressions (faces, moods, states like listening/thinking/working), OSCAR's personality, and always on in the system tray (start at sign-in, quick ask, notifications) | |
 | 10 | Growth: Orbit's third ring | |
-| 11a / 11b | Workers; computer use | |
+| 11a / 11b | Workers; computer use; 11a: each Worker in its own box | |
 | 12 | Hardening: the dynamic Auto Free engine from LATER (models matched to the task, tool-capable first when tools are offered, learned from real turns: speed, failures, quota; demote what fails, re-check later; nothing hard-coded to a model name), and the Decision Model acts on what the owner named before reaching for search | |
 | 13 | Voice | |
 | 14a / 14b | Chief of Staff; Meet & calls | |
-| 15 | Cloud Core on Oracle Always Free | |
+| 15 | Cloud Core on Oracle Always Free; runs the same box image for phone and Telegram jobs | |
 | 16 | OSCAR Mobile (Android) | |
-| 17a / 17b | Android powers; first release (versioning, installer, updater, setup) | |
+| 17a / 17b | Android powers; first release (versioning, installer, updater, setup); 17b: setup installs WSL and the box, survives a reboot, and the box can be moved | |
 | 18 | ZeroBook home server + local models | Last |
 
 ## Read this first: one test mail went out
