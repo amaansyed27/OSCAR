@@ -27,6 +27,8 @@ pub struct Runtime {
     pub(crate) homes: Mutex<crate::home::Homes>,
     /// Where code and the wizards run: the OSCAR Box, or a fake in tests.
     pub(crate) runner: Mutex<crate::runner::Shared>,
+    /// Where local configuration lives (and, in development, the box image beside it).
+    pub(crate) root: PathBuf,
     emitter: Emitter,
     /// The turn being answered, if any.
     turn: Mutex<Option<CancellationToken>>,
@@ -92,6 +94,7 @@ impl Runtime {
             data: file.parent().unwrap_or(Path::new(".")).to_owned(),
             homes: Mutex::new(crate::home::Homes::at(file.parent().unwrap_or(Path::new(".")))),
             runner: Mutex::new(Arc::new(crate::runner::WslBox)),
+            root: root.clone(),
             emitter: Arc::new(emit),
             turn: Mutex::new(None),
             maintenance: Mutex::new(CancellationToken::new()),
@@ -565,6 +568,26 @@ impl Runtime {
             Action::Tasks => output(self.read(|s| s.tasks(true, 12)).await?),
             Action::Diagnostics => output(self.read(|s| s.diagnostics()).await?),
 
+            Action::Storage => self.storage().await,
+            Action::SetUpBox => self.set_up_box().await,
+            Action::ResetBox => self.reset_box().await,
+            Action::MoveBox(to) => self.move_box(to.into()).await,
+            Action::MoveOscarFolder(to) => self.move_oscar_folder(to.into()).await,
+            Action::Artifact(id) => output(self.read(move |s| s.artifact(id)).await?),
+            Action::ArtifactsOf(turn) => {
+                let ids = self.read(move |s| s.artifacts_of(turn)).await?;
+                let mut all = vec![];
+                for id in ids {
+                    all.push(self.read(move |s| s.artifact(id)).await?);
+                }
+                output(all)
+            }
+            Action::ArtifactFile(f) => {
+                let path = self.artifact_file(f.artifact, f.version, &f.file).await?;
+                let bytes = tokio::task::spawn_blocking(move || std::fs::read(path)).await??;
+                use base64::Engine;
+                Ok(json!({"name": f.file, "bytes": bytes.len(), "base64": base64::engine::general_purpose::STANDARD.encode(bytes)}))
+            }
             Action::ImportAttachment(file) => {
                 // A dropped file is the owner's: it lands in the OSCAR folder's Received.
                 let dir = self.homes().received()?;

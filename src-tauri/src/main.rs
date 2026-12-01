@@ -135,6 +135,67 @@ fn save_download(name: String, content: String, app: AppHandle) -> Result<String
     Ok(path.display().to_string())
 }
 
+/// A file OSCAR made: open it in its app, show it in Explorer, or save a copy elsewhere.
+/// Only files of a version OSCAR recorded; the version itself is never changed.
+#[tauri::command]
+async fn artifact_file(
+    artifact: i64,
+    version: i64,
+    file: String,
+    how: String,
+    app: AppHandle,
+    runtime: tauri::State<'_, Arc<Runtime>>,
+) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = runtime
+        .artifact_file(artifact, version, &file)
+        .await
+        .map_err(|e| e.to_string())?;
+    match how.as_str() {
+        "open" => app
+            .opener()
+            .open_path(path.display().to_string(), None::<&str>)
+            .map(|_| path.display().to_string())
+            .map_err(|_| "Windows has no app to open this file.".into()),
+        "reveal" => {
+            // The owner's copy in Creations when there is one, else the kept version.
+            let copy = runtime.creation_of(artifact, &file).await.filter(|p| p.is_file());
+            let shown = copy.unwrap_or(path);
+            app.opener()
+                .reveal_item_in_dir(&shown)
+                .map(|_| shown.display().to_string())
+                .map_err(|_| "Could not show it in Explorer.".into())
+        }
+        "save" => {
+            use tauri_plugin_dialog::DialogExt;
+            #[cfg(debug_assertions)]
+            let chosen = std::env::var("OSCAR_TEST_SAVE_AS_FILE")
+                .ok()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .map(|f| PathBuf::from(f.trim()));
+            #[cfg(not(debug_assertions))]
+            let chosen: Option<PathBuf> = None;
+            let chosen = match chosen {
+                Some(c) => Some(c),
+                None => {
+                    let name = file.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        app.dialog().file().set_file_name(&name).blocking_save_file()
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|p| p.into_path().ok())
+                }
+            };
+            let Some(to) = chosen else { return Ok(String::new()) };
+            std::fs::copy(&path, &to).map_err(|e| format!("Could not save: {e}"))?;
+            Ok(to.display().to_string())
+        }
+        _ => Err("Open, show or save.".into()),
+    }
+}
+
 /// Launch at login: read it, or set it. Off unless the owner turns it on.
 #[tauri::command]
 fn autostart(enabled: Option<bool>, app: AppHandle) -> Result<bool, String> {
@@ -391,7 +452,8 @@ fn main() {
             open_link,
             autostart,
             save_download,
-            pick_folder
+            pick_folder,
+            artifact_file
         ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")

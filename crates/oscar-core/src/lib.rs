@@ -24,6 +24,7 @@ pub mod plugins;
 pub mod providers;
 pub mod runner;
 pub mod sandbox;
+pub mod storage;
 pub mod runtime;
 pub mod skills;
 pub mod store;

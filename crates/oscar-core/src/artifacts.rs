@@ -205,6 +205,11 @@ fn publish(
             }
         }
         std::fs::copy(&from, &to)?;
+        // The kept version is read-only; the owner's copy is theirs to edit.
+        let mut perms = std::fs::metadata(&to)?.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&to, perms)?;
         written.insert(name.clone(), sha(&to));
     }
     Ok(written)
@@ -346,6 +351,15 @@ impl Runtime {
             let before = self.read(move |s| s.artifact_latest(id)).await.map(|l| l.1).unwrap_or_default();
             (title, before)
         };
+        // A kept version never changes: the owner edits the copy in Creations.
+        for name in &all {
+            let p = folder.join(name);
+            if let Ok(meta) = std::fs::metadata(&p) {
+                let mut perms = meta.permissions();
+                perms.set_readonly(true);
+                let _ = std::fs::set_permissions(&p, perms);
+            }
+        }
         let creations = self.homes().creations()?;
         let (v, m, t) = (folder.clone(), main.clone(), title.clone());
         let written =
@@ -429,6 +443,14 @@ impl Runtime {
         Ok(result)
     }
 
+    /// The owner's copy of a file in Creations.
+    pub async fn creation_of(&self, id: i64, name: &str) -> Option<PathBuf> {
+        let title = self.read(move |s| Ok(s.artifact(id)?.title)).await.ok()?;
+        let (_, written) = self.read(move |s| s.artifact_latest(id)).await.ok()?;
+        written.contains_key(name).then(|| {
+            self.homes().folder.join("Creations").join(crate::home::safe_name(&title)).join(name)
+        })
+    }
     /// One of a version's files, for the panel.
     pub async fn artifact_file(&self, id: i64, n: i64, name: &str) -> Result<PathBuf> {
         let artifact = self.read(move |s| s.artifact(id)).await?;

@@ -225,7 +225,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn move_item(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn move_item(from: &Path, to: &Path) -> Result<()> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
