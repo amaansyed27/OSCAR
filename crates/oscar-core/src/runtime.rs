@@ -29,7 +29,7 @@ pub struct Runtime {
     pub(crate) runner: Mutex<crate::runner::Shared>,
     /// Where local configuration lives (and, in development, the box image beside it).
     pub(crate) root: PathBuf,
-    emitter: Emitter,
+    pub(crate) emitter: Emitter,
     /// The turn being answered, if any.
     turn: Mutex<Option<CancellationToken>>,
     maintenance: Mutex<CancellationToken>,
@@ -573,6 +573,7 @@ impl Runtime {
             Action::ResetBox => self.reset_box().await,
             Action::MoveBox(to) => self.move_box(to.into()).await,
             Action::MoveOscarFolder(to) => self.move_oscar_folder(to.into()).await,
+            Action::DriveSpace(at) => Ok(crate::storage::space_at(std::path::Path::new(&at))),
             Action::Artifact(id) => output(self.read(move |s| s.artifact(id)).await?),
             Action::ArtifactsOf(turn) => {
                 let ids = self.read(move |s| s.artifacts_of(turn)).await?;

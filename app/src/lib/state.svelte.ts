@@ -1,6 +1,6 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Artifact, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Artifact, Storage, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -210,6 +210,24 @@ class App {
     if (this.canvasFlush && !(await this.canvasFlush())) return;
     this.canvas = await this.#api.call("canvasOpen", { reply, title, lang, content });
     this.sheet = null;
+  }
+  /** OSCAR's three places, measured; null until Storage is first opened. */
+  storage = $state<Storage | null>(null);
+  /** A move under way, from the core's progress events. */
+  moving = $state<{ what: "box" | "folder"; done: number; total: number } | null>(null);
+  async loadStorage() {
+    this.storage = await this.#api.call("storage", null).catch(() => this.storage);
+  }
+  async storageAction(action: "setUpBox" | "resetBox" | "moveBox" | "moveOscarFolder", arg: string | null) {
+    this.moving = null;
+    try {
+      this.storage = await this.#api.call(action, arg as never);
+    } finally {
+      this.moving = null;
+    }
+  }
+  async openPlace(which: "folder" | "box" | "insides") {
+    return (await bridge).openPlace(which);
   }
   /** Something OSCAR made, open in the sheet beside the conversation. */
   sheet = $state<Artifact | null>(null);
@@ -434,6 +452,9 @@ class App {
         this.openRun = e.automation ? { automation: e.automation, run: e.run } : null;
         break;
       case "notify":
+        break;
+      case "moving":
+        this.moving = { what: e.what, done: e.done, total: e.total };
         break;
       case "approval-end":
         this.approvals = this.approvals.filter((a) => a.id !== e.id);

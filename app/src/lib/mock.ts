@@ -614,5 +614,6 @@ export function mock(): Bridge {
     async artifactFile(_a, _v, file) {
       return `Creations/${file}`;
     },
+    async openPlace() {},
   };
 }

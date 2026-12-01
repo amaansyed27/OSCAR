@@ -16,9 +16,10 @@
   import Search from "./settings/Search.svelte";
   import Activity from "./settings/Activity.svelte";
   import StartAtLogin from "./settings/StartAtLogin.svelte";
+  import Storage from "./settings/Storage.svelte";
   import type { IconName } from "./Icon.svelte";
 
-  type Section = "providers" | "models" | "waterfalls" | "search" | "usage" | "privacy" | "you" | "style" | "appearance" | "activity" | "login";
+  type Section = "providers" | "models" | "waterfalls" | "search" | "usage" | "privacy" | "you" | "style" | "appearance" | "activity" | "login" | "storage";
   const keys = $derived(app.providers.filter((p) => p.kind !== "search").reduce((n, p) => n + p.credentials.filter((c) => c.enabled).length, 0));
   const checked = $derived(app.models.filter((m) => m.verified && m.enabled).length);
   const STYLES: Record<string, string> = { "": "Natural", friendly: "Friendly", professional: "Professional", candid: "Candid", efficient: "Efficient", quirky: "Quirky", cynical: "Cynical" };
@@ -35,13 +36,21 @@
     { group: "Spending", id: "usage", icon: "wallet", label: "Usage and limits", reading: () => app.usageReading, words: "limit spend dollars requests pool history" },
     { group: "App", id: "appearance", icon: "theme", label: "Appearance", reading: () => ({ system: "System", light: "Light", dark: "Dark" })[app.settings?.theme ?? "system"], words: "theme dark light" },
     { group: "App", id: "login", icon: "clock", label: "Start at sign-in", reading: () => (app.login === null ? "" : app.login ? "On" : "Off"), words: "autostart startup tray windows login boot" },
+    { group: "App", id: "storage", icon: "folder", label: "Storage", reading: () => storageReading(), words: "disk drive space box move folder reset size wsl" },
   ];
   let section = $state<Section>((app.settingsSection as Section) ?? "you");
   $effect(() => {
     if (app.settingsSection) (section = app.settingsSection as Section), (app.settingsSection = null);
   });
   $effect(() => void app.loadPool());
-  $effect(() => void (app.loadTools(), app.loadLogin()));
+  $effect(() => void (app.loadTools(), app.loadLogin(), app.loadStorage()));
+  // The nav's live reading: what OSCAR uses on this PC.
+  function storageReading() {
+    const s = app.storage;
+    if (!s) return "";
+    const b = s.insides.bytes + s.box.bytes + s.folder.bytes;
+    return b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+  }
 </script>
 
 <Sectioned title="Settings" {sections} find bind:current={section}>
@@ -56,6 +65,7 @@
     {:else if section === "style"}<Style />
     {:else if section === "activity"}<Activity />
     {:else if section === "login"}<StartAtLogin />
+    {:else if section === "storage"}<Storage />
     {:else}<Appearance />{/if}
   {/if}
 </Sectioned>

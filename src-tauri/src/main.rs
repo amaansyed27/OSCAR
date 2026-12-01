@@ -196,6 +196,23 @@ async fn artifact_file(
     }
 }
 
+/// One of OSCAR's places (the OSCAR folder, the box, the insides), opened in Explorer.
+#[tauri::command]
+fn open_place(which: String, app: AppHandle, runtime: tauri::State<'_, Arc<Runtime>>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let homes = runtime.homes();
+    let path = match which.as_str() {
+        "folder" => homes.folder,
+        "box" => homes.r#box,
+        "insides" => homes.insides,
+        _ => return Err("There is no such place.".into()),
+    };
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|_| "Could not open it in Explorer.".into())
+}
+
 /// Launch at login: read it, or set it. Off unless the owner turns it on.
 #[tauri::command]
 fn autostart(enabled: Option<bool>, app: AppHandle) -> Result<bool, String> {
@@ -453,7 +470,8 @@ fn main() {
             autostart,
             save_download,
             pick_folder,
-            artifact_file
+            artifact_file,
+            open_place
         ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")

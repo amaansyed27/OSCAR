@@ -125,13 +125,42 @@ pub async fn relocate(homes: &Homes, to: &Path) -> Result<Homes> {
     if box_registered().await {
         let _ = wsl_run(&["--terminate", BOX], Duration::from_secs(60)).await;
         let disk = to.join("disk").display().to_string();
-        wsl_run(&["--manage", BOX, "--move", &disk], Duration::from_secs(3600)).await?;
+        // WSL copies the disk and removes the old one itself; then the box must answer. WSL
+        // lets go of a stopped box's disk only when its VM idles out, about a minute after the
+        // last distro stops, so a busy disk is waited for, not fought over.
+        let mut tries = 0;
+        loop {
+            match wsl_run(&["--manage", BOX, "--move", &disk], Duration::from_secs(3600)).await {
+                Err(e) if e.to_string().contains("SHARING_VIOLATION") => {
+                    if tries == 40 {
+                        let _ = std::fs::remove_dir_all(to);
+                        return Err(anyhow!("WSL is still using the box's disk, so nothing was moved. Close any other WSL window or Docker, wait a minute, and try again."));
+                    }
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+                done => {
+                    done?;
+                    break;
+                }
+            };
+        }
+        let answers = wsl_run(&["-d", BOX, "-u", "root", "--exec", "cat", "/etc/oscar-box"], Duration::from_secs(120)).await;
+        if !matches!(&answers, Ok(v) if !v.trim().is_empty()) {
+            return Err(anyhow!("The box's disk moved to {} but the box does not start there. Reset it from Storage.", to.display()));
+        }
     }
+    // The snapshot: renamed on one drive; across drives copied, checked, then removed.
     let snapshot = homes.r#box.join(SNAPSHOT);
     if snapshot.is_file() {
         let target = to.join(SNAPSHOT);
         if std::fs::rename(&snapshot, &target).is_err() {
-            std::fs::copy(&snapshot, &target)?;
+            let copied = std::fs::copy(&snapshot, &target);
+            let whole = matches!(copied, Ok(n) if n == std::fs::metadata(&snapshot)?.len());
+            if !whole {
+                let _ = std::fs::remove_file(&target);
+                return Err(anyhow!("The box moved, but its clean snapshot could not be copied; it stays in {}.", homes.r#box.display()));
+            }
             std::fs::remove_file(&snapshot)?;
         }
     }

@@ -78,6 +78,8 @@ pub enum Action {
     ResetBox,
     MoveBox(String),
     MoveOscarFolder(String),
+    /// Free and total bytes on the drive a folder is on, before a move.
+    DriveSpace(String),
 
     // Artifacts
     Artifact(i64),

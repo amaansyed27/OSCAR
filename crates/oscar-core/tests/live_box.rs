@@ -167,3 +167,34 @@ fn copy(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+/// The real box moves to another drive and back: WSL moves the disk, the snapshot is copied,
+/// checked, then removed, and the box answers from its new place each time.
+#[tokio::test]
+#[ignore]
+async fn the_box_moves_and_comes_back() {
+    let home = real_homes();
+    let away = repo().join(".oscar").join(format!("box-move-{}", std::process::id()));
+    let before = sandbox::status(&home, &repo()).await;
+    assert!(before.registered);
+    let started = std::time::Instant::now();
+    let moved = sandbox::relocate(&home, &away).await.unwrap();
+    println!("moved to {} in {:?}", away.display(), started.elapsed());
+    let there = sandbox::status(&moved, &repo()).await;
+    assert_eq!(there.version, before.version);
+    assert_eq!(there.snapshot_bytes, before.snapshot_bytes);
+    assert!(there.disk_bytes > 0 && !home.r#box.exists(), "nothing is left behind");
+    sh("echo answers", false).await;
+    let started = std::time::Instant::now();
+    let back = sandbox::relocate(&moved, &home.r#box).await.unwrap();
+    println!("back in {:?}", started.elapsed());
+    let again = sandbox::status(&back, &repo()).await;
+    assert_eq!(again.version, before.version);
+    assert_eq!(again.location, before.location);
+    assert!(!away.exists());
+    std::fs::write(
+        evidence().join("../box-move.txt"),
+        format!("box moved C: -> D: -> C:, version {:?}, disk {} bytes, snapshot {} bytes, answers after each move\n", again.version, again.disk_bytes, again.snapshot_bytes),
+    )
+    .unwrap();
+}

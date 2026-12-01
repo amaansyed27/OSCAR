@@ -14,6 +14,8 @@ export interface Bridge {
   pickFolder(): Promise<string | null>;
   /** A made file: open it in its app, show it in Explorer, or save a copy; returns the path. */
   artifactFile(artifact: number, version: number, file: string, how: "open" | "reveal" | "save"): Promise<string>;
+  /** Opens one of OSCAR's places in Explorer. */
+  openPlace(which: "folder" | "box" | "insides"): Promise<void>;
 }
 
 const inDesktop = "__TAURI_INTERNALS__" in window;
@@ -52,6 +54,13 @@ async function desktop(): Promise<Bridge> {
         return await invoke<string>("artifact_file", { artifact, version, file, how });
       } catch (error) {
         throw new Error(typeof error === "string" ? error : "OSCAR could not reach that file.");
+      }
+    },
+    async openPlace(which) {
+      try {
+        await invoke("open_place", { which });
+      } catch (error) {
+        throw new Error(typeof error === "string" ? error : "Could not open it in Explorer.");
       }
     },
   };

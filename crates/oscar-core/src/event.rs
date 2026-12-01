@@ -36,6 +36,12 @@ pub enum Event {
     Artifact {
         id: i64,
     },
+    /// A move of the box or the OSCAR folder, in bytes.
+    Moving {
+        what: String,
+        done: u64,
+        total: u64,
+    },
     /// Progress of a model check run.
     Checking {
         message: String,
