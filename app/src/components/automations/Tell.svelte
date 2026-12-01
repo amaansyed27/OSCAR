@@ -20,6 +20,9 @@
   let problem = $state("");
   let input = $state<HTMLInputElement>();
 
+  export function focus() {
+    input?.focus();
+  }
   /** Drafts from the given words (a suggestion uses this too). */
   export async function run(words?: string, answer?: { question: string; answer: string }) {
     if (words !== undefined) text = words;

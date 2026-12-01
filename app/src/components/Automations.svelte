@@ -15,12 +15,20 @@
   let editing = $state<Automation | null>(null);
   /** A draft from "Tell OSCAR", opened in the full form. */
   let initial = $state<Draft | undefined>(undefined);
+  /** Bumped by the + to focus the Tell box on the overview. */
+  let focus = $state(0);
+  let loaded = $state(false);
   const sections = $derived([
-    { id: "all", label: "All automations", reading: () => app.automationsReading },
     ...app.automations.map((a) => ({ group: shelf(a.trigger), id: `a${a.id}`, label: a.name, reading: () => (app.approvals.some((x) => x.automation === a.name) ? "needs you" : nextLabel(a, app.running[a.id])) })),
   ].sort((x, y) => ("group" in x ? x.group : "").localeCompare("group" in y ? y.group : "")));
   const current = $derived(app.automations.find((a) => `a${a.id}` === section));
-  $effect(() => void app.loadAutomations());
+  $effect(() => void Promise.resolve(app.loadAutomations()).finally(() => (loaded = true)));
+  // With none yet, no list column: the overview has the whole page.
+  const bare = $derived(loaded && !app.automations.length);
+  function add() {
+    section = "all";
+    focus++;
+  }
   // A toast or the tray asked for a run: open its automation.
   $effect(() => {
     if (app.openRun) section = `a${app.openRun.automation}`;
@@ -42,7 +50,7 @@
   }
 </script>
 
-<Sectioned title="Automations" {sections} bind:current={section}>
+<Sectioned title="Automations" {sections} home="all" {add} {bare} bind:current={section}>
   {#if section === "new"}
     <Editor {initial} done={saved} cancel={() => (section = "all")} />
   {:else if current && editing}
@@ -50,6 +58,6 @@
   {:else if current}
     <Detail automation={current} edit={() => (editing = current)} open={app.openRun?.automation === current.id ? app.openRun.run : null} />
   {:else}
-    <Overview pick={(id) => (section = id)} advanced={(d) => ((section = "new"), (initial = d ?? undefined))} />
+    <Overview {focus} pick={(id) => (section = id)} advanced={(d) => ((section = "new"), (initial = d ?? undefined))} />
   {/if}
 </Sectioned>

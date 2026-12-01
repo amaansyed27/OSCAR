@@ -7,7 +7,7 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - One Connection object for accounts and MCP servers. Google signs in through the owner's own OAuth client (Drive files OSCAR makes, Gmail and Calendar read). MCP servers that sign in use rmcp OAuth. Tokens are sealed with DPAPI.
 - In chat, a request that needs an account shows one Connect card, then the answer. `@name` pins a server's tools; `@skill` pins a skill. Skills install from skills.sh.
 - The Tools page is retired into Settings: Accounts, Skills and plugins, Activity and Start at sign-in. Remove and Disconnect ask first.
-- Automations: tell OSCAR in words (a tappable sentence, at most one question), a 24 h day ring, shelves by trigger, ideas from memories when empty, and a thread per automation with a reply box. Run output renders Markdown. Missed runs read "Missed, OSCAR was off".
+- Automations: tell OSCAR in words (a tappable sentence, at most one question), a 24 h day ring, shelves by trigger, ideas from memories when empty, and a thread per automation with a reply box. Run output renders Markdown. Missed runs read "Missed, OSCAR was off". With none yet there is no list column: the day drawn as an arc with the Orb on the horizon and three moments to tap and draft. Once some exist, the list has a title that opens the overview and a +.
 - A dropped stream, an empty reply or a 5xx moves on to the next route and retries only those routes.
 - VERIFIED-IN-APP: a chat-created automation was created from its card and ran to `done` on a free Groq model. Not verified: the real Google sign-in, which needs the owner's client.
 

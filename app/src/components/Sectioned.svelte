@@ -8,7 +8,16 @@
   import Icon, { type IconName } from "./Icon.svelte";
 
   type Item = { id: S; label: string; reading: () => string; group?: string; icon?: IconName; words?: string };
-  let { title, sections, current = $bindable(), find = false, children }: { title: string; sections: Item[]; current: S; find?: boolean; children: Snippet } = $props();
+  let { title, sections, current = $bindable(), find = false, home, add, bare = false, children }: {
+    title: string; sections: Item[]; current: S; find?: boolean;
+    /** The title opens this section, when given. */
+    home?: S;
+    /** A + beside the title, when given. */
+    add?: () => void;
+    /** No list column at all (nothing to list yet). */
+    bare?: boolean;
+    children: Snippet;
+  } = $props();
   let pane = $state<HTMLElement>();
   let query = $state("");
   const shown = $derived.by(() => {
@@ -36,9 +45,13 @@
   });
 </script>
 
-<main class="sectioned">
+<main class="sectioned" class:bare>
+  {#if !bare}
   <nav class="sections" aria-label="{title} sections">
-    <h1>{title}</h1>
+    <div class="head">
+      {#if home !== undefined}<h1><button class="home" aria-current={current === home ? "page" : undefined} onclick={() => (current = home)}>{title}</button></h1>{:else}<h1>{title}</h1>{/if}
+      {#if add}<button class="add" onclick={add} aria-label="New" title="New"><Icon name="plus" size={16} /></button>{/if}
+    </div>
     {#if find}
       <label class="find"><Icon name="search" size={15} /><input bind:value={query} onkeydown={pick} placeholder="Search settings" aria-label="Search settings" /></label>
     {/if}
@@ -53,6 +66,7 @@
     {/each}
     {#if find && !shown.length}<p class="none">Nothing called “{query}”.</p>{/if}
   </nav>
+  {/if}
   <div class="pane scroll" bind:this={pane}>
     {#key current}
       <div class="inner">{@render children()}</div>
@@ -63,7 +77,13 @@
 <style>
   .sectioned { flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-columns: 250px 1fr; }
   .sections { border-right: 1px solid var(--rule); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
-  h1 { margin: 6px 10px 14px; font-weight: 400; font-size: 15px; height: 26px; display: flex; align-items: center; }
+  .sectioned.bare { grid-template-columns: 1fr; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin: 4px 4px 12px 10px; }
+  h1 { margin: 0; font-weight: 400; font-size: 19px; height: 30px; display: flex; align-items: center; }
+  .sections .home { all: unset; cursor: pointer; }
+  .sections .home:hover, .sections .home[aria-current="page"] { color: var(--ink); background: none; }
+  .sections .add { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 8px; color: var(--ink-3); transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+  .sections .add:hover { background: var(--hover); color: var(--ink); }
   .sections button { display: grid; gap: 0; padding: 8px 10px; border-radius: 9px; text-align: left; color: var(--ink-2); font-size: 14px; }
   .sections small { font-size: 12px; color: var(--ink-3); }
   .sections button:hover { background: var(--hover); color: var(--ink); }

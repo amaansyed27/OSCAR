@@ -90,8 +90,9 @@ const shot = async (page, name) => {
   const rail = (label) => page.locator(`.rail .item:has(> .label:text-is("${label}"))`).click();
   const automations = async () => {
     await rail("Automations");
-    await page.locator(".sections button", { hasText: "All automations" }).click();
-    await page.locator(".inner h2", { hasText: /^Automations$/ }).waitFor();
+    // The list's title opens the overview; with none yet there is no list at all.
+    if (await page.locator(".sections .home").count()) await page.locator(".sections .home").click();
+    await page.locator("form.tell input").waitFor();
   };
   const open = async (name) => {
     await page.locator(".sections button", { hasText: name }).first().click();
@@ -121,7 +122,8 @@ const shot = async (page, name) => {
 
     await check("the empty screen says how to make one and that runs need OSCAR running", async () => {
       await automations();
-      await page.locator(".none", { hasText: "Nothing automated yet" }).waitFor({ timeout: 20000 });
+      await page.locator(".day .moment", { hasText: "Plan my day" }).waitFor({ timeout: 20000 });
+      assert.equal(await page.locator("nav.sections").count(), 0, "no list column while empty");
       await page.locator(".lede", { hasText: "while OSCAR is open on this PC" }).waitFor();
       await page.locator("form.tell input").waitFor();
       await shot(page, "empty-light");

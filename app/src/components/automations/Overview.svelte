@@ -9,8 +9,9 @@
   import Approval from "../Approval.svelte";
   import DayRing from "./DayRing.svelte";
   import Tell from "./Tell.svelte";
+  import EmptyDay from "./EmptyDay.svelte";
 
-  let { pick, advanced }: { pick: (section: string) => void; advanced: (d: Draft | null) => void } = $props();
+  let { pick, advanced, focus = 0 }: { pick: (section: string) => void; advanced: (d: Draft | null) => void; focus?: number } = $props();
   let day = $state<{ start: string; now: string; zone: string; marks: DayMark[] } | null>(null);
   let ideas = $state<Suggestion[] | null>(null);
   let google = $state(true);
@@ -39,6 +40,10 @@
     if (!app.automations.length && ideas === null) app.call("automationSuggestions", null).then((s) => (ideas = s)).catch(() => (ideas = []));
   });
 
+  $effect(() => {
+    if (focus) tell?.focus();
+  });
+  const empty = $derived(!app.automations.length);
   const asked = () => {
     try {
       return localStorage.getItem("oscar.askedLogin") === "1";
@@ -76,10 +81,10 @@
   <div class="ask"><b>{request.automation}</b> is waiting for you<Approval {request} /></div>
 {/each}
 
-<div class="top">
-  <DayRing {day} {pick} />
+<div class="top" class:empty>
+  {#if !empty}<DayRing {day} {pick} />{/if}
   <div class="say">
-    <h2>Automations</h2>
+    {#if empty}<h2>Automations</h2>{/if}
     <p class="lede">Tell OSCAR what to do on its own, in your words. They run while OSCAR is open on this PC.</p>
     <Tell bind:this={tell} {advanced} {saved} {google} />
     {#if askLogin}
@@ -90,6 +95,7 @@
     {#if problem}<p class="bad">{problem}</p>{/if}
   </div>
 </div>
+{#if empty}<EmptyDay draft={(text) => tell?.run(text)} />{/if}
 
 {#each shelves as [name, list] (name)}
   <section class="group shelf">
@@ -113,8 +119,6 @@
         </div>
       {/each}
     </section>
-  {:else if ideas}
-    <p class="quiet none">Nothing automated yet.</p>
   {/if}
 {/each}
 
@@ -126,6 +130,8 @@
   .ask { max-width: 760px; margin-bottom: 18px; font-size: 13.5px; color: var(--ink-2); }
   .ask b { font-weight: 400; color: var(--ink); }
   .top { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 40px; align-items: start; margin-bottom: 30px; }
+  .top.empty { grid-template-columns: minmax(0, 1fr); margin-bottom: 10px; }
+  .top.empty .say { max-width: 760px; }
   .say { padding-top: 6px; min-width: 0; }
   .say .lede { margin-bottom: 16px; }
   .login { margin: 16px 0 0; max-width: 640px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 14px; color: var(--ink-2); }
