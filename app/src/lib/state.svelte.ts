@@ -1,6 +1,6 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Artifact, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -209,6 +209,29 @@ class App {
   async openCanvas(reply: number, title: string, lang: string, content: string) {
     if (this.canvasFlush && !(await this.canvasFlush())) return;
     this.canvas = await this.#api.call("canvasOpen", { reply, title, lang, content });
+    this.sheet = null;
+  }
+  /** Something OSCAR made, open in the sheet beside the conversation. */
+  sheet = $state<Artifact | null>(null);
+  async openSheet(id: number) {
+    if (this.canvasFlush && !(await this.canvasFlush())) return;
+    this.canvas = null;
+    this.sheet = await this.#api.call("artifact", id);
+  }
+  #pages = new Map<string, Promise<string>>();
+  /** A kept page image as a data URL, read once. */
+  pageImage(artifact: number, version: number, file: string): Promise<string> {
+    const key = `${artifact}/${version}/${file}`;
+    let p = this.#pages.get(key);
+    if (!p) {
+      p = this.#api.call("artifactFile", { artifact, version, file }).then((f) => `data:image/png;base64,${f.base64}`);
+      p.catch(() => this.#pages.delete(key));
+      this.#pages.set(key, p);
+    }
+    return p;
+  }
+  async artifactFile(artifact: number, version: number, file: string, how: "open" | "reveal" | "save") {
+    return (await bridge).artifactFile(artifact, version, file, how);
   }
   /** Text a page or tool offered for the composer; the composer takes it and clears it. */
   prefill = $state("");

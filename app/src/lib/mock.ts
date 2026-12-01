@@ -508,6 +508,7 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   branch: () => ({ setAside: 0 }),
   restoreSuperseded: () => ({ restored: 0 }),
   exportMarkdown: () => "# OSCAR conversation\n",
+  artifactsOf: () => [],
   canvasOpen: (a) => ({ id: 1, reply: a.reply, title: a.title, lang: a.lang, versions: [{ id: 1, content: a.content, note: "From the reply", at: new Date().toISOString() }] }),
   canvasSave: (a) => ({ id: a.canvas, reply: 0, title: "draft", lang: "", versions: [{ id: 2, content: a.content, note: a.note, at: new Date().toISOString() }] }),
   source: (id) => messages.find((m) => m.id === id) ?? null,
@@ -609,6 +610,9 @@ export function mock(): Bridge {
     },
     async pickFolder() {
       return "C:/Users/you/Notes";
+    },
+    async artifactFile(_a, _v, file) {
+      return `Creations/${file}`;
     },
   };
 }

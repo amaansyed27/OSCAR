@@ -12,6 +12,8 @@ export interface Bridge {
   download(name: string, content: string): Promise<string>;
   /** Windows' own folder picker; null when cancelled. */
   pickFolder(): Promise<string | null>;
+  /** A made file: open it in its app, show it in Explorer, or save a copy; returns the path. */
+  artifactFile(artifact: number, version: number, file: string, how: "open" | "reveal" | "save"): Promise<string>;
 }
 
 const inDesktop = "__TAURI_INTERNALS__" in window;
@@ -44,6 +46,13 @@ async function desktop(): Promise<Bridge> {
     },
     async pickFolder() {
       return await invoke<string | null>("pick_folder");
+    },
+    async artifactFile(artifact, version, file, how) {
+      try {
+        return await invoke<string>("artifact_file", { artifact, version, file, how });
+      } catch (error) {
+        throw new Error(typeof error === "string" ? error : "OSCAR could not reach that file.");
+      }
     },
   };
 }
