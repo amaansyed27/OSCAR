@@ -87,8 +87,8 @@ impl Runtime {
             apps: vec![],
         };
         let plan = Plan::new(targets.clone(), decision);
-        let search = self.web_allowed().await;
-        let mut offered = harness::offered(&intake, &plan, &gathered, search);
+        let web = self.web_reach().await;
+        let mut offered = harness::offered(&intake, &plan, &gathered, web);
         offered
             .retain(|t| t.name != "change_memory" && t.name != crate::automations::propose::TOOL);
         let mcp = self.mcp_offer(&d.instructions, false).await;

@@ -45,8 +45,8 @@ impl Runtime {
             id,
             user: intake.id,
         });
-        let search = self.web_allowed().await;
-        let mut offered = harness::offered(intake, plan, gathered, search);
+        let web = self.web_reach().await;
+        let mut offered = harness::offered(intake, plan, gathered, web);
         offered.extend(self.skill_specs().await);
         let mcp = self.mcp_offer(&intake.text, true).await;
         self.mcp.tick();
@@ -264,8 +264,18 @@ impl Runtime {
         unreachable!("the last step offers no tools")
     }
     pub(crate) async fn web_allowed(&self) -> bool {
+        self.web_reach().await == harness::Web::Search
+    }
+    /// How far this turn may reach the web: not at all, one page by its address, or search too.
+    pub(crate) async fn web_reach(&self) -> harness::Web {
         let mode = self.settings().await.map(|s| s.search_mode);
-        mode.is_ok_and(|m| m != SearchMode::Off) && crate::providers::search::engine(&self.platform).is_some()
+        if !mode.is_ok_and(|m| m != SearchMode::Off) {
+            harness::Web::Off
+        } else if crate::providers::search::engine(&self.platform).is_some() {
+            harness::Web::Search
+        } else {
+            harness::Web::Read
+        }
     }
     /// Saves partial text without holding up the stream. Memory changing underneath
     /// a reply makes its evidence stale, so the reply stops.

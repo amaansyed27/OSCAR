@@ -3,7 +3,7 @@
 import { app } from "../../lib/state.svelte";
 import type { Connection, Connector, GoogleApps, McpOverview, RegistryHit, Shelf, Skill, SkillListing } from "../../lib/types";
 
-export type Place = "connected" | "shelf" | "library";
+export type Place = "connected" | "shelf";
 /** One row of Reach: a shelf entry, a connected thing, or a built-in. */
 export interface Item {
   id: string;
@@ -75,17 +75,13 @@ class OrbitData {
       const connection = s.how === "google" ? (google[0] ?? null) : (conns.find((c) => c.id === s.id) ?? null);
       out.push({ id: s.id, name: s.name, about: s.about, mark: s.mark, place: connection ? "connected" : "shelf", shelf: s, connector: null, connection });
     }
-    const known = new Set([...this.shelf.map((s) => s.id), ...google.map((g) => g.id), ...["gmail", "drive", "calendar", "tasks", "contacts"]]);
+    // Files stays an engine (Obsidian runs on it, automations may use it) but is not shown:
+    // local folders come back in Slice 08 as the composer's "Add folder".
+    const known = new Set([...this.shelf.map((s) => s.id), ...google.map((g) => g.id), ...["gmail", "drive", "calendar", "tasks", "contacts", "filesystem"]]);
     for (const c of conns) {
       if (known.has(c.id)) continue;
       const k = this.connectors.find((x) => x.id === c.id);
       out.push({ id: c.id, name: k?.name ?? c.label, about: k?.summary ?? (c.tools.length ? `${c.tools.length} tools` : ""), mark: "", place: "connected", shelf: null, connector: k ?? null, connection: c });
-    }
-    // Built-ins (Files, Fetch) not yet added. A shelf entry that runs a package (arXiv) is not
-    // listed twice; Obsidian runs Files on a vault, and Files stays a built-in of its own.
-    for (const k of this.connectors) {
-      if (this.shelf.some((s) => s.id === k.id) || conns.some((c) => c.id === k.id)) continue;
-      out.push({ id: k.id, name: k.name, about: k.summary, mark: "", place: "library", shelf: null, connector: k, connection: null });
     }
     return out;
   }

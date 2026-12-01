@@ -174,9 +174,11 @@ data: "
                     json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]})
                         .to_string()
                 };
+                // A GET is a web page.
+                let kind = if request["get"].is_string() { "Content-Type: text/html\r\n" } else { "" };
                 let _ = write!(
                     socket,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 200 OK\r\n{kind}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
             }

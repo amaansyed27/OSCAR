@@ -24,6 +24,8 @@ fs.mkdirSync(out, { recursive: true });
     await page.waitForSelector("nav", { timeout: 20000 });
     await page.evaluate(() => window.__TAURI__.core.invoke && null).catch(() => {});
     const shot = async (name) => {
+      // Google's apps load after the page; wait for them rather than shoot the loading line.
+      await page.getByText("Reading Google's apps", { exact: false }).waitFor({ state: "detached", timeout: 30000 }).catch(() => {});
       await delay(500);
       await page.screenshot({ path: path.join(out, `${name}.png`) });
       console.log("shot", name);

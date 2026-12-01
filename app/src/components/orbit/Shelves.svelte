@@ -12,7 +12,7 @@
 
   let picked = $state<string>("google");
   const items = $derived(orbit.items);
-  const shelves: [Place, string][] = [["connected", "Connected"], ["shelf", "Shelf"], ["library", "Built in"]];
+  const shelves: [Place, string][] = [["connected", "Connected"], ["shelf", "Shelf"]];
   const current = $derived(items.find((i) => i.id === picked));
 </script>
 
@@ -38,7 +38,7 @@
         {/if}
       {/each}
       <button class="row own" aria-current={picked === "+" ? "page" : undefined} onclick={() => (picked = "+")}><span class="m">+</span><span class="lb">Add your own</span></button>
-    {:else}
+    {:else if orbit.skills.length}
       <h2>Skills</h2>
       {#each orbit.skills as s (s.name)}
         <button class="row" aria-current={orbit.trick === s.name ? "page" : undefined} onclick={() => orbit.openTrick(s.name)}><span class="m mono">@</span><span class="lb">{s.name}</span><small>{s.enabled ? "" : "off"}</small></button>

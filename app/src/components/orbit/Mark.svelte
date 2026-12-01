@@ -11,7 +11,7 @@
     // Context7 is Upstash's; its own mark is not in Simple Icons.
     context7: siUpstash,
   };
-  const glyphs: Record<string, "people" | "folder" | "globe"> = { contacts: "people", filesystem: "folder", files: "folder", fetch: "globe" };
+  const glyphs: Record<string, "people" | "folder"> = { contacts: "people", filesystem: "folder", files: "folder" };
 </script>
 
 <script lang="ts">

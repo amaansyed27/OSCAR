@@ -245,10 +245,14 @@ const shot = async (page, name) => {
       await detail().getByRole("button", { name: "Choose your vault" }).waitFor();
     });
 
-    await check("Tricks lists the skill that ships with OSCAR, picked from the list", async () => {
+    await check("no Built in group, no Files or Fetch, and no sample skill on a fresh start", async () => {
+      await orbit();
+      assert.equal(await page.getByText("Built in", { exact: true }).count(), 0, "no Built in group");
+      await row("GitHub").waitFor();
+      assert.equal((await row("Files").count()) + (await row("Fetch").count()), 0, "Files and Fetch are not in Orbit");
       await orbit("Tricks");
-      await row("meeting-notes").click();
-      await page.locator(".tricks li.picked", { hasText: "meeting-notes" }).locator(".meta", { hasText: "with OSCAR" }).waitFor({ timeout: 10000 });
+      await page.locator(".tricks li.quiet", { hasText: "No skills yet" }).waitFor({ timeout: 10000 });
+      assert.equal(await page.locator(".tricks li", { hasText: "meeting-notes" }).count(), 0, "no sample skill");
       assert.equal(await page.locator(".tricks h2", { hasText: "Tricks" }).count(), 1, "one Tricks heading, in the panel");
     });
 

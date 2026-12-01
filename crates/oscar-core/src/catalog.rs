@@ -58,17 +58,6 @@ pub const CONNECTORS: &[Connector] = &[
         ],
     },
     Connector {
-        id: "fetch",
-        name: "Fetch",
-        summary: "Read a web page by its address.",
-        runtime: "python",
-        command: "uvx",
-        args: &["mcp-server-fetch==2026.11.18"],
-        needs_folder: false,
-        license: "MIT",
-        risks: &[("fetch", Egress)],
-    },
-    Connector {
         id: "arxiv",
         name: "arXiv",
         summary: "Search and read papers on arXiv.",
@@ -277,8 +266,6 @@ mod tests {
             server("filesystem", "files", None).is_err(),
             "needs a folder"
         );
-        let fetch = server("fetch", "fetch", None).unwrap();
-        assert_eq!(known_risk(&fetch, "fetch"), Some(Egress));
     }
 }
 

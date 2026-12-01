@@ -80,3 +80,7 @@ An OSCAR version, if we do it:
   - **`tests/desktop-mcp.cjs`** is the old live suite (Knowledge graph, Settings → Accounts). Rewrite it for Orbit, or retire it.
   - **Context7 and Canva marks:** Simple Icons has neither; Context7 shows Upstash's mark, Canva a monogram.
   - **Orbit's third ring (Growth)** stays Slice 10.
+
+## Slice 08: local folders as "Add folder"
+- Files (the filesystem MCP server, `filesystem` in `catalog.rs`) stays as an engine but is hidden from Orbit since 2026-12-01. Obsidian still runs on it, and an automation or connection that already uses it keeps working.
+- Work mode brings local folders back in the composer as "Add folder" (the pattern Claude, Cowork and Codex use): pick a folder for this work, not a connector in a list.

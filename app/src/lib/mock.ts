@@ -528,7 +528,6 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   mcpServers: () => mcp,
   connectors: () => ({ connectors: [
     { id: "filesystem", name: "Files", summary: "Read and change files in one folder you choose.", runtime: "node", command: "npx", args: [], needs_folder: true, license: "MIT" },
-    { id: "fetch", name: "Fetch", summary: "Read a web page as text.", runtime: "python", command: "uvx", args: [], needs_folder: false, license: "MIT" },
   ], shelf: [], runtimes: { node: true, python: false }, githubReady: false }),
   searchRegistry: () => ({ results: [], hidden: 0 }),
   googleApps: () => ({ ready: googleClient, apps: [], accounts: [] }),
