@@ -20,7 +20,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app or against the owne
 | 09 | OSCAR Companion & personality: the Companion Orb (a small always-on window beside the full app), Orb animations and expressions (faces, moods, states like listening/thinking/working), OSCAR's personality, and always on in the system tray (start at sign-in, quick ask, notifications) | |
 | 10 | Growth: Orbit's third ring | |
 | 11a / 11b | Workers; computer use | |
-| 12 | Hardening | |
+| 12 | Hardening: the dynamic Auto Free engine from LATER (models matched to the task, tool-capable first when tools are offered, learned from real turns: speed, failures, quota; demote what fails, re-check later; nothing hard-coded to a model name), and the Decision Model acts on what the owner named before reaching for search | |
 | 13 | Voice | |
 | 14a / 14b | Chief of Staff; Meet & calls | |
 | 15 | Cloud Core on Oracle Always Free | |
