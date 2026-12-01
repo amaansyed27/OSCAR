@@ -220,3 +220,4 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 
 ## 2026-12-02: Slice 06, empty Tricks column
 - With no skills, Orbit's list view drops its empty left column: the head runs across the top and Tricks takes the width.
+- Live: with the owner's yes, one "OSCAR test" mail went to the owner's test inbox through the approval card. The owner's reply was then found and read, read only, with no action taken.

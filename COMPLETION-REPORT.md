@@ -53,6 +53,12 @@ During the live Google tests, the injection test sent a mail it should not have.
 - **Your data had no Fetch or Files connection,** only the five Google apps, so nothing needed cleaning up there.
 - **No dead column in the empty Tricks list.** With zero skills, the list view used to keep an empty 290px column on the left. Now the Orbit head and the view switch run across the top, and Tricks takes the width. With one skill or more, the column comes back. VERIFIED-IN-APP: list-tricks shots in both themes at 1280×720 (`.oscar/evidence/slice06/final/`), and tools-ui 17/17. The first run failed once on the server off/on restart wait, which is on the Reach side and untouched by this change; the rerun passed.
 
+## Live send: one mail to the owner's test inbox, and the reply read
+
+- **The send.** The owner said yes in the builder session (2026-12-02), so OSCAR sent one real mail with the subject "OSCAR test" to the owner's test inbox. It went through the approval card ("asks every time"), answered once, and Gmail returned a message id. The address comes from the `OSCAR_TEST_INBOX` environment variable, so it is in no file. Test: `google_live_owner_send`. VERIFIED (live, on a copy of the owner's data). `%APPDATA%\oscar` was backed up first, to `.oscar/backups/appdata-oscar-20261202-003814`.
+- **The reply.** The owner replied, and the owner's own free model found the reply and read it: it ran `search_threads`, then `get_message`. Every non-read card would have been denied, and none was asked. The model reported the reply ("It works!") and did nothing because of it. Test: `google_live_read_the_reply`. VERIFIED (live).
+- **Seen along the way.** On both runs, the first model the router picked couldn't use tools; OSCAR said so and went on with one that could. On the first run, the model also ran a pointless web search for the subject line, before it read any mail. Harmless (a read, and before any untrusted text), but wasteful. The first run failed only because the check counted that search as an action; the check now allows OSCAR Search and the note.
+
 ## Slice 06 round 2: what changed
 
 **Live Google** (protocol fixes in `f114be8`)
@@ -212,7 +218,14 @@ node tests/orbit-shots.cjs
 ```
 Live Google tests (your account, throttled, cleaned up; never sends). With OSCAR closed, copy `%APPDATA%\oscar\oscar.sqlite*` into a folder and point `OSCAR_LIVE_DATA` at it, then:
 ```powershell
-cargo test -p oscar-core --test live_google -- --ignored --nocapture --test-threads=1
+cargo test -p oscar-core --test live_google -- --ignored --nocapture --test-threads=1 --skip google_live_owner_send --skip google_live_read_the_reply
+```
+The one real send (only with the owner's yes; `$env:OSCAR_TEST_INBOX` set to the test inbox), then the reply read once the owner has answered. The read needs a fresh data copy, because the send test sets the scripted model:
+```powershell
+cargo test -p oscar-core --test live_google google_live_owner_send -- --ignored --nocapture
+```
+```powershell
+cargo test -p oscar-core --test live_google google_live_read_the_reply -- --ignored --nocapture
 ```
 Live page read through Search (same `OSCAR_LIVE_DATA` copy):
 ```powershell

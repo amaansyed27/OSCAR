@@ -400,7 +400,8 @@ async fn google_live_read_the_reply() {
     let reads = ["search_threads", "get_thread", "get_message"];
     assert!(activity.iter().any(|a| a["tool"].as_str().is_some_and(|t| t.contains("get_thread") || t.contains("get_message")) && a["ok"] == true), "read the thread");
     assert!(
-        activity.iter().all(|a| a["tool"].as_str().is_some_and(|t| reads.iter().any(|r| t.ends_with(r)))),
+        // OSCAR Search reads, and "connections" is OSCAR's note that a first model had no tools.
+        activity.iter().all(|a| a["tool"].as_str().is_some_and(|t| t == "search_web" || t == "connections" || reads.iter().any(|r| t.ends_with(r)))),
         "only reads: {tools:?}"
     );
     assert!(cards.iter().all(|c| reads.contains(&c.as_str())), "no other action asked: {cards:?}");
