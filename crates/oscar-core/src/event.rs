@@ -32,6 +32,10 @@ pub enum Event {
         assistant: Message,
     },
     Memory,
+    /// An artifact was made or got a new version.
+    Artifact {
+        id: i64,
+    },
     /// Progress of a model check run.
     Checking {
         message: String,

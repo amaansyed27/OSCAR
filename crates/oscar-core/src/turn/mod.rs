@@ -4,6 +4,7 @@ mod evidence;
 mod generate;
 pub(crate) mod harness;
 mod intake;
+mod making;
 mod persist;
 mod prompt;
 pub(crate) mod unattended;

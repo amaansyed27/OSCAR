@@ -110,8 +110,8 @@ impl Homes {
     }
 }
 
-/// A file name that is safe on Windows and does not overwrite anything in `dir`.
-pub fn free_name(dir: &Path, name: &str) -> PathBuf {
+/// A name that is safe on Windows: no reserved characters or device names.
+pub fn safe_name(name: &str) -> String {
     let clean: String = name
         .chars()
         .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
@@ -132,6 +132,16 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
         format!("oscar {stem}")
     } else {
         stem
+    };
+    format!("{stem}{ext}")
+}
+
+/// A file name that is safe on Windows and does not overwrite anything in `dir`.
+pub fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let clean = safe_name(name);
+    let (stem, ext) = match clean.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_owned(), format!(".{e}")),
+        _ => (clean.clone(), String::new()),
     };
     let mut n = 1;
     loop {

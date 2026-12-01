@@ -1,0 +1,9 @@
+{
+  "name": "oscar-box-node",
+  "private": true,
+  "description": "Node libraries inside the OSCAR Box",
+  "dependencies": {
+    "docx": "9.16.2",
+    "pptxgenjs": "4.0.1"
+  }
+}

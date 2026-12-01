@@ -57,3 +57,8 @@ CREATE TABLE IF NOT EXISTS superseded(message INTEGER PRIMARY KEY REFERENCES mes
 -- The canvas: a piece of a reply opened to edit. Saves add versions; nothing is overwritten.
 CREATE TABLE IF NOT EXISTS canvases(id INTEGER PRIMARY KEY, reply INTEGER NOT NULL, title TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', UNIQUE(reply,title));
 CREATE TABLE IF NOT EXISTS canvas_versions(id INTEGER PRIMARY KEY, canvas INTEGER NOT NULL REFERENCES canvases(id), content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
+-- Artifacts: files OSCAR made (a document, a deck, what code produced). Every change is a new
+-- version kept in its own folder; the newest is copied to the OSCAR folder's Creations.
+CREATE TABLE IF NOT EXISTS artifacts(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, turn INTEGER, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS artifact_versions(id INTEGER PRIMARY KEY, artifact INTEGER NOT NULL REFERENCES artifacts(id), n INTEGER NOT NULL, spec TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]', problems TEXT NOT NULL DEFAULT '[]', pages INTEGER NOT NULL DEFAULT 0, written TEXT NOT NULL DEFAULT '{}', at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(artifact,n));

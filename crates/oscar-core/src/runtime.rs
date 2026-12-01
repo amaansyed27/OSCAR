@@ -25,6 +25,8 @@ pub struct Runtime {
     data: PathBuf,
     /// Where OSCAR's insides, the OSCAR folder and the box live.
     pub(crate) homes: Mutex<crate::home::Homes>,
+    /// Where code and the wizards run: the OSCAR Box, or a fake in tests.
+    pub(crate) runner: Mutex<crate::runner::Shared>,
     emitter: Emitter,
     /// The turn being answered, if any.
     turn: Mutex<Option<CancellationToken>>,
@@ -89,6 +91,7 @@ impl Runtime {
             platform,
             data: file.parent().unwrap_or(Path::new(".")).to_owned(),
             homes: Mutex::new(crate::home::Homes::at(file.parent().unwrap_or(Path::new(".")))),
+            runner: Mutex::new(Arc::new(crate::runner::WslBox)),
             emitter: Arc::new(emit),
             turn: Mutex::new(None),
             maintenance: Mutex::new(CancellationToken::new()),
