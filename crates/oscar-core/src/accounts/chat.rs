@@ -12,7 +12,7 @@ pub const CONNECT: &str = "connect_account";
 /// Words that mean the ask is about the owner's Google mail, calendar or files.
 const GOOGLE_WORDS: &[&str] = &[
     "gmail", "email", "e-mail", "inbox", "mail", "mails", "emails", "calendar", "meeting", "meetings",
-    "schedule", "drive", "google", "@google",
+    "schedule", "drive", "google", "@google", "task", "tasks", "todo", "contact", "contacts", "event", "events",
 ];
 
 pub fn wants_google(ask: &str) -> bool {
@@ -20,6 +20,20 @@ pub fn wants_google(ask: &str) -> bool {
     lower
         .split(|c: char| !(c.is_alphanumeric() || c == '@' || c == '-'))
         .any(|w| GOOGLE_WORDS.contains(&w))
+}
+
+/// Which of Google's servers an ask is about; Gmail when it doesn't say.
+pub fn products(ask: &str) -> Vec<&'static str> {
+    let lower = ask.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+    let mut out = vec![];
+    if has(&["mail", "inbox", "draft", "thread"]) { out.push("gmail"); }
+    if has(&["calendar", "meeting", "event", "schedule"]) { out.push("calendar"); }
+    if has(&["drive", "file", "doc"]) { out.push("drive"); }
+    if has(&["task", "todo", "to-do"]) { out.push("tasks"); }
+    if has(&["contact", "phone number", "people"]) { out.push("contacts"); }
+    if out.is_empty() { out.push("gmail"); }
+    out
 }
 
 pub fn spec() -> ToolSpec {
@@ -40,9 +54,9 @@ impl Runtime {
         if !wants_google(ask) {
             return false;
         }
-        let state = self.store.lock().unwrap().account(google::ID).ok().flatten().map(|a| a.state);
-        let up = self.mcp.tools().iter().any(|t| t.server == google::SERVER);
-        !(state.as_deref() == Some("connected") && up)
+        let connected = google::accounts(&self.store.lock().unwrap()).iter().any(|a| a.state == "connected");
+        let up = self.mcp.tools().iter().any(|t| google::is_product(&t.server));
+        !(connected && up)
     }
 
     /// Shows the Connect card and waits for the owner. Returns what to tell the model, the
@@ -57,6 +71,7 @@ impl Runtime {
             .ok()
             .and_then(|v| v["reason"].as_str().map(|s| crate::text::truncate(s, 120)))
             .unwrap_or_default();
+        let reason_text = reason.clone();
         let ready = self.google().is_ok();
         let mut signed = self.signed.subscribe();
         self.emit(Event::ConnectOffer {
@@ -93,11 +108,11 @@ impl Runtime {
         match outcome {
             Some((true, _)) => {
                 let specs: Vec<ToolSpec> = self
-                    .mcp_offer("@google")
+                    .mcp_offer(&format!("@{} {reason_text}", products(&reason_text).join(" @")))
                     .await
                     .specs
                     .into_iter()
-                    .filter(|s| s.name.starts_with("mcp__google__"))
+                    .filter(|s| google::PRODUCTS.iter().any(|p| s.name.starts_with(&format!("mcp__{}__", p.0))))
                     .collect();
                 let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
                 let said = format!("Google is connected. Loaded its tools: {}. Use them now.", names.join(", "));

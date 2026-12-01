@@ -105,6 +105,12 @@ impl Runtime {
         });
         let _ = runtime.mcp.vault.set(runtime.store.clone());
         *runtime.mcp.google_at.lock().unwrap() = runtime.platform.google_endpoints();
+        *runtime.mcp.google_client.lock().unwrap() = runtime.platform.google_client();
+        let me = runtime.me.clone();
+        let _ = runtime.mcp.google_ask.set(std::sync::Arc::new(move |who, key, message, choices| {
+            let me = me.clone();
+            Box::pin(async move { me.upgrade()?.answer_google(who, key, message, choices).await })
+        }));
         Ok(runtime)
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
@@ -358,6 +364,7 @@ impl Runtime {
             Action::McpServers => self.mcp_overview().await,
             Action::Connectors => Ok(json!({
                 "connectors": crate::catalog::CONNECTORS,
+                "shelf": crate::catalog::SHELF,
                 "runtimes": crate::catalog::runtimes(),
             })),
             Action::AddConnector(c) => {
@@ -403,7 +410,6 @@ impl Runtime {
                 self.connections().await
             }
             Action::RevokeConnection(id) => self.revoke_connection(id).await,
-            Action::SetGoogleClient(form) => self.set_google_client(form).await,
             Action::UsagePool => {
                 let platform = self.platform.clone();
                 let (pool, spending) = tokio::task::spawn_blocking(move || {
@@ -481,6 +487,7 @@ impl Runtime {
             }
             Action::DraftSkill => self.draft_skill().await,
             Action::SearchSkills(q) => self.search_skills(q).await,
+            Action::SearchRegistry(q) => crate::catalog::search_registry(&q).await,
             Action::InstallSkill(form) => self.install_skill(form).await,
             Action::SaveSkill(form) => {
                 self.save_skill(form).await?;

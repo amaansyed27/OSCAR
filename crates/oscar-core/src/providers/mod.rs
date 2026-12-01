@@ -205,8 +205,8 @@ impl Platform {
     }
     /// The owner's Google OAuth client from the loader, if they put it there.
     pub(crate) fn google_client(&self) -> Option<crate::accounts::google::Client> {
-        let id = self.env.get("GOOGLE_OAUTH_CLIENT_ID")?.trim().to_string();
-        let secret = self.env.get("GOOGLE_OAUTH_CLIENT_SECRET")?.trim().to_string();
+        let id = self.env.get("OSCAR_GOOGLE_CLIENT_ID")?.trim().to_string();
+        let secret = self.env.get("OSCAR_GOOGLE_CLIENT_SECRET")?.trim().to_string();
         (!id.is_empty() && !secret.is_empty()).then_some(crate::accounts::google::Client { id, secret })
     }
     /// A local fake Google for tests (OSCAR_GOOGLE_BASE). Debug builds, loopback only.

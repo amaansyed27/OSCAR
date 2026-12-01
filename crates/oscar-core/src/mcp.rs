@@ -192,6 +192,10 @@ pub struct Mcp {
     pub(crate) vault: std::sync::OnceLock<Arc<Mutex<crate::store::Store>>>,
     /// Where Google is (a local fake in tests).
     pub(crate) google_at: Mutex<Option<crate::accounts::google::Endpoints>>,
+    /// The owner's Google OAuth client, from the loader.
+    pub(crate) google_client: Mutex<Option<crate::accounts::google::Client>>,
+    /// Shows Google's own approval questions in OSCAR's approval UI.
+    pub(crate) google_ask: std::sync::OnceLock<crate::accounts::google::Asker>,
 }
 
 impl Mcp {
@@ -495,15 +499,24 @@ impl Mcp {
         secrets: &[(String, String)],
     ) -> Result<(Client, Vec<Tool>, String)> {
         match (&server.transport, &server.account) {
-            (Transport::Builtin { name }, _) if name == crate::accounts::google::SERVER => {
-                use crate::accounts::google::{Endpoints, Google, Handler};
+            (Transport::Builtin { name }, _) if crate::accounts::google::is_product(name) => {
+                use crate::accounts::google::{self, Endpoints, Google, Handler};
                 use rmcp::ServiceExt;
                 let vault = self.vault()?;
-                let client = vault.lock().unwrap().google_client().ok_or_else(|| {
-                    anyhow!("Add your Google OAuth client in Settings, Accounts first.")
-                })?;
+                let client = self
+                    .google_client
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .ok_or_else(|| anyhow!("Google is not set up on this machine."))?;
                 let at = self.google_at.lock().unwrap().clone().unwrap_or_else(Endpoints::google);
-                let handler = Handler(Google::new(vault, client, at)?);
+                let g = Google::new(vault.clone(), client, at)?;
+                let first = google::accounts(&vault.lock().unwrap()).into_iter().next().map(|a| a.id);
+                let tools = g.list_tools(name, first.as_deref()).await?;
+                let ask = self.google_ask.get().cloned().unwrap_or_else(|| {
+                    Arc::new(|_, _, _, _| Box::pin(async { None }) as std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>)
+                });
+                let handler = Handler { google: g, server: name.clone(), tools, ask };
                 let (here, there) = tokio::io::duplex(1 << 20);
                 tokio::spawn(async move {
                     if let Ok(running) = handler.serve(there).await {

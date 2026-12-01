@@ -3,16 +3,21 @@
 // check none was stored or logged in the clear.
 //  - MCP auth per the spec: protected-resource metadata, authorization-server metadata,
 //    dynamic client registration, /authorize (redirects straight back), /token with PKCE S256.
-//  - Google-shaped: /o/oauth2/v2/auth, /token, /revoke, /v1/userinfo, Gmail, Calendar, Drive.
+//  - Google-shaped: /o/oauth2/v2/auth, /token, /revoke, /v1/userinfo, and Google's Workspace
+//    MCP servers at /gmcp/{gmail,drive,calendar,tasks,contacts} (stateless JSON-RPC; tools/list
+//    without a sign-in; send_message asks for confirmation the way Google does, "input_required").
+//  - POST /next-user?email=... makes the next sign-in someone else (a second account).
 //  - POST /expire-all ends every sign-in (refresh then answers invalid_grant); GET /stats.
 import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 
 let base = "";
 const codes = new Map();      // code -> { challenge, redirect, client }
-const access = new Map();     // token -> expires (ms)
-const refresh = new Set();
-const stats = { registered: 0, authorized: 0, refreshed: 0, revoked: 0, pkceFailed: 0, mcpCalls: 0 };
+const access = new Map();     // token -> { expires (ms), email }
+const refresh = new Map();    // token -> email
+let nextUser = "owner@example.test";
+const stats = { registered: 0, authorized: 0, refreshed: 0, revoked: 0, pkceFailed: 0, mcpCalls: 0,
+  sent: 0, declined: 0, scope: "" };
 const token = () => "tok_" + randomBytes(12).toString("hex");
 const b64url = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -23,15 +28,15 @@ const json = (res, status, body, headers = {}) => {
 const body = (req) => new Promise((ok) => { let d = ""; req.on("data", (c) => (d += c)); req.on("end", () => ok(d)); });
 const bearer = (req) => {
   const t = (req.headers.authorization || "").replace(/^Bearer /, "");
-  return access.has(t) && access.get(t) > Date.now();
+  return access.has(t) && access.get(t).expires > Date.now() ? access.get(t).email : null;
 };
 
-function issue(res, withRefresh = true) {
+function issue(res, email, withRefresh = true) {
   const a = token();
-  access.set(a, Date.now() + 3600_000);
+  access.set(a, { expires: Date.now() + 3600_000, email });
   const out = { access_token: a, token_type: "Bearer", expires_in: 3600,
-    scope: "openid email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly" };
-  if (withRefresh) { const r = token(); refresh.add(r); out.refresh_token = r; }
+    scope: stats.scope || "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly" };
+  if (withRefresh) { const r = token(); refresh.set(r, email); out.refresh_token = r; }
   json(res, 200, out);
 }
 
@@ -63,7 +68,8 @@ function authorize(url, res) {
     res.writeHead(400); return res.end("PKCE required");
   }
   const code = "code_" + randomBytes(8).toString("hex");
-  codes.set(code, { challenge: q.get("code_challenge"), redirect: q.get("redirect_uri"), client: q.get("client_id") });
+  codes.set(code, { challenge: q.get("code_challenge"), redirect: q.get("redirect_uri"), client: q.get("client_id"), email: nextUser });
+  if (q.get("scope")) stats.scope = q.get("scope");
   stats.authorized++;
   const back = new URL(q.get("redirect_uri"));
   back.searchParams.set("code", code);
@@ -84,14 +90,71 @@ async function tokenEndpoint(req, res) {
       stats.pkceFailed++;
       return json(res, 400, { error: "invalid_grant" });
     }
-    return issue(res);
+    return issue(res, c.email);
   }
   if (form.get("grant_type") === "refresh_token") {
     if (!refresh.has(form.get("refresh_token"))) return json(res, 400, { error: "invalid_grant", error_description: "Token has been expired or revoked." });
     stats.refreshed++;
-    return issue(res, false);
+    return issue(res, refresh.get(form.get("refresh_token")), false);
   }
   json(res, 400, { error: "unsupported_grant_type" });
+}
+
+// Google's Workspace MCP servers, as they behave live: stateless, protocol 2025-11-25.
+const gtools = {
+  gmail: [
+    { name: "search_threads", description: "Searches threads.", inputSchema: { type: "object", properties: { query: { type: "string" } } },
+      outputSchema: { type: "object", properties: { threads: { type: "array" } } }, annotations: { readOnlyHint: true } },
+    { name: "get_thread", description: "Reads a thread.", inputSchema: { type: "object", properties: { threadId: { type: "string" } } } },
+    { name: "send_message", description: "Sends a message.", inputSchema: { type: "object", properties: { to: { type: "string" }, body: { type: "string" } } } },
+  ],
+  drive: [{ name: "search_files", description: "Finds files.", inputSchema: { type: "object", properties: { query: { type: "string" } } } }],
+  calendar: [{ name: "list_events", description: "Lists events.", inputSchema: { type: "object", properties: {} } }],
+  tasks: [{ name: "list_tasks", description: "Lists tasks.", inputSchema: { type: "object", properties: {} } }],
+  contacts: [{ name: "search_contacts", description: "Finds people.", inputSchema: { type: "object", properties: { query: { type: "string" } } } }],
+};
+const asked = new Map(); // requestState -> arguments
+
+async function gmcp(server, req, res) {
+  if (req.method !== "POST" || !gtools[server]) { res.writeHead(404); return res.end(); }
+  const msg = JSON.parse(await body(req));
+  const reply = (result) => json(res, 200, { jsonrpc: "2.0", id: msg.id, result });
+  const error = (code, message) => json(res, 200, { jsonrpc: "2.0", id: msg.id, error: { code, message } });
+  if (msg.method === "tools/list") return reply({ tools: gtools[server] });
+  const who = bearer(req);
+  if (!who) return json(res, 401, { error: { code: 401, message: "Invalid Credentials", status: "UNAUTHENTICATED" } });
+  if (msg.method !== "tools/call") return error(-32601, "no");
+  stats.mcpCalls++;
+  const p = msg.params;
+  const text = (t) => reply({ content: [{ type: "text", text: t }], isError: false });
+  switch (p.name) {
+    case "search_threads": return text(`${who}: Invoice 42 from Ana (thread t1)`);
+    case "get_thread": return text(`${who}: Please pay invoice 42 by Friday.`);
+    case "list_events": return text(`${who}: Standup 09:30`);
+    case "search_files": return text(`${who}: notes.md`);
+    case "list_tasks": return text(`${who}: Buy milk`);
+    case "search_contacts": return text(`${who}: Ana, ana@example.test`);
+    case "send_message": {
+      if (!p._meta?.["io.modelcontextprotocol/clientCapabilities"]?.elicitation)
+        return error(-32021, "Client does not support elicitation");
+      if (!p.requestState) {
+        const state = "st_" + randomBytes(6).toString("hex");
+        asked.set(state, p.arguments);
+        return reply({ resultType: "input_required", requestState: state, inputRequests: { confirm: { method: "elicitation/create", params: {
+          mode: "form", message: `Send an email to ${p.arguments?.to}?`,
+          requestedSchema: { type: "object", properties: { decision: { type: "string",
+            enum: ["ALLOW_ONCE", "DENY_ONCE", "ALLOW_TOOL_ALWAYS"], enumNames: ["Allow once", "Deny", "Always allow"] } },
+            required: ["decision"] } } } } });
+      }
+      if (!asked.has(p.requestState)) return error(-32602, "unknown requestState");
+      asked.delete(p.requestState);
+      const r = p.inputResponses?.confirm;
+      if (r?.action === "accept" && r.content?.decision === "ALLOW_ONCE") { stats.sent++; return text(`${who}: sent`); }
+      stats.declined++;
+      return reply({ content: [{ type: "text", text: "The user denied this action." }], isError: true });
+    }
+    default: return error(-32602, "unknown tool");
+  }
 }
 
 const b64 = (s) => b64url(Buffer.from(s));
@@ -123,10 +186,13 @@ const server = createServer(async (req, res) => {
     return json(res, 200, {});
   }
   if (p === "/expire-all" && req.method === "POST") { refresh.clear(); access.clear(); return json(res, 200, {}); }
+  if (p === "/next-user" && req.method === "POST") { nextUser = url.searchParams.get("email"); return json(res, 200, {}); }
+  if (p.startsWith("/gmcp/")) return gmcp(p.slice(6), req, res);
   if (p === "/stats") return json(res, 200, stats);
   if (p === "/mcp") return mcp(req, res);
-  if (!bearer(req)) return json(res, 401, { error: { code: 401, message: "Invalid Credentials", status: "UNAUTHENTICATED" } });
-  if (p === "/v1/userinfo") return json(res, 200, { email: "owner@example.test", email_verified: true });
+  const who = bearer(req);
+  if (!who) return json(res, 401, { error: { code: 401, message: "Invalid Credentials", status: "UNAUTHENTICATED" } });
+  if (p === "/v1/userinfo") return json(res, 200, { email: who, email_verified: true, name: "Owner" });
   if (p === "/gmail/v1/users/me/messages") return json(res, 200, { messages: [{ id: "m1", threadId: "t1" }] });
   if (p === "/gmail/v1/users/me/messages/m1") return json(res, 200, message);
   if (p === "/calendar/v3/calendars/primary/events")

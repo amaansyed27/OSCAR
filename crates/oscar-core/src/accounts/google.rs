@@ -1,33 +1,67 @@
-//! Google, through the owner's own desktop OAuth client: Gmail and Calendar to read, and Drive
-//! for the files OSCAR saves (drive.file). The tools run in-process as an MCP server, so the
-//! permission gate, the activity log and the tool offer treat them like any other server.
+//! Google, through Google's own Workspace MCP servers (Gmail, Drive, Calendar, Tasks, People),
+//! signed in with the owner's own desktop OAuth client ("Use this client for an AI-powered
+//! agent"). The client loads only from OSCAR's loader. One sign-in per Google account covers
+//! all five servers; each account keeps its own sealed token.
 //!
-//! Google keeps refresh tokens for 7 days while an app is in "Testing" (unless it asks only
-//! for name and email), and answers `invalid_grant` after that: the connection then reads
-//! "Connect again", and connecting again signs in as the same account.
+//! Google's servers are stateless JSON-RPC over HTTPS. OSCAR serves each one in-process as an
+//! MCP server (so the permission gate, activity and the tool offer treat it like any other) and
+//! forwards calls with the token of the account the call names.
 use super::{loopback::Loopback, Account};
-use crate::store::Store;
+use crate::{permission::Risk, store::Store};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
+    future::Future,
+    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio_util::sync::CancellationToken;
 
+/// The first Google account's id; later ones are google-2, google-3…
 pub const ID: &str = "google";
-pub const SERVER: &str = "google";
-pub const DRIVE_FILE: &str = "https://www.googleapis.com/auth/drive.file";
-pub const GMAIL_READ: &str = "https://www.googleapis.com/auth/gmail.readonly";
-pub const CALENDAR_READ: &str = "https://www.googleapis.com/auth/calendar.readonly";
-const SCOPES: &[&str] = &["openid", "email", DRIVE_FILE, GMAIL_READ, CALENDAR_READ];
-/// Testing-mode refresh tokens last 7 days (Google's OAuth docs, checked 2026-12-01).
-pub const TESTING_DAYS: i64 = 7;
+/// What OSCAR says on the wire. Google's servers answered 2025-11-25 (checked 2026-12-01;
+/// the 2026-07-28 header its guide shows was refused as unsupported).
+const PROTOCOL: &str = "2025-11-25";
 
-/// The owner's OAuth client. A desktop client's secret is not confidential (Google says so),
-/// but it is still kept sealed and never shown.
-#[derive(Clone, Serialize, Deserialize)]
+/// Google's servers as OSCAR names them: (server, label, endpoint host).
+pub const PRODUCTS: &[(&str, &str, &str)] = &[
+    ("gmail", "Gmail", "gmailmcp.googleapis.com"),
+    ("drive", "Drive", "drivemcp.googleapis.com"),
+    ("calendar", "Calendar", "calendarmcp.googleapis.com"),
+    ("tasks", "Tasks", "tasksmcp.googleapis.com"),
+    ("contacts", "Contacts", "people.googleapis.com"),
+];
+pub fn is_product(server: &str) -> bool {
+    PRODUCTS.iter().any(|p| p.0 == server)
+}
+pub fn servers() -> Vec<String> {
+    PRODUCTS.iter().map(|p| p.0.to_string()).collect()
+}
+
+const G: &str = "https://www.googleapis.com/auth/";
+/// The one consent the owner gives per account. Never https://mail.google.com/ (it allows
+/// permanent delete).
+pub fn scopes() -> Vec<String> {
+    let mut out: Vec<String> = vec!["openid".into()];
+    for s in [
+        "userinfo.email", "userinfo.profile",
+        "gmail.readonly", "gmail.compose", "gmail.modify", "gmail.settings.basic",
+        "drive", "drive.readonly", "drive.file",
+        "calendar", "calendar.calendarlist.readonly", "calendar.events.freebusy",
+        "calendar.events.readonly", "calendar.events",
+        "tasks.readonly", "tasks",
+        "contacts", "contacts.readonly", "directory.readonly",
+    ] {
+        out.push(format!("{G}{s}"));
+    }
+    out
+}
+
+/// The owner's OAuth client, from the loader. A desktop client's secret is not confidential
+/// (Google says so), but it is still never shown or logged.
+#[derive(Clone)]
 pub struct Client {
     pub id: String,
     pub secret: String,
@@ -40,10 +74,8 @@ pub struct Endpoints {
     pub token: String,
     pub revoke: String,
     pub userinfo: String,
-    pub gmail: String,
-    pub calendar: String,
-    pub drive: String,
-    pub upload: String,
+    /// A fake's base for the MCP servers (`{base}/gmcp/{server}`); None means Google's hosts.
+    fake_mcp: Option<String>,
 }
 
 impl Endpoints {
@@ -53,10 +85,7 @@ impl Endpoints {
             token: "https://oauth2.googleapis.com/token".into(),
             revoke: "https://oauth2.googleapis.com/revoke".into(),
             userinfo: "https://openidconnect.googleapis.com/v1/userinfo".into(),
-            gmail: "https://gmail.googleapis.com/gmail/v1".into(),
-            calendar: "https://www.googleapis.com/calendar/v3".into(),
-            drive: "https://www.googleapis.com/drive/v3".into(),
-            upload: "https://www.googleapis.com/upload/drive/v3".into(),
+            fake_mcp: None,
         }
     }
     /// A local fake at `base` (http://127.0.0.1:port). Debug builds only, loopback only.
@@ -71,10 +100,17 @@ impl Endpoints {
             token: format!("{b}/token"),
             revoke: format!("{b}/revoke"),
             userinfo: format!("{b}/v1/userinfo"),
-            gmail: format!("{b}/gmail/v1"),
-            calendar: format!("{b}/calendar/v3"),
-            drive: format!("{b}/drive/v3"),
-            upload: format!("{b}/upload/drive/v3"),
+            fake_mcp: Some(b.to_string()),
+        })
+    }
+    pub fn mcp(&self, server: &str) -> Result<String> {
+        let (_, _, host) = PRODUCTS
+            .iter()
+            .find(|p| p.0 == server)
+            .ok_or_else(|| anyhow!("Google has no server called {server}."))?;
+        Ok(match &self.fake_mcp {
+            Some(b) => format!("{b}/gmcp/{server}"),
+            None => format!("https://{host}/mcp/v1"),
         })
     }
 }
@@ -99,34 +135,41 @@ struct Granted {
     scope: Option<String>,
 }
 
-const CLIENT_KEY: &str = "google_client";
+/// Shows Google's own approval question in OSCAR's approval UI: (account, tool, Google's
+/// message, the choices Google offers) → the choice taken, or None to decline.
+pub type Asker = Arc<
+    dyn Fn(String, String, String, Vec<(String, String)>) -> Pin<Box<dyn Future<Output = Option<String>> + Send>>
+        + Send
+        + Sync,
+>;
 
-impl Store {
-    /// The owner's Google OAuth client, from Settings (sealed).
-    pub fn google_client(&self) -> Option<Client> {
-        let sealed = self.get(CLIENT_KEY, "");
-        if sealed.is_empty() {
-            return None;
-        }
-        crate::providers::secure::unprotect(&sealed)
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-    }
-    pub fn set_google_client(&self, client: Option<&Client>) -> Result<()> {
-        match client {
-            Some(c) => {
-                if c.id.trim().is_empty() || c.secret.trim().is_empty() {
-                    return Err(anyhow!("Enter both the client ID and the client secret."));
-                }
-                let raw = serde_json::to_string(c)?;
-                self.set(CLIENT_KEY, crate::providers::secure::protect(&raw)?)
-            }
-            None => self.set(CLIENT_KEY, ""),
-        }
-    }
+/// The Google accounts that are signed in, oldest first (the first is the default).
+pub fn accounts(store: &Store) -> Vec<Account> {
+    let mut list: Vec<Account> = store
+        .accounts()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.kind == "google")
+        .collect();
+    list.sort_by(|a, b| a.connected.cmp(&b.connected));
+    list
 }
 
-/// Google, as one connection to the owner's account.
+/// A short name for an account the model and the owner can both say: "personal" for a
+/// gmail.com address, else the organisation in the domain ("vitbhopal").
+pub fn nickname(email: &str) -> String {
+    let domain = email.rsplit('@').next().unwrap_or("").to_lowercase();
+    if domain.is_empty() || domain == "gmail.com" || domain == "googlemail.com" {
+        return "personal".into();
+    }
+    domain
+        .split('.')
+        .find(|p| !matches!(*p, "mail" | "email" | "students" | "student" | "edu"))
+        .unwrap_or("work")
+        .to_string()
+}
+
+/// Google, as the owner's signed-in accounts.
 #[derive(Clone)]
 pub struct Google {
     pub store: Arc<Mutex<Store>>,
@@ -152,7 +195,7 @@ async fn fail(response: reqwest::Response) -> anyhow::Error {
         return anyhow!("Google ended this sign-in. Connect again.");
     }
     if code == "invalid_client" || code == "unauthorized_client" {
-        return anyhow!("Google didn't accept the OAuth client. Check it in Settings, Accounts.");
+        return anyhow!("Google didn't accept OSCAR's OAuth client on this machine.");
     }
     if status.as_u16() == 401 {
         return anyhow!("Google refused the sign-in. Connect again.");
@@ -164,52 +207,60 @@ async fn fail(response: reqwest::Response) -> anyhow::Error {
     anyhow!("Google answered {status}{}", if code.is_empty() { String::new() } else { format!(" ({code})") })
 }
 
+/// A JSON-RPC answer, from a JSON body or the first message of an event stream.
+fn answer(content_type: &str, text: &str) -> Result<Value> {
+    if content_type.contains("text/event-stream") {
+        for line in text.lines() {
+            if let Some(data) = line.strip_prefix("data:") {
+                let v: Value = serde_json::from_str(data.trim())?;
+                if v.get("id").is_some() && (v.get("result").is_some() || v.get("error").is_some()) {
+                    return Ok(v);
+                }
+            }
+        }
+        return Err(anyhow!("Google sent no answer."));
+    }
+    Ok(serde_json::from_str(text)?)
+}
+
 impl Google {
     pub fn new(store: Arc<Mutex<Store>>, client: Client, at: Endpoints) -> Result<Self> {
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(60))
             .build()?;
         Ok(Self { store, client, at, http })
     }
 
-    /// Opens the sign-in page, waits for the owner and seals what Google grants.
-    pub async fn sign_in(
-        &self,
-        open: impl FnOnce(String),
-        cancel: &CancellationToken,
-        wait: Duration,
-    ) -> Result<Account> {
+    /// Opens Google's consent page, waits for the owner and seals what Google grants under
+    /// the account it signed in as: the same address again updates that account, a new one
+    /// becomes another account.
+    pub async fn sign_in(&self, open: impl FnOnce(String), cancel: &CancellationToken, wait: Duration) -> Result<Account> {
         let loopback = Loopback::open().await?;
         let (verifier, challenge, state) = super::loopback::pkce();
-        let hint = self
-            .store
-            .lock()
-            .unwrap()
-            .account(ID)?
-            .map(|a| a.who)
-            .unwrap_or_default();
         let mut url = url::Url::parse(&self.at.authorize)?;
         url.query_pairs_mut()
             .append_pair("client_id", &self.client.id)
             .append_pair("redirect_uri", &loopback.redirect)
             .append_pair("response_type", "code")
-            .append_pair("scope", &SCOPES.join(" "))
+            .append_pair("scope", &scopes().join(" "))
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state)
-            // A refresh token every time, so connecting again always works.
+            .append_pair("include_granted_scopes", "true")
+            // A refresh token every time, so connecting again always works; the account
+            // chooser, so a second account can be picked.
             .append_pair("access_type", "offline")
-            .append_pair("prompt", "consent");
-        if !hint.is_empty() {
-            url.query_pairs_mut().append_pair("login_hint", &hint);
-        }
+            .append_pair("prompt", "consent select_account");
         let redirect = loopback.redirect.clone();
         open(url.to_string());
         let back = url::Url::parse(&loopback.wait(cancel, wait).await?)?;
         let pairs: std::collections::HashMap<_, _> = back.query_pairs().into_owned().collect();
         if pairs.get("state") != Some(&state) {
             return Err(anyhow!("That sign-in didn't come from OSCAR. Try again."));
+        }
+        if let Some(e) = pairs.get("error") {
+            return Err(anyhow!(if e == "access_denied" { "Google sign-in was cancelled.".to_string() } else { format!("Google said: {e}") }));
         }
         let code = pairs.get("code").ok_or_else(|| anyhow!("Google sent no code."))?;
         let response = self
@@ -229,63 +280,65 @@ impl Google {
             return Err(fail(response).await);
         }
         let granted: Granted = response.json().await?;
-        let scopes: Vec<String> = granted
-            .scope
-            .as_deref()
-            .unwrap_or("")
-            .split_whitespace()
-            .map(String::from)
-            .collect();
+        let scopes: Vec<String> = granted.scope.as_deref().unwrap_or("").split_whitespace().map(String::from).collect();
         let token = Token {
             access: granted.access_token,
             refresh: granted.refresh_token,
             expires_at: now() + granted.expires_in.unwrap_or(3600) - 60,
         };
-        let who = self.who(&token.access).await.unwrap_or_default();
-        let connected = chrono::Utc::now();
+        let who = self.who(&token.access).await?;
+        let id = {
+            let s = self.store.lock().unwrap();
+            let mine = accounts(&s);
+            match mine.iter().find(|a| a.who.eq_ignore_ascii_case(&who)) {
+                Some(a) => a.id.clone(),
+                None if mine.iter().all(|a| a.id != ID) => ID.to_string(),
+                None => (2..)
+                    .map(|n| format!("{ID}-{n}"))
+                    .find(|c| mine.iter().all(|a| &a.id != c) && s.account(c).ok().flatten().is_none())
+                    .unwrap(),
+            }
+        };
+        let previous = self.store.lock().unwrap().account(&id)?;
         let account = Account {
-            id: ID.into(),
+            id,
             kind: "google".into(),
-            label: "Google".into(),
+            label: nickname(&who),
             who,
             scopes,
-            servers: vec![SERVER.into()],
-            connected: connected.to_rfc3339(),
-            expires: token
-                .refresh
-                .as_ref()
-                .map(|_| (connected + chrono::Duration::days(TESTING_DAYS)).to_rfc3339()),
+            servers: servers(),
+            // Keeps its place (and default) when signing in again.
+            connected: previous.map(|p| p.connected).unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
+            // Published "In production": Google no longer ends the sign-in after 7 days.
+            expires: None,
             state: "connected".into(),
         };
-        self.store
-            .lock()
-            .unwrap()
-            .save_account(&account, Some(&serde_json::to_string(&token)?))?;
+        self.store.lock().unwrap().save_account(&account, Some(&serde_json::to_string(&token)?))?;
         Ok(account)
     }
 
     async fn who(&self, access: &str) -> Result<String> {
         let r = self.http.get(&self.at.userinfo).bearer_auth(access).send().await?;
-        let v: Value = r.error_for_status()?.json().await?;
-        Ok(v["email"].as_str().unwrap_or("").to_string())
+        if !r.status().is_success() {
+            return Err(fail(r).await);
+        }
+        let v: Value = r.json().await?;
+        v["email"].as_str().map(String::from).ok_or_else(|| anyhow!("Google didn't say which account signed in."))
     }
 
-    /// A live access token, refreshed when it is about to lapse.
-    pub async fn access(&self) -> Result<String> {
+    /// A live access token for an account, refreshed when it is about to lapse.
+    pub async fn access(&self, id: &str) -> Result<String> {
         let raw = self
             .store
             .lock()
             .unwrap()
-            .account_token(ID)?
-            .ok_or_else(|| anyhow!("Google isn't connected. Connect it in Settings, Accounts."))?;
+            .account_token(id)?
+            .ok_or_else(|| anyhow!("That Google account isn't connected. Connect it in Orbit."))?;
         let mut token: Token = serde_json::from_str(&raw)?;
         if token.expires_at > now() {
             return Ok(token.access);
         }
-        let refresh = token
-            .refresh
-            .clone()
-            .ok_or_else(|| anyhow!("Google's sign-in has lapsed. Connect again."))?;
+        let refresh = token.refresh.clone().ok_or_else(|| anyhow!("Google's sign-in has lapsed. Connect again."))?;
         let response = self
             .http
             .post(&self.at.token)
@@ -299,11 +352,10 @@ impl Google {
             .await?;
         if !response.status().is_success() {
             let e = fail(response).await;
-            // Only Google ending the sign-in forgets it; a mistyped client keeps the token.
             if e.to_string().contains("ended this sign-in") {
                 let s = self.store.lock().unwrap();
-                s.seal_account_token(ID, None)?;
-                s.set_account_state(ID, "expired")?;
+                s.seal_account_token(id, None)?;
+                s.set_account_state(id, "expired")?;
             }
             return Err(e);
         }
@@ -313,257 +365,197 @@ impl Google {
         if granted.refresh_token.is_some() {
             token.refresh = granted.refresh_token;
         }
-        self.store
-            .lock()
-            .unwrap()
-            .seal_account_token(ID, Some(&serde_json::to_string(&token)?))?;
+        self.store.lock().unwrap().seal_account_token(id, Some(&serde_json::to_string(&token)?))?;
         Ok(token.access)
     }
 
-    /// Tells Google to end the sign-in, then forgets it here. Forgetting happens even when
-    /// Google can't be reached, so the owner is never stuck connected.
-    pub async fn revoke(&self) -> Result<()> {
-        // A token that can't be unsealed (another Windows user) is still forgotten.
-        let raw = self.store.lock().unwrap().account_token(ID).ok().flatten();
+    /// Tells Google to end one account's sign-in, then forgets it here. Forgetting happens even
+    /// when Google can't be reached, so the owner is never stuck connected.
+    pub async fn revoke(&self, id: &str) -> Result<()> {
+        let raw = self.store.lock().unwrap().account_token(id).ok().flatten();
         if let Some(t) = raw.and_then(|r| serde_json::from_str::<Token>(&r).ok()) {
             let which = t.refresh.unwrap_or(t.access);
-            let _ = self
+            let _ = self.http.post(&self.at.revoke).form(&[("token", which.as_str())]).send().await;
+        }
+        self.store.lock().unwrap().remove_account(id)
+    }
+
+    /// One JSON-RPC request to a Google server. With an account, its token goes along; a 401
+    /// refreshes once and tries again.
+    async fn rpc(&self, server: &str, account: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        let url = self.at.mcp(server)?;
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let send = |token: Option<String>| {
+            let mut r = self
                 .http
-                .post(&self.at.revoke)
-                .form(&[("token", which.as_str())])
-                .send()
-                .await;
-        }
-        self.store.lock().unwrap().remove_account(ID)
-    }
-
-    /// Sends with a live token; a 401 refreshes once and tries again (a revoked or lapsed
-    /// sign-in then reads "Connect again").
-    async fn authed(&self, build: impl Fn(&str) -> reqwest::RequestBuilder) -> Result<reqwest::Response> {
-        let r = build(&self.access().await?).send().await?;
-        if r.status().as_u16() != 401 {
-            return Ok(r);
-        }
-        let raw = self.store.lock().unwrap().account_token(ID)?;
-        if let Some(mut t) = raw.and_then(|r| serde_json::from_str::<Token>(&r).ok()) {
-            t.expires_at = 0;
-            self.store.lock().unwrap().seal_account_token(ID, Some(&serde_json::to_string(&t)?))?;
-        }
-        Ok(build(&self.access().await?).send().await?)
-    }
-
-    async fn get(&self, url: &str, query: &[(&str, String)]) -> Result<Value> {
-        let mut url = url::Url::parse(url)?;
-        for (k, v) in query {
-            if !v.is_empty() {
-                url.query_pairs_mut().append_pair(k, v);
+                .post(&url)
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", PROTOCOL)
+                .json(&body);
+            if let Some(t) = token {
+                r = r.bearer_auth(t);
+            }
+            r.send()
+        };
+        let token = match account {
+            Some(a) => Some(self.access(a).await?),
+            None => None,
+        };
+        let mut r = send(token).await?;
+        if r.status().as_u16() == 401 {
+            if let Some(a) = account {
+                let held = self.store.lock().unwrap().account_token(a)?;
+                if let Some(mut t) = held.and_then(|r| serde_json::from_str::<Token>(&r).ok()) {
+                    t.expires_at = 0;
+                    self.store.lock().unwrap().seal_account_token(a, Some(&serde_json::to_string(&t)?))?;
+                }
+                r = send(Some(self.access(a).await?)).await?;
             }
         }
-        let r = self.authed(|t| self.http.get(url.clone()).bearer_auth(t)).await?;
         if !r.status().is_success() {
             return Err(fail(r).await);
         }
-        Ok(r.json().await?)
+        let kind = r.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let v = answer(&kind, &r.text().await?)?;
+        if let Some(e) = v.get("error") {
+            let code = e["code"].as_i64().unwrap_or(0);
+            let message = e["message"].as_str().unwrap_or("error");
+            return Err(match code {
+                -32021 => anyhow!("Google wants the owner to confirm this, and the confirmation didn't reach them."),
+                _ => anyhow!("Google: {}", crate::text::truncate(message, 200)),
+            });
+        }
+        Ok(v["result"].clone())
     }
 
-    // ---- Tools ----
+    /// A server's tools as Google describes them. Google answers this without a sign-in;
+    /// a signed-in account is used when there is one.
+    pub async fn list_tools(&self, server: &str, account: Option<&str>) -> Result<Vec<Value>> {
+        let r = self.rpc(server, account, "tools/list", json!({})).await?;
+        Ok(r["tools"].as_array().cloned().unwrap_or_default())
+    }
 
-    pub async fn call(&self, tool: &str, args: &Map<String, Value>) -> Result<String> {
-        let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let count = |k: &str, d: u64| args.get(k).and_then(Value::as_u64).unwrap_or(d).clamp(1, 25);
-        match tool {
-            "gmail_search" => {
-                let list = self
-                    .get(
-                        &format!("{}/users/me/messages", self.at.gmail),
-                        &[("q", text("query")), ("maxResults", count("limit", 10).to_string())],
-                    )
-                    .await?;
-                let mut out = vec![];
-                for m in list["messages"].as_array().cloned().unwrap_or_default() {
-                    let id = m["id"].as_str().unwrap_or("");
-                    let one = self
-                        .get(
-                            &format!("{}/users/me/messages/{id}", self.at.gmail),
-                            &[
-                                ("format", "metadata".into()),
-                                ("metadataHeaders", "From".into()),
-                                ("metadataHeaders", "Subject".into()),
-                                ("metadataHeaders", "Date".into()),
-                            ],
-                        )
-                        .await?;
-                    let header = |n: &str| {
-                        one["payload"]["headers"]
-                            .as_array()
-                            .and_then(|h| h.iter().find(|x| x["name"] == n))
-                            .and_then(|x| x["value"].as_str())
-                            .unwrap_or("")
-                            .to_string()
-                    };
-                    out.push(json!({"id": id, "from": header("From"), "subject": header("Subject"),
-                        "date": header("Date"), "snippet": one["snippet"]}));
-                }
-                Ok(serde_json::to_string_pretty(&out)?)
+    /// Calls one tool for one account. When Google asks for the owner's approval (form
+    /// elicitation), `ask` shows it in OSCAR's own approval UI and the call is retried with
+    /// the answer; a decline is Google's "denied".
+    pub async fn call_tool(&self, server: &str, account: &str, tool: &str, args: Map<String, Value>, ask: &Asker) -> Result<Value> {
+        let capabilities = json!({"io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}}});
+        let mut params = json!({"name": tool, "arguments": args, "_meta": capabilities});
+        for _ in 0..3 {
+            let r = self.rpc(server, Some(account), "tools/call", params.clone()).await?;
+            if r["resultType"] != "input_required" {
+                return Ok(r);
             }
-            "gmail_read" => {
-                let id = text("id");
-                if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
-                    return Err(anyhow!("Give the message id from gmail_search."));
-                }
-                let one = self
-                    .get(&format!("{}/users/me/messages/{id}", self.at.gmail), &[("format", "full".into())])
-                    .await?;
-                Ok(crate::text::truncate(&message_text(&one), 12_000))
-            }
-            "calendar_events" => {
-                let from = chrono::Utc::now();
-                let days = count("days", 7) as i64;
-                let list = self
-                    .get(
-                        &format!("{}/calendars/primary/events", self.at.calendar),
-                        &[
-                            ("timeMin", from.to_rfc3339()),
-                            ("timeMax", (from + chrono::Duration::days(days)).to_rfc3339()),
-                            ("singleEvents", "true".into()),
-                            ("orderBy", "startTime".into()),
-                            ("maxResults", "50".into()),
-                            ("q", text("query")),
-                        ],
-                    )
-                    .await?;
-                let events: Vec<Value> = list["items"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|e| json!({"title": e["summary"], "start": e["start"], "end": e["end"],
-                        "where": e["location"], "link": e["htmlLink"]}))
+            let mut responses = Map::new();
+            for (key, request) in r["inputRequests"].as_object().cloned().unwrap_or_default() {
+                let p = &request["params"];
+                let message = p["message"].as_str().unwrap_or("Google asks you to confirm this.").to_string();
+                // The first property of the form is the question; its enum is the choice.
+                let (field, prop) = p["requestedSchema"]["properties"]
+                    .as_object()
+                    .and_then(|m| m.iter().next().map(|(k, v)| (k.clone(), v.clone())))
+                    .unwrap_or_default();
+                let values: Vec<String> = prop["enum"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+                let names: Vec<String> = prop["enumNames"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+                let choices: Vec<(String, String)> = values
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| (v.clone(), names.get(i).cloned().unwrap_or_else(|| v.clone())))
                     .collect();
-                Ok(serde_json::to_string_pretty(&events)?)
-            }
-            "drive_list" => {
-                let list = self
-                    .get(
-                        &format!("{}/files", self.at.drive),
-                        &[
-                            ("pageSize", count("limit", 20).to_string()),
-                            ("fields", "files(id,name,mimeType,modifiedTime,webViewLink)".into()),
-                            ("orderBy", "modifiedTime desc".into()),
-                        ],
-                    )
-                    .await?;
-                Ok(serde_json::to_string_pretty(&list["files"])?)
-            }
-            "drive_save" => {
-                let name = text("name");
-                let content = args.get("content").and_then(Value::as_str).unwrap_or("");
-                if name.is_empty() || name.len() > 200 {
-                    return Err(anyhow!("Name the file (up to 200 characters)."));
-                }
-                if content.len() > 5_000_000 {
-                    return Err(anyhow!("That file is too large to save from a conversation."));
-                }
-                let boundary = format!("oscar{}", uuid::Uuid::new_v4().simple());
-                let meta = json!({"name": name});
-                let mime = if name.ends_with(".md") { "text/markdown" } else { "text/plain" };
-                let body = format!(
-                    "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: {mime}; charset=UTF-8\r\n\r\n{content}\r\n--{boundary}--"
+                let who = self.store.lock().unwrap().account(account)?.map(|a| a.who).unwrap_or_default();
+                let picked = ask(who, format!("{server}.{tool}"), message, choices).await;
+                responses.insert(
+                    key,
+                    match picked {
+                        Some(v) => json!({"action": "accept", "content": {field: v}}),
+                        None => json!({"action": "decline"}),
+                    },
                 );
-                let to = format!("{}/files?uploadType=multipart&fields=id,name,webViewLink", self.at.upload);
-                let r = self
-                    .authed(|t| {
-                        self.http
-                            .post(&to)
-                            .bearer_auth(t)
-                            .header("Content-Type", format!("multipart/related; boundary={boundary}"))
-                            .body(body.clone())
-                    })
-                    .await?;
-                if !r.status().is_success() {
-                    return Err(fail(r).await);
-                }
-                let v: Value = r.json().await?;
-                Ok(format!(
-                    "Saved {} to Drive. {}",
-                    v["name"].as_str().unwrap_or(&name),
-                    v["webViewLink"].as_str().unwrap_or("")
-                ))
             }
-            other => Err(anyhow!("Google has no tool called {other}.")),
+            params["requestState"] = r["requestState"].clone();
+            params["inputResponses"] = Value::Object(responses);
         }
+        Err(anyhow!("Google kept asking for confirmation; the call was stopped."))
     }
 }
 
-/// The readable text of a Gmail message: headers, then the plain-text parts.
-fn message_text(m: &Value) -> String {
-    use base64::Engine;
-    fn parts(p: &Value, out: &mut String) {
-        if p["mimeType"] == "text/plain" {
-            if let Some(data) = p["body"]["data"].as_str() {
-                let padded = data.trim_end_matches('=');
-                let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                    .decode(padded)
-                    .ok()
-                    .and_then(|b| String::from_utf8(b).ok());
-                if let Some(t) = decoded {
-                    out.push_str(&t);
-                    out.push('\n');
-                }
+/// How much a Google tool may do, by its name. Google's servers are known, so OSCAR keeps its
+/// own table instead of trusting hints. Anything that reaches other people or can't be undone
+/// is destructive, so it always asks outside Full mode; unknown names are writes.
+pub fn risk(server: &str, tool: &str) -> Risk {
+    let reads = ["list_", "get_", "search_", "read_", "download_", "suggest_"];
+    if reads.iter().any(|p| tool.starts_with(p)) {
+        return Risk::Read;
+    }
+    let outward = ["send_message", "reply", "forward", "create_filter", "respond_to_event", "request_access"];
+    if outward.contains(&tool) || tool.starts_with("trash_") || tool.starts_with("delete_") {
+        return Risk::Destructive;
+    }
+    // Calendar events with guests send invitations: an event change is never a quiet write.
+    if server == "calendar" && (tool == "create_event" || tool == "update_event") {
+        return Risk::Destructive;
+    }
+    Risk::Write
+}
+
+/// One Google server, served in-process: Google's tools, each with an `account` input when
+/// more than one account is signed in, forwarded with that account's token.
+pub struct Handler {
+    pub google: Google,
+    pub server: String,
+    pub tools: Vec<Value>,
+    pub ask: Asker,
+}
+
+impl Handler {
+    /// Google's tool, without its output schema (the model never needs it) and with the
+    /// account choice added.
+    fn tool(&self, t: &Value, accounts: &[Account]) -> rmcp::model::Tool {
+        let mut schema = t["inputSchema"].as_object().cloned().unwrap_or_default();
+        if accounts.len() > 1 {
+            let names: Vec<String> = accounts.iter().map(|a| a.who.clone()).collect();
+            let said: Vec<String> = accounts
+                .iter()
+                .enumerate()
+                .map(|(i, a)| format!("{} ({}{})", a.who, a.label, if i == 0 { ", default" } else { "" }))
+                .collect();
+            let props = schema.entry("properties").or_insert_with(|| json!({}));
+            if let Some(p) = props.as_object_mut() {
+                p.insert(
+                    "account".into(),
+                    json!({"type": "string", "enum": names,
+                        "description": format!("Which Google account: {}. Pick the one the owner names (\"my college mail\").", said.join("; "))}),
+                );
             }
         }
-        for child in p["parts"].as_array().into_iter().flatten() {
-            parts(child, out);
-        }
+        let read = risk(&self.server, t["name"].as_str().unwrap_or("")) == Risk::Read;
+        rmcp::model::Tool::new(
+            t["name"].as_str().unwrap_or("").to_string(),
+            t["description"].as_str().unwrap_or("").to_string(),
+            Arc::new(schema),
+        )
+        .with_annotations(rmcp::model::ToolAnnotations::new().read_only(read).destructive(!read && risk(&self.server, t["name"].as_str().unwrap_or("")) == Risk::Destructive))
     }
-    let header = |n: &str| {
-        m["payload"]["headers"]
-            .as_array()
-            .and_then(|h| h.iter().find(|x| x["name"] == n))
-            .and_then(|x| x["value"].as_str())
-            .unwrap_or("")
-            .to_string()
-    };
-    let mut body = String::new();
-    parts(&m["payload"], &mut body);
-    if body.trim().is_empty() {
-        body = m["snippet"].as_str().unwrap_or("").to_string();
+
+    /// The account a call names (by address or nickname), else the default.
+    fn pick(&self, args: &mut Map<String, Value>) -> Result<Account> {
+        let list = accounts(&self.google.store.lock().unwrap());
+        let named = args.remove("account").and_then(|v| v.as_str().map(|s| s.trim().to_lowercase()));
+        let found = match &named {
+            Some(n) if !n.is_empty() => list.iter().find(|a| a.who.to_lowercase() == *n || a.label.to_lowercase() == *n || a.id == *n).cloned(),
+            _ => list.first().cloned(),
+        };
+        found.ok_or_else(|| match named {
+            Some(n) => anyhow!("No Google account called {n} is connected."),
+            None => anyhow!("No Google account is connected. Connect one in Orbit."),
+        })
     }
-    format!(
-        "From: {}\nTo: {}\nDate: {}\nSubject: {}\n\n{}",
-        header("From"),
-        header("To"),
-        header("Date"),
-        header("Subject"),
-        body.trim()
-    )
 }
-
-/// The tools Google offers, as MCP tools: (name, description, input schema, read only).
-pub fn tools() -> Vec<(&'static str, &'static str, Value, bool)> {
-    vec![
-        ("gmail_search", "Search the owner's Gmail (Gmail search syntax, e.g. 'from:ana newer_than:7d'). Returns sender, subject, date and a snippet per message.",
-            json!({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":25}},"required":["query"]}), true),
-        ("gmail_read", "Read one Gmail message in full, by the id gmail_search returned.",
-            json!({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}), true),
-        ("calendar_events", "The owner's upcoming Google Calendar events for the next few days, optionally matching words.",
-            json!({"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":25},"query":{"type":"string"}}}), true),
-        ("drive_list", "Files in Google Drive that OSCAR saved or the owner opened with OSCAR, newest first.",
-            json!({"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":25}}}), true),
-        ("drive_save", "Save a text or Markdown file to the owner's Google Drive.",
-            json!({"type":"object","properties":{"name":{"type":"string"},"content":{"type":"string"}},"required":["name","content"]}), false),
-    ]
-}
-
-/// Google's tools, served in-process over MCP.
-pub struct Handler(pub Google);
 
 impl rmcp::ServerHandler for Handler {
     fn get_info(&self) -> rmcp::model::ServerConfig {
-        let mut info = rmcp::model::ServerConfig::new(
-            rmcp::model::ServerCapabilities::builder().enable_tools().build(),
-        );
-        info.server_info = rmcp::model::Implementation::new("oscar-google", "1");
+        let mut info = rmcp::model::ServerConfig::new(rmcp::model::ServerCapabilities::builder().enable_tools().build());
+        info.server_info = rmcp::model::Implementation::new(format!("google-{}", self.server), "mcp/v1");
         info
     }
     async fn list_tools(
@@ -571,19 +563,9 @@ impl rmcp::ServerHandler for Handler {
         _: Option<rmcp::model::PaginatedRequestParams>,
         _: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::ListToolsResult, rmcp::ErrorData> {
-        let tools = tools()
-            .into_iter()
-            .map(|(name, description, schema, read)| {
-                let schema = schema.as_object().cloned().unwrap_or_default();
-                rmcp::model::Tool::new(name, description, Arc::new(schema)).with_annotations(
-                    rmcp::model::ToolAnnotations::new()
-                        .read_only(read)
-                        .destructive(false),
-                )
-            })
-            .collect();
+        let list = accounts(&self.google.store.lock().unwrap());
         Ok(rmcp::model::ListToolsResult {
-            tools,
+            tools: self.tools.iter().map(|t| self.tool(t, &list)).collect(),
             ..Default::default()
         })
     }
@@ -593,11 +575,61 @@ impl rmcp::ServerHandler for Handler {
         _: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
         use rmcp::model::{CallToolResult, ContentBlock};
-        let args = request.arguments.clone().unwrap_or_default();
-        Ok(match self.0.call(&request.name, &args).await {
-            Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
-            Err(e) => CallToolResult::error(vec![ContentBlock::text(e.to_string())]),
+        let mut args = request.arguments.clone().unwrap_or_default();
+        let account = match self.pick(&mut args) {
+            Ok(a) => a,
+            Err(e) => return Ok(CallToolResult::error(vec![ContentBlock::text(e.to_string())]).into()),
+        };
+        let used = format!("[Google account: {}]", account.who);
+        Ok(match self.google.call_tool(&self.server, &account.id, &request.name, args, &self.ask).await {
+            Ok(r) => {
+                let mut blocks = vec![ContentBlock::text(used)];
+                let mut any = false;
+                for c in r["content"].as_array().into_iter().flatten() {
+                    if let Some(t) = c["text"].as_str() {
+                        blocks.push(ContentBlock::text(t.to_string()));
+                        any = true;
+                    }
+                }
+                if !any && !r["structuredContent"].is_null() {
+                    blocks.push(ContentBlock::text(r["structuredContent"].to_string()));
+                }
+                if r["isError"] == true {
+                    CallToolResult::error(blocks)
+                } else {
+                    CallToolResult::success(blocks)
+                }
+            }
+            Err(e) => CallToolResult::error(vec![ContentBlock::text(format!("{used} {e}"))]),
         }
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn accounts_get_names_people_say() {
+        assert_eq!(nickname("amaan@gmail.com"), "personal");
+        assert_eq!(nickname("amaan.2022@vitbhopal.ac.in"), "vitbhopal");
+    }
+    #[test]
+    fn sending_and_trashing_always_ask_reads_run() {
+        assert_eq!(risk("gmail", "search_threads"), Risk::Read);
+        assert_eq!(risk("gmail", "create_draft"), Risk::Write);
+        assert_eq!(risk("gmail", "send_message"), Risk::Destructive);
+        assert_eq!(risk("drive", "trash_file"), Risk::Destructive);
+        assert_eq!(risk("tasks", "complete_task"), Risk::Write);
+    }
+    #[test]
+    fn never_the_permanent_delete_scope() {
+        assert!(!scopes().iter().any(|s| s == "https://mail.google.com/"));
+        assert_eq!(scopes().len(), 20);
+    }
+    #[test]
+    fn an_event_stream_answer_is_read() {
+        let v = answer("text/event-stream", "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n\n").unwrap();
+        assert_eq!(v["result"]["ok"], true);
     }
 }

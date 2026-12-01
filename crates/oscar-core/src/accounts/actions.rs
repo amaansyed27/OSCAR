@@ -24,12 +24,6 @@ pub struct ConnectForm {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct GoogleClientForm {
-    pub id: String,
-    pub secret: String,
-}
-
 /// A name for a server from its address: "mcp.linear.app" → "linear".
 fn name_from(url: &str) -> String {
     let host = url::Url::parse(url)
@@ -51,16 +45,16 @@ fn name_from(url: &str) -> String {
 }
 
 impl Runtime {
-    /// Google, if the owner added their OAuth client (Settings, or the loader's
-    /// GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET).
+    /// Google, when the owner's OAuth client is on this machine (the loader's
+    /// OSCAR_GOOGLE_CLIENT_ID and OSCAR_GOOGLE_CLIENT_SECRET).
     pub(crate) fn google(&self) -> Result<google::Google> {
         let client = self
-            .store
+            .mcp
+            .google_client
             .lock()
             .unwrap()
-            .google_client()
-            .or_else(|| self.platform.google_client())
-            .ok_or_else(|| anyhow!("Add your Google OAuth client in Settings, Accounts first."))?;
+            .clone()
+            .ok_or_else(|| anyhow!("Google is not set up on this machine."))?;
         let at = self.mcp.google_at.lock().unwrap().clone().unwrap_or_else(google::Endpoints::google);
         google::Google::new(self.store.clone(), client, at)
     }
@@ -69,7 +63,7 @@ impl Runtime {
     pub(crate) async fn connections(&self) -> Result<Value> {
         let status = self.mcp.status();
         let tools = self.mcp.tools();
-        let has_client = self.store.lock().unwrap().google_client().is_some() || self.platform.google_client().is_some();
+        let has_client = self.mcp.google_client.lock().unwrap().is_some();
         let signing = self.signing.lock().unwrap().as_ref().map(|(id, _)| id.clone());
         self.read(move |s| {
             let mode = s.settings().permission_mode;
@@ -81,12 +75,6 @@ impl Runtime {
             Ok(json!({ "connections": list, "googleClient": has_client, "signingIn": signing }))
         })
         .await
-    }
-
-    pub(crate) async fn set_google_client(&self, form: Option<GoogleClientForm>) -> Result<Value> {
-        let client = form.map(|f| google::Client { id: f.id.trim().into(), secret: f.secret.trim().into() });
-        self.db(move |s| s.set_google_client(client.as_ref())).await?;
-        self.connections().await
     }
 
     /// Starts signing in, in the background; `sign-in` events say how it goes.
@@ -102,7 +90,10 @@ impl Runtime {
     /// Reserves the one sign-in that may run at a time.
     pub(crate) fn begin_sign_in(&self, form: &ConnectForm) -> Result<(String, CancellationToken)> {
         let id = match form.kind.as_str() {
-            "google" => google::ID.to_string(),
+            "google" => {
+                self.google()?;
+                google::ID.to_string()
+            }
             "mcp" => form
                 .name
                 .clone()
@@ -127,12 +118,13 @@ impl Runtime {
         let account = s.account(id)?;
         let ours = match form.kind.as_str() {
             "google" => {
-                server.as_ref().is_none_or(|v| matches!(&v.transport, Transport::Builtin { name } if name == google::SERVER))
-                    && account.as_ref().is_none_or(|a| a.kind == "google")
+                let _ = &server;
+                account.as_ref().is_none_or(|a| a.kind == "google")
             }
             _ => {
                 let url = form.url.as_deref().unwrap_or("");
-                id != google::ID
+                !id.starts_with(google::ID)
+                    && !google::is_product(id)
                     && server.as_ref().is_none_or(|v| {
                         v.account.as_deref() == Some(id) && matches!(&v.transport, Transport::Http { url: u } if u == url)
                     })
@@ -179,14 +171,22 @@ impl Runtime {
             "google" => {
                 let g = self.google()?;
                 g.sign_in(shown, cancel, wait).await?;
-                Server {
-                    name: google::SERVER.into(),
-                    transport: Transport::Builtin { name: google::SERVER.into() },
-                    enabled: true,
-                    secrets: vec![],
-                    timeout_seconds: None,
-                    account: Some(google::ID.into()),
+                // One sign-in opens all five of Google's servers; they serve every account.
+                for name in google::servers() {
+                    let server = Server {
+                        name: name.clone(),
+                        transport: Transport::Builtin { name: name.clone() },
+                        enabled: true,
+                        secrets: vec![],
+                        timeout_seconds: None,
+                        account: None,
+                    };
+                    self.db(move |s| s.save_mcp_server(&ServerForm { server, secrets: Some(vec![]), previous: None }))
+                        .await?;
+                    self.mcp.starting(&name);
                 }
+                let started = futures_util::future::join_all(google::servers().into_iter().map(|n| self.connect_server(n))).await;
+                return started.into_iter().collect::<Result<Vec<_>>>().map(|_| ());
             }
             _ => {
                 let url = form.url.clone().unwrap_or_default();
@@ -246,9 +246,18 @@ impl Runtime {
             Some(a) => {
                 if a.kind == "google" {
                     // Google can be told; if the client is gone, forget it here anyway.
+                    let gone = id.clone();
                     match self.google() {
-                        Ok(g) => g.revoke().await?,
-                        Err(_) => self.db(move |s| s.remove_account(google::ID)).await?,
+                        Ok(g) => g.revoke(&id).await?,
+                        Err(_) => self.db(move |s| s.remove_account(&gone)).await?,
+                    }
+                    // Google's servers stay while another Google account uses them; they
+                    // restart so their account choice is current.
+                    if self.read(|s| Ok(google::accounts(s).len())).await? > 0 {
+                        for name in google::servers() {
+                            let _ = self.connect_server(name).await;
+                        }
+                        return self.connections().await;
                     }
                 } else {
                     let id = id.clone();

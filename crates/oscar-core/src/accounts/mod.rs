@@ -92,12 +92,16 @@ pub fn trust_words(risks: &[Risk], mode: Mode) -> Vec<String> {
 
 /// Plain words for a granted scope; unknown scopes are shown as they are.
 pub fn scope_words(scope: &str) -> String {
-    match scope {
-        google::DRIVE_FILE => "Drive: files OSCAR saves".into(),
-        google::GMAIL_READ => "Gmail, read only".into(),
-        google::CALENDAR_READ => "Calendar, read only".into(),
-        "openid" | "email" | "profile" => "Your name and email".into(),
-        other => other.to_string(),
+    let short = scope.trim_start_matches("https://www.googleapis.com/auth/");
+    let product = short.split('.').next().unwrap_or(short);
+    match product {
+        "openid" | "email" | "profile" | "userinfo" => "Your name and email".into(),
+        "gmail" => "Gmail".into(),
+        "drive" => "Drive".into(),
+        "calendar" => "Calendar".into(),
+        "tasks" => "Tasks".into(),
+        "contacts" | "directory" => "Contacts".into(),
+        _ => scope.to_string(),
     }
 }
 
@@ -221,7 +225,7 @@ pub fn connections(
     for a in &accounts {
         let mut c = view(&a.id, &a.kind, &a.label, a.servers.clone())?;
         c.who = a.who.clone();
-        c.reaches = a.scopes.iter().map(|s| scope_words(s)).filter(|w| w != "Your name and email").collect();
+        c.reaches = a.scopes.iter().map(|s| scope_words(s)).filter(|w| w != "Your name and email").fold(vec![], |mut v, w| { if !v.contains(&w) { v.push(w) } v });
         c.expires = a.expires.clone();
         if a.state != "connected" {
             c.state = a.state.clone();

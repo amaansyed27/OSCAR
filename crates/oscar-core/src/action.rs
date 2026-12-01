@@ -96,6 +96,8 @@ pub enum Action {
     /// The tested connectors and whether this computer can run them.
     Connectors,
     AddConnector(AddConnector),
+    /// Servers in the MCP Registry matching words; none of them tested by OSCAR.
+    SearchRegistry(String),
     SaveMcpServer(crate::store::ServerForm),
     RemoveMcpServer(String),
     TrustMcpServer(String),
@@ -107,8 +109,6 @@ pub enum Action {
     /// "Not now" on a Connect card in chat (its turn): the turn answers without that account.
     DeclineConnect(i64),
     RevokeConnection(String),
-    /// The owner's own Google OAuth client; None removes it.
-    SetGoogleClient(Option<crate::accounts::actions::GoogleClientForm>),
 
     // Automations
     Automations,

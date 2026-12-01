@@ -89,7 +89,119 @@ pub const CONNECTORS: &[Connector] = &[
         license: "MIT",
         risks: &[("fetch", Egress)],
     },
+    Connector {
+        id: "arxiv",
+        name: "arXiv",
+        summary: "Search and read papers on arXiv.",
+        runtime: "python",
+        command: "uvx",
+        args: &["arxiv-mcp-server==0.8.2"],
+        needs_folder: false,
+        license: "Apache-2.0",
+        risks: &[
+            ("search_papers", Egress),
+            ("get_abstract", Egress),
+            ("download_paper", Egress),
+            ("list_papers", Read),
+            ("read_paper", Read),
+            ("read_paper_section", Read),
+            ("search_paper_text", Read),
+            ("semantic_search", Read),
+            ("citation_graph", Egress),
+            ("export_citations", Read),
+            ("get_paper_latex", Egress),
+            ("list_paper_latex_sections", Egress),
+            ("get_paper_latex_section", Egress),
+            ("get_paper_outline", Read),
+            ("check_alerts", Egress),
+            ("list_watches", Read),
+            ("reindex", Write),
+            ("watch_topic", Write),
+            ("unwatch_topic", Write),
+        ],
+    },
 ];
+
+/// One place on Orbit's shelf: a connector tested with OSCAR. `how` says how it connects:
+/// "google" (OSCAR's own sign-in), "oauth" (a remote server that signs in by itself),
+/// "open" (a remote server with no sign-in), "token" (a remote server that needs the owner's
+/// access token as a header) or "local" (a catalog package, `connector`).
+#[derive(Clone, Debug, Serialize)]
+pub struct Shelf {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// A few words, also the connector's one line in the prompt.
+    pub about: &'static str,
+    /// Its Simple Icons mark (CC0), or "" for none.
+    pub mark: &'static str,
+    pub how: &'static str,
+    pub url: &'static str,
+    pub connector: &'static str,
+    /// The header a token goes in, for "token".
+    pub header: &'static str,
+}
+
+const fn shelf(id: &'static str, name: &'static str, about: &'static str, mark: &'static str, how: &'static str, url: &'static str) -> Shelf {
+    Shelf { id, name, about, mark, how, url, connector: "", header: "" }
+}
+
+/// The curated shelf, in the order Orbit shows it. Each was checked live (see the report).
+pub const SHELF: &[Shelf] = &[
+    shelf("google", "Google", "Gmail, Drive, Calendar, Tasks and Contacts", "google", "google", ""),
+    Shelf { header: "Authorization", ..shelf("github", "GitHub", "Repositories, issues and pull requests", "github", "token", "https://api.githubcopilot.com/mcp/") },
+    shelf("notion", "Notion", "Pages and databases in your workspace", "notion", "oauth", "https://mcp.notion.com/mcp"),
+    Shelf { connector: "filesystem", ..shelf("obsidian", "Obsidian", "Notes in your local vault", "obsidian", "local", "") },
+    shelf("huggingface", "Hugging Face", "Models, datasets and Spaces", "huggingface", "open", "https://huggingface.co/mcp"),
+    Shelf { connector: "arxiv", ..shelf("arxiv", "arXiv", "Search and read research papers", "arxiv", "local", "") },
+    shelf("context7", "Context7", "Current docs for code libraries", "", "open", "https://mcp.context7.com/mcp"),
+    shelf("figma", "Figma", "Designs, frames and components", "figma", "oauth", "https://mcp.figma.com/mcp"),
+    shelf("canva", "Canva", "Designs and brand assets", "", "oauth", "https://mcp.canva.com/mcp"),
+    shelf("linear", "Linear", "Issues, projects and cycles", "linear", "oauth", "https://mcp.linear.app/mcp"),
+];
+
+/// The MCP Registry, searched by words: a search step, never a dump. Only each server's latest
+/// version, at most 12; nothing here is tested, so every result says so.
+pub async fn search_registry(query: &str) -> anyhow::Result<serde_json::Value> {
+    use serde_json::{json, Value};
+    let q = query.trim();
+    if q.len() < 2 {
+        return Ok(json!({ "results": [] }));
+    }
+    let mut url = url::Url::parse("https://registry.modelcontextprotocol.io/v0/servers")?;
+    url.query_pairs_mut().append_pair("search", q).append_pair("version", "latest").append_pair("limit", "12");
+    let body: Value = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let results: Vec<Value> = body["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            let s = &e["server"];
+            // A remote that needs nothing typed in can be added as an address; else the package.
+            let remote = s["remotes"].as_array().into_iter().flatten().find(|r| r["type"] == "streamable-http");
+            let package = s["packages"].as_array().into_iter().flatten().find(|p| p["registryType"] == "npm" || p["registryType"] == "pypi");
+            let tested = SHELF.iter().any(|k| !k.url.is_empty() && remote.is_some_and(|r| r["url"] == k.url));
+            json!({
+                "name": s["name"],
+                "title": s["title"].as_str().or_else(|| s["name"].as_str().and_then(|n| n.rsplit('/').next())),
+                "description": crate::text::truncate(s["description"].as_str().unwrap_or(""), 160),
+                "version": s["version"],
+                "url": remote.map(|r| r["url"].clone()),
+                "needs": remote.map(|r| r["headers"].as_array().map_or(0, |h| h.len())).unwrap_or(0),
+                "package": package.map(|p| json!({"kind": p["registryType"], "id": p["identifier"], "version": p["version"]})),
+                "tested": tested,
+            })
+        })
+        .collect();
+    Ok(json!({ "results": results }))
+}
 
 /// What the owner's computer can run, by runtime.
 pub fn runtimes() -> serde_json::Value {
@@ -141,14 +253,9 @@ fn connector(server: &Server) -> Option<&'static Connector> {
 /// The risk the catalog knows for a tool, if this server still runs a catalog package.
 pub fn known_risk(server: &Server, tool: &str) -> Option<Risk> {
     // OSCAR's own servers know their tools: reads are reads, a save is a change.
+    // OSCAR knows Google's servers: its own table, not the servers' hints.
     if let Transport::Builtin { name } = &server.transport {
-        if name == crate::accounts::google::SERVER {
-            return crate::accounts::google::tools()
-                .into_iter()
-                .find(|t| t.0 == tool)
-                .map(|t| if t.3 { Risk::Read } else { Risk::Write });
-        }
-        return None;
+        return crate::accounts::google::is_product(name).then(|| crate::accounts::google::risk(name, tool));
     }
     connector(server)?
         .risks

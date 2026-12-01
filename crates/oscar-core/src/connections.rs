@@ -72,6 +72,9 @@ pub(crate) struct Approvals {
     session: Mutex<HashSet<String>>,
     wait: Mutex<Duration>,
     next: AtomicU64,
+    /// Google calls in flight ("server.tool"): their turn, and whether OSCAR's own gate
+    /// already let them change things, so Google's own question isn't asked twice.
+    pub(crate) google: Mutex<HashMap<String, (i64, bool)>>,
 }
 impl Default for Approvals {
     fn default() -> Self {
@@ -80,6 +83,7 @@ impl Default for Approvals {
             session: Default::default(),
             wait: Mutex::new(APPROVAL_WAIT),
             next: AtomicU64::new(1),
+            google: Default::default(),
         }
     }
 }
@@ -118,7 +122,11 @@ impl Runtime {
             .await?;
         // The first tools a server offers after the owner adds or edits it are the approved
         // ones; if they later differ (a description or inputs changed), it comes up held.
-        if let Some(first) = self.mcp.connect(server, secrets, pin).await? {
+        // Google's own servers are known to OSCAR and change with the accounts signed in, so
+        // they aren't pinned.
+        let google = matches!(&server.transport, crate::mcp::Transport::Builtin { name } if crate::accounts::google::is_product(name));
+        let pin = if google { None } else { pin };
+        if let Some(first) = self.mcp.connect(server, secrets, pin).await?.filter(|_| !google) {
             self.db(move |s| s.set_mcp_pin(&name, &first)).await?;
         }
         Ok(())
@@ -202,7 +210,7 @@ impl Runtime {
             let owner = s.mcp_server(&name).ok().and_then(|v| v.account);
             s.remove_mcp_server(&name)?;
             match owner {
-                Some(id) if id != crate::accounts::google::ID => s.remove_account(&id),
+                Some(id) if !id.starts_with(crate::accounts::google::ID) => s.remove_account(&id),
                 _ => Ok(()),
             }
         })
@@ -333,7 +341,14 @@ impl Runtime {
         } else {
             Map::new()
         };
+        let google_key = crate::accounts::google::is_product(&server).then(|| format!("{server}.{}", tool.tool));
+        if let Some(k) = &google_key {
+            self.approvals.google.lock().unwrap().insert(k.clone(), (turn, risk >= Risk::Write));
+        }
         let outcome = self.mcp.call(&tool, map, cancel).await;
+        if let Some(k) = &google_key {
+            self.approvals.google.lock().unwrap().remove(k);
+        }
         // Whatever came back, the server wrote it: nothing after this runs on standing permission.
         *tainted = true;
         match outcome {
@@ -561,6 +576,32 @@ impl Runtime {
             }
         }
         Ok(())
+    }
+
+    /// Answers a question Google's server asks mid-call (MCP elicitation). A call OSCAR's
+    /// gate already let change things is allowed once; anything else asks the owner in the
+    /// same approval card. Only ever "allow once": never Google's standing allows.
+    pub(crate) async fn answer_google(&self, who: String, key: String, message: String, choices: Vec<(String, String)>) -> Option<String> {
+        let once = choices.iter().find(|(v, _)| v.contains("ONCE") && !v.contains("DENY")).map(|(v, _)| v.clone())?;
+        let (turn, cleared) = self.approvals.google.lock().unwrap().get(&key).copied().unwrap_or((0, false));
+        if cleared {
+            return Some(once);
+        }
+        let (server, tool) = key.split_once('.').unwrap_or((key.as_str(), ""));
+        let record = ToolCallRecord {
+            origin: "turn".into(),
+            turn: Some(turn),
+            server: server.into(),
+            tool: tool.into(),
+            risk: Risk::Destructive.as_str().into(),
+            ..Default::default()
+        };
+        let message: String = message.chars().take(300).collect();
+        let reason = if who.is_empty() { format!("Google asks: {message}") } else { format!("Google asks ({who}): {message}") };
+        match self.ask_owner(&record, Risk::Destructive, &reason, &CancellationToken::new()).await {
+            Some(Answer::Deny) | None => None,
+            Some(_) => Some(once),
+        }
     }
 
     /// Asks the owner. None means no answer: stopped, timed out, or the surface went away.
