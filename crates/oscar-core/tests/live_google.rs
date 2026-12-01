@@ -2,7 +2,7 @@
 //! of the owner's data. A scripted model makes each call through OSCAR's real turn (offer,
 //! gate, approval card, Google's own confirmations); Google's real servers answer. Nothing is
 //! ever sent; everything made is removed again. Credentials come only through OSCAR's loader.
-//! Copy %APPDATA%\oscar\oscar.sqlite* into OSCAR_LIVE_DATA first (OSCAR closed), then run:
+//! Copy ~\.oscar\oscar.sqlite* into OSCAR_LIVE_DATA first (OSCAR closed), then run:
 //! cargo test -p oscar-core --test live_google -- --ignored --nocapture --test-threads=1
 mod common;
 use oscar_core::{

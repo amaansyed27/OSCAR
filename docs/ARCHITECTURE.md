@@ -74,7 +74,7 @@ Model-authored views are declarative JSON (`oscar-ui` blocks) rendered by OSCAR'
 
 ## Data
 
-Everything lives in `%APPDATA%\oscar\oscar.sqlite` (or `OSCAR_DATA_DIR`). The schema is `crates/oscar-core/src/schema.sql`, upgraded by `store/migrate.rs` (schema version 6), which backs up the file before each upgrade. The core runs database work on the blocking pool; remote calls never hold the database lock.
+Everything lives in `~\.oscar\oscar.sqlite` (or `OSCAR_DATA_DIR`). The schema is `crates/oscar-core/src/schema.sql`, upgraded by `store/migrate.rs` (schema version 6), which backs up the file before each upgrade. The core runs database work on the blocking pool; remote calls never hold the database lock.
 
 ## Tests
 

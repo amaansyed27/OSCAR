@@ -12,7 +12,7 @@ fs.mkdirSync(out, { recursive: true });
   // A fresh copy each run: the owner's own folder is only ever read.
   const data = path.join(__dirname, `../.oscar/shots-${Date.now()}`);
   fs.mkdirSync(data, { recursive: true });
-  const own = path.join(process.env.APPDATA, "oscar");
+  const own = path.join(require("node:os").homedir(), ".oscar");
   for (const f of ["oscar.sqlite", "oscar.sqlite-wal", "oscar.sqlite-shm"]) if (fs.existsSync(path.join(own, f))) fs.copyFileSync(path.join(own, f), path.join(data, f));
   const app = await launch({ env: { ...process.env, OSCAR_DATA_DIR: data } });
   const page = await app.firstWindow();

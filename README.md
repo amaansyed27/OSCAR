@@ -30,7 +30,7 @@ Add a key in Settings → Providers and keys, or put numbered slots in `.env.loc
 
 `npm run build` makes `target/release/oscar-desktop.exe` and an unsigned NSIS installer under `target/release/bundle/nsis/`, for local testing only. OSCAR has no release yet; the first is planned with Slice 07.
 
-Your conversation and memory live in `%APPDATA%\oscar\oscar.sqlite`, unencrypted, on this computer. Saved keys are encrypted with Windows DPAPI. The provider you chat with receives the evidence for each answer; providers you approve for background work receive turns to learn from. `OSCAR_DATA_DIR` points OSCAR at a separate folder for testing.
+Your conversation and memory live in `~\.oscar\oscar.sqlite` in your user folder (older versions used `%APPDATA%\oscar`; OSCAR moves out of it once), unencrypted, on this computer. Saved keys are encrypted with Windows DPAPI. The provider you chat with receives the evidence for each answer; providers you approve for background work receive turns to learn from. `OSCAR_DATA_DIR` points OSCAR at a separate folder for testing.
 
 ## Develop
 
