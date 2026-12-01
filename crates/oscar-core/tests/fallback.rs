@@ -95,3 +95,44 @@ async fn too_long_for_every_model_says_so() {
     assert!(err.to_string().contains("too long"), "{err}");
     assert!(fixture.requests.lock().unwrap().is_empty());
 }
+
+/// The chat-created automation that never finished: the answering model's stream was cut,
+/// then it answered 502, and the only fallback was too small for the conversation.
+#[tokio::test]
+async fn a_cut_stream_then_a_502_is_retried_when_the_fallback_is_too_small() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let fixture = Fixture::new(move |_| match seen.fetch_add(1, Ordering::SeqCst) {
+        0 => "CUT".into(),
+        1 => "STATUS 502".into(),
+        _ => "Back again.".into(),
+    });
+    let (p, big) = fixture_target(&fixture);
+    let mut tiny = big.clone();
+    tiny.spec.context = Some(2048);
+    let done = adapters::stream(
+        &p,
+        &[big, tiny],
+        long_prompt(3000),
+        &CancellationToken::new(),
+        |_, _| Ok(()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.0, "Back again.");
+    assert_eq!(calls.load(Ordering::SeqCst), 3, "the tiny model was never asked");
+}
+
+#[tokio::test]
+async fn a_lasting_outage_still_fails_with_the_real_reason() {
+    let fixture = Fixture::new(|_| "STATUS 503".into());
+    let (p, big) = fixture_target(&fixture);
+    let err = adapters::stream(&p, &[big], long_prompt(100), &CancellationToken::new(), |_, _| {
+        Ok(())
+    })
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("503"), "{err}");
+    // One try and two retry rounds, then it gives up.
+    assert_eq!(fixture.requests.lock().unwrap().len(), 3);
+}

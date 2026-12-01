@@ -46,9 +46,6 @@
     ],
     "icon": [
       "../assets/brand/favicon.ico"
-    ],
-    "resources": {
-      "skills/": "skills/"
-    }
+    ]
   }
 }

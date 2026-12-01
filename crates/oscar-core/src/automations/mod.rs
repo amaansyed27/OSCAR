@@ -1,6 +1,7 @@
 //! Automations: routines OSCAR runs on its own while it is running on this PC.
 //! An automation is a trigger, instructions, the tools it may change things with, a budget,
 //! when to tell the owner, and what to do about runs missed while OSCAR was closed.
+pub mod describe;
 pub mod engine;
 pub mod propose;
 pub mod schedule;

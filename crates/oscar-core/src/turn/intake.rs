@@ -59,7 +59,19 @@ impl Runtime {
                             return Err(anyhow!("Ask about one of OSCAR's replies."));
                         }
                     }
-                    let origin = request.aside.map(|a| format!("aside:{a}"));
+                    if request.aside.is_some() && request.automation.is_some() {
+                        return Err(anyhow!("Ask about a reply or an automation, not both."));
+                    }
+                    if request.automation.is_some() && request.edits.is_some() {
+                        return Err(anyhow!("A reply on an automation can't edit the conversation."));
+                    }
+                    if let Some(a) = request.automation {
+                        s.automation(a)?;
+                    }
+                    let origin = request
+                        .aside
+                        .map(|a| format!("aside:{a}"))
+                        .or_else(|| request.automation.map(|a| format!("automation:{a}:reply")));
                     let id = s.add_with_origin(
                         Role::User,
                         &request.text,

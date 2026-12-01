@@ -4,9 +4,9 @@
   import Conversation from "./components/Conversation.svelte";
   import Memories from "./components/Memories.svelte";
   import Settings from "./components/Settings.svelte";
-  import Tools from "./components/Tools.svelte";
   import Automations from "./components/Automations.svelte";
   import Canvas from "./components/Canvas.svelte";
+  import Orbit from "./components/orbit/Orbit.svelte";
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
@@ -22,8 +22,8 @@
     <Memories />
   {:else if app.page === "automations"}
     <Automations />
-  {:else if app.page === "tools"}
-    <Tools />
+  {:else if app.page === "orbit"}
+    <Orbit />
   {:else}
     <Settings />
   {/if}

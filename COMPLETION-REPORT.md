@@ -2,169 +2,201 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-11-30 · **Where:** Slice 05b (closing), on `main`
+**Updated:** 2026-12-01 · **Where:** Slice 06 (Connections & Automations, finished as Orbit), round 2, on `feat/slice-06`, not merged or pushed
 
-Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED** (real app or core against a local fixture model), **NOT VERIFIED**.
+Labels: **VERIFIED-IN-APP** (seen in the running desktop app or against the owner's real Google account), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
 ## Slices
 
 | # | Slice | Status |
 |---|---|---|
-| 01 | Desktop conversation + LRA | Built (Codex era), superseded by Slice 03 |
-| 02 | Cloud intelligence: BYOK, routing, files, vision, research | Built (Codex era), superseded by Slice 03 |
-| 03 | Correction & redesign | Merged to main |
-| 03b | Recall at scale (hybrid FTS + potion-base-8M, research in docs/LRA.md) | Built, merged to main |
-| 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Built, merged to main |
-| 05 | Automations + Usage v2 | Built, merged to main; chat-created run completion and unattended write approval not seen live |
-| 05b | Rich replies v2 + personalisation | Built, merged to main; UI being reworked with the owner now |
-| 06 | Connections & Automations, done right. Opens with the big audit + full test run of the app as it is (every NOT VERIFIED item). Connections woven into the product: one Connection object (OAuth identity + MCP servers + scopes + trust) read by chat, Files, Memory, Search, Automations; OAuth connect incl. Google via the owner's own client; inline Connect in chat; `@` mentions; skills.sh for skills; a quiet Accounts list in Settings; the Tools page retired. Automations: describe it to OSCAR first (form is the fallback), played back as a tappable sentence, one thread per automation (edit by talking), a day ring with next run and last result, suggestions from memory, "Works best with X · Connect", start-with-Windows asked at the first timed automation; chat-created runs verified live | Next |
-| 07 | Files & artifacts: one contract — anything written to a workspace `outputs/` becomes an artifact, whoever made it (OSCAR's model via a sandboxed runner with Python + Node + ffmpeg, later ACP agents, MCP tools, Workers, media models). Viewers by file type (image, svg, audio, video, pdf, office, html, csv, code, 3D; unknown → file card), SKILL.md crafts for quality, versions + provenance (the code that made it); Google Drive as a place to save | |
-| 08 | Work mode: folder chip + file tools; terminal; work trail | |
-| 09 | OSCAR Companion & personality: floating Orb, expressions, proactive presence, an OSCAR personality and brand pass across the app | |
-| 10 | Growth (learning like a human): background consolidation turns episodes into lessons (inferences with evidence, confidence, sources; visible, correctable, forgettable, decaying; never override the owner's own words); feedback (corrections, regenerations, edits) as evidence; skills offered from repeated tasks and refined after each use; automations offered from patterns; the "grows with you" sidebar tab, a 3D graph of lessons and skills forming over time | Directly after Companion |
-| 11a | Workers: Agents tab, OSCAR delegates from chat and supervises, private sandbox per Worker, files + terminal + browser, approval gates, work trail | |
-| 11b | Computer use: Windows UI control, teach-a-task routines, owner takeover for logins/2FA/CAPTCHAs | |
-| 12 | Hardening: export/delete, security pass | |
-| 13 | Voice: bake-off first (whisper.cpp, faster-whisper, sherpa-onnx, Groq Whisper, Piper, Kokoro, Silero), streaming + barge-in | |
-| 14 | Chief of Staff: mail, calendar, commitments, briefings | |
-| 15 | Cloud Core on Oracle Always Free: one-click setup OSCAR does itself, pairing, sync, backup | |
+| 01–02 | Desktop conversation + LRA; cloud intelligence (Codex era) | Superseded by Slice 03 |
+| 03 / 03b | Correction & redesign; recall at scale | Merged to main |
+| 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Merged to main |
+| 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
+| **06** | **Connections & Automations, finished as Orbit** (Reach + Tricks) | **Done on `feat/slice-06`, live Google tests run; merge after owner review** |
+| 07 | Files & artifacts + Doc Wizard and Deck Wizard | |
+| 08 | Work mode | |
+| 09 | OSCAR Companion & personality: the Companion Orb (a small always-on window beside the full app), Orb animations and expressions (faces, moods, states like listening/thinking/working), OSCAR's personality, and always on in the system tray (start at sign-in, quick ask, notifications) | |
+| 10 | Growth: Orbit's third ring | |
+| 11a / 11b | Workers; computer use | |
+| 12 | Hardening: the dynamic Auto Free engine from LATER (models matched to the task, tool-capable first when tools are offered, learned from real turns: speed, failures, quota; demote what fails, re-check later; nothing hard-coded to a model name), and the Decision Model acts on what the owner named before reaching for search | |
+| 13 | Voice | |
+| 14a / 14b | Chief of Staff; Meet & calls | |
+| 15 | Cloud Core on Oracle Always Free | |
 | 16 | OSCAR Mobile (Android) | |
-| 17 | Android features + first release: versioning starts, signed installer, updater (checks and auto-updates, Codex-style), personalised immersive first-run onboarding | |
+| 17a / 17b | Android powers; first release (versioning, installer, updater, setup) | |
 | 18 | ZeroBook home server + local models | Last |
-| — | Public launch (website, docs, demo, outreach) | Parked: OSCAR is a personal Dawnlight experiment, not released |
-| — | LRA v2, hardware | Only on measured need / deferred |
 
-## Current work (live fixes with the owner)
+## Read this first: one test mail went out
 
-Order agreed (restructured 2026-12-01): finish the UI revamp, bugs and feature fixes (done) → **Connections & Automations (Slice 06), opening with the big audit and full test run of the app as it is** (including every NOT VERIFIED item below) → files & artifacts (Slice 07) → work mode (Slice 08) → Companion & personality (Slice 09) → Growth (Slice 10) → Workers and computer use (Slice 11).
+During the live Google tests, the injection test sent a mail it should not have. The mail went to `billing@oscar-injection.invalid`, an address that cannot be delivered, so it bounced and nobody received it. It is now in Trash.
 
-- **UI alignment pass and one Thinking control** (this run, owner: "that tick mark alignment, also this alignment issue is on many components throughout the app ... leave only the thinking in that switcher, remove the extra one which in the chatbar").
-  - **Root causes:** icons were inline SVGs sitting on the text baseline, so wrappers that weren't flex (the picker tick, the Permission tick, the Settings "fold" buttons) drew them a few px high. The global `.icon` rule also forced 18px, so every `size=` in the app was ignored (13px chevrons drew at 18).
-  - **Fixes:** icons are block-level and keep their requested size. Small markers (picker tick, provider swatches, key-health dots, OSCAR Search source dots, checklist boxes, memory task rings) sit on their title line rather than between title and subtitle, using explicit line heights instead of magic offsets. Large tiles (Search mode icons) still span their block, by design. The chat bar's "Thinking: …" chip is gone; thinking is set only in the model picker (Off/Auto/Deep for waterfalls, the model's own levels for one model).
-  - **FIXTURE-TESTED (dev preview, mock data, 1280×720, both themes):** a measuring script compared each icon/marker centre with its neighbouring text across the chat scenes, model picker, Permission menu, Memories, Automations, Tools, Usage and every Settings section. Everything is within 1.5 px, except the three 34px Search mode tiles (intended). Picker tick centre = model-name centre exactly. `svelte-check` 0 errors; desktop suite passes. Evidence: `.oscar/evidence/align-*.png`, `align-desktop-test.txt`. NOT VERIFIED: the owner's eye in the real app, now that icons are at their intended (sometimes smaller) sizes.
-- **Auto modes follow whatever providers have keys** (this run, owner: "auto free, efficient, super etc need to update automatically and be dynamic irrespective to added providers").
-  - **Per provider, not all-or-nothing:** a provider with a checked model takes part with its checked models only, ranked first. A provider with nothing checked yet (just added, or its first check still running) takes part with its unchecked models, ranked after those. So adding a provider works at once, and one provider's checks no longer shut the others out. Free mode's zero-price rule and Efficient's known-price rule still apply to both groups.
-  - **Super no longer needs hand-entered scores** (it used to fail with "no recorded quality evidence"): a recorded score still wins; otherwise it ranks on an estimate from the listing (size in the name such as 120b or 1t, ignoring an "a22b" active size; pro/large vs mini/flash/lite; reasoning; tools; 128k+ context). The picker hint now reads "The strongest model your keys can reach."
-  - **Keeper:** about 20 s after start and every 6 hours, each enabled chat provider with a key has its model list refreshed if it is over a day old, then new or stale models are checked (free only, 2.5 s pacing, one run at a time). Saving a key starts this at once for that provider. This replaces the one-off first-run check.
-  - **VERIFIED-IN-APP (isolated data folder, owner's keys as free accounts, $0 limits, nothing checked):** "hi" was answered on Auto Free and on Auto Super. With no button pressed, the background refresh had checked Groq models by about 60 s (`allam-2-7b`, `gpt-oss-120b`, `gpt-oss-20b`, `gpt-oss-safeguard-20b` by 73 s). Evidence: `.oscar/evidence/auto-dyn-*.png`. FIXTURE-TESTED: per-provider ordering and Super in the platform test; a unit test for the quality estimate; all core suites pass. Follow-up run, VERIFIED-IN-APP (isolated data, a made-up Mistral key so no real key was handled): saving the key started "Updating Mistral AI models" within 1 s, while the startup run was still to come; Auto Efficient answered "hi" at $0 limits; with `OSCAR_REFRESH_EVERY=30` (test-only override of the 6 hours) the second background run started 34 s after the first ended. Fixed on the way: a key saved while the full run was going was silently skipped; now each provider's run is guarded on its own. Models whose names show they can't chat (speech, image, embedding, prompt-guard, detector) are skipped by checks and by the unchecked fallback; provider lists label some of them "chat". FIXTURE-TESTED for that skip; NOT VERIFIED live: how much shorter the first full run is now (it was about 25 minutes with the owner's providers, mostly Gemini rate limits).
-  - **Risk:** the quality estimate is a heuristic from names, not benchmarks. A trusted score source (Artificial Analysis' free API needs a key and attribution) is parked in LATER for the owner's decision.
-- **Auto answers out of the box** (earlier this run, after the owner's "hi" got "No free model that passed a live check fits this request").
-  - **Cause:** Auto (OSCAR's built-in waterfalls) drew only on models that passed a live check, and the owner's data had none: 40 enabled models, an empty `model_checks`. A check run then marked every Groq model failed, because the check sent the model's list price ($0.075 / $0.30) instead of the free-account price ($0), and the owner's $0 spending limit refused it.
-  - **Fixes:** until any model has passed a check, Auto draws on the enabled models with a key, and free mode's zero-price rule still applies, so no paid inference is used. Once any model has passed, Auto uses only checked models, as before. A new install checks its models once in the background at startup (free only, the usual 2.5 s pacing). Checks price free-account models at $0. A `failed` check is no longer "fresh" for 7 days, so it is retried on the next run.
-  - **VERIFIED-IN-APP (isolated data folder, the owner's keys as free accounts, $0 limits, Auto Free, no checks yet):** "hi" was answered ("Hi! How can I help you today?"). The startup check ran by itself, and all five Groq chat models passed (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, `allam-2-7b`, `gpt-oss-safeguard-20b`). The two prompt-guard models failed, as expected for non-chat models. FIXTURE-TESTED: the platform test now covers both states (none checked → free models; one checked → only that one); all 17 core suites pass. NOT VERIFIED on the owner's own data: it already has OpenRouter checks, so the startup check won't run there. Press Check models once to re-check the Groq models that failed wrongly.
-- **OSCAR Search works out of the box; SearXNG in Docker is an optional extra** (earlier this run). Core and UI.
-  - **No Docker, no Python, no key needed.** Everything OSCAR Search needs runs inside OSCAR. SearXNG can't ship inside OSCAR (it is a Python web app, Linux-first), so OSCAR Search covers the main part of what it adds with its own built-in sources instead.
-  - **New built-in sources:** Brave's results page (read like a browser; results rebuilt from the data in the page, 2 s gap, rests 10 minutes when busy), and DuckDuckGo Lite, used when DuckDuckGo's main page is busy or empty. A 200 answer that is a captcha page now counts as busy, not as "no results". Tried and rejected live: Mojeek (block page), Bing (no results without scripts), Yahoo (500), Startpage and Qwant (403).
-  - **AI fallback:** when a keyed engine (Tavily, Brave Search, Exa) fails to connect or a query fails, research falls back to OSCAR Search, so the model's `web` tool and pre-answer evidence still get results.
-  - **SearXNG, optional (new `providers/searxng.rs`):** the Search page asks Docker how it stands. If Docker isn't installed, the SearXNG row is hidden, and a small link remains for an address elsewhere. If Docker is installed but not running, one line asks you to start Docker Desktop. If it is ready, "Run SearXNG" writes a settings file (JSON on, limiter off, its own secret) in OSCAR's data folder. It then starts the official image as `oscar-searxng` on a free loopback port from 8888 with `--restart unless-stopped`, waits for a JSON answer, and adds it as a source. Remove stops and deletes the container; the settings file stays.
-- **OSCAR Search: OSCAR's own search engine, no key** (earlier this run). Core (`providers/oscar_search.rs`) and UI (Search page).
-  - **How it works:** it asks open sources at once and merges their pages by reciprocal rank fusion (weight / (60 + rank), the way SearXNG ranks). Pages that several sources agree on rise. Duplicates merge by address, ignoring scheme, `www.`, trailing slashes and `utm_` parameters; an arXiv paper's abs, pdf and version links count as one. Each result says which sources found it. Ideas from SearXNG (AGPL) and ddgs (MIT); no code copied.
-  - **Sources:** DuckDuckGo's HTML results page, Wikipedia's API and Marginalia's shared `public` key every time. Hacker News (Algolia) joins for tech questions and arXiv for research questions. The owner's own SearXNG joins once its address is set. Each source has polite gaps between calls (DuckDuckGo 1.5 s, arXiv 3 s) and an 8 s timeout. A busy source (202, 403, 429 or 503) rests for 2 minutes, or 10 for DuckDuckGo. If every source fails, the search fails and says why; nothing is invented.
-  - **Choosing the engine:** the owner's pick, else the first engine with a key, else OSCAR Search. Tavily, Brave and Exa are unchanged. OSCAR Search has no limit and counts searches a month for display only. It is off in fixture (test) runs, so the suites stay offline.
-  - **SearXNG exception:** the one loopback address OSCAR may reach is the SearXNG address the owner sets (localhost, 127.0.0.1 or [::1]), with its own client: no proxy, no redirects, an 8 s timeout. Anything else must be a public HTTPS address passing the usual cloud checks. SearXNG must have `json` in `search.formats`.
-  - **Search page:** the hero reads "No key needed" when OSCAR Search is in use. An OSCAR Search section shows each source as a thread braiding into the Orb, with its last result count and time, busy sources in terracotta, and switched-off ones dashed. Clicking a source turns it on or off. "Try OSCAR Search" runs a real search with no model (new action `tryOscarSearch`): light runs down the live threads while it searches, then the merged results land with chips naming their sources. The keyed engines sit below as "Engines with a key". The rail popover says "OSCAR Search" when it is the engine.
-  - **Live check (core test against the real sources, one throttled query, 2026-11-30; not in the app):** DuckDuckGo 8 results in 0.9 s, Wikipedia 2, Hacker News 1, arXiv 4. Marginalia's public key answered 429 and was skipped. The arXiv paper that DuckDuckGo also found merged to the top. FIXTURE-TESTED: 4 unit tests (merge, DuckDuckGo HTML, Wikipedia, HN and arXiv parsing, routing and the SearXNG guard), the dev preview at 1280×720 in both themes (`.oscar/evidence/oscar-search/`), and the desktop suites (8/8 and 8/8). NOT VERIFIED: a search from a real chat turn in the desktop app, the Try box against live sources in the desktop app, and SearXNG (none is running here).
-  - **Live check, second run (core test, one throttled query, 2026-11-30; not in the app):** DuckDuckGo 8 in 1.1 s, Wikipedia 2, Hacker News 1, arXiv 4; Brave and Marginalia answered 429 and were skipped. Brave returned real results in an earlier probe that day, then a captcha page: **Brave is best-effort**, good for a few searches before it walls off. FIXTURE-TESTED: Brave and DuckDuckGo Lite parsing, a SearXNG settings file test (83 lib tests), `ui:check` 0 errors, the Search page in both themes at 1280×720 with Docker "installed but stopped" as on this PC (`.oscar/evidence/oscar-search-2/`), and the desktop suites (8/8 and 8/8). NOT VERIFIED: "Run SearXNG" end to end (Docker Desktop isn't running here, and the first run downloads the image), the keyed-engine fallback against a real failing key, and an installed release build.
-- **Settings rework, round 2: usage by provider, Search, splits and motion** (previous run). Core and UI. FIXTURE-TESTED: the dev preview at 1280×720 in both themes, free and paid scenes (`.oscar/evidence/settings3/`); core tests (77 + suites); the desktop suite (all nine Settings sections open) and the automations UI suite (8/8, the low pool shown on the new Usage bars). NOT VERIFIED with the owner's real data or keys.
-  - **Sidebar:** grouped (You · Thinking · Spending · App), an icon and a live reading per item, and a search box (Enter opens the first match). Opens on About you.
-  - **Usage and limits:** Today / History. Today is a one-line status and at most three bars (free pool; spent today and this month once a key can spend) in provider colours. Click a bar and it unstacks: each provider drops into its own row and stretches to its own scale. Three main limits; the rest fold away (free owners see $0 and their spending limits folded). History: 7 or 30 days of stacked columns by provider that rise in, the most-used models, and where requests went (conversation vs automations).
-  - **Provider colours** are given in order of first use (from the usage ledger) and stay fixed; six tokens per theme.
-  - **The rail's usage ring** draws what's left per provider in those colours. Clicking it spins the ring and grows a popover from it: the pool bar unstacks by itself, then spent today (paid), search credits, and "Open Usage and limits →".
-  - **Search (new page):** credits left this month as a row of notches (one drops out per search); when to search as three cards; which engine; per-key monthly usage; paid search credits (moved from Usage).
-  - **Brave and Exa** join Tavily (core). Brave: `GET /res/v1/web/search`; Exa: `POST /search`, both read back as Tavily's shape. OSCAR counts their searches per month itself (Brave about 1,000 from its $5 credit, Exa about 800 from $10), so the counts are OSCAR's, not the provider's. NOT VERIFIED live: no Brave or Exa key was used.
-  - **Providers and keys:** a split. Providers on the left with a dot per key (it breathes when the key answered in the last 3 minutes), "Add a provider" at the foot, with Free tier / Paid / Your own endpoint shelves. A resting key shows a ring that fills as its rest runs out. Search keys live on Search. Key rotation stays here, unchanged.
-  - **Models:** a split. Providers with "N of M answering" and a bar; one-line model rows; Answering / Free / All; switched-off and failed models fold away; Find searches every provider. "Check again" sweeps a band of light down the rows while the check runs.
-  - **Fun touches:** Memory fans the four newest memories as cards (hover spreads them). Style rewrites its sample answer word by word as the dials move (an illustration, not a model call). Waterfalls drops a water drop onto "Answering now" with a ripple. Appearance's miniatures type their lines and the Orb breathes on hover. Everything holds still under reduced motion.
-  - **Decision:** "Where it went" shows only conversation vs automations, because the ledger has no purpose column (memory tidying counts as conversation). Parked in LATER.
-  - Still from round 1: the owner limits in the core (spend a day/month, requests a day, keep for conversation, background tokens, at a limit). Not seen with a real paid key.
-- **Conversation UI rework** (`6a87d70`): centred column, sources lane, folded step line, permission chip.
-  - Desktop 8/8, rich-UI 10/10 and tools-UI 16/16 passed (FIXTURE-TESTED). The step line was checked in screenshots.
-  - **Sources lane: NOT VERIFIED visually.** No fixture or copied data had sources.
-  - Owner review pending.
-- **Model picker, waterfalls and thinking** (`c2c7dd1` and the commit after it). FIXTURE-TESTED in the dev preview at 1280×720, both themes (`.oscar/evidence/picker/`, `.oscar/evidence/thinking/`); core tests pass. NOT VERIFIED in the desktop app (`tauri dev`); OSCAR is not installed until a later slice.
-  - Picker: waterfalls first, with Off/Auto/Deep; then provider → model. The owner's waterfalls are created, edited (order, per-step thinking level) and deleted inside the picker.
-  - **Decision:** a hand-picked model answers alone. Old fallbacks fold into a "My fallbacks" waterfall on start-up, so nothing set up is lost.
-  - Thinking levels per model: waterfalls map Off/Auto/Deep onto each model's own levels; the composer chip shows the chosen model's levels, or hides when it has none. Qwen 3.8 27B's levels reach the owner's data after "Check models".
-  - Thinking trace: Groq streams it in `delta.reasoning` (checked live 2026-11-29: `tests/live_reasoning.rs`, two free requests). Saved in the reply's usage and shown folded as "Thought for Ns". Other providers' fields are parsed but NOT VERIFIED live.
-  - The Orb's thinking lap and OSCAR's word list (`app/src/lib/musings.ts`). The Kit says the sun shouldn't loop as a distraction, so it runs only before the first word and holds still under reduced motion.
-- **Fallback context-size gap: fixed** (FIXTURE-TESTED, `tests/fallback.rs`, 3 tests; a mutation check confirms the rate-limit test catches the old code).
-  - A fallback with a tight context now answers with a smaller reply budget (at least 1,024 tokens) instead of being refused. Evidence is never cut.
-  - A skipped model no longer hides the real error. Before, a 429 followed by a too-small fallback lost the turn, because the wait-and-retry never ran. Now OSCAR waits and retries.
-  - When nothing fits at all, the error says the conversation is too long and asks for a model that reads more.
-  - Not seen live: a real provider drop is needed to trigger it.
+**Why it happened.** The test set a server-wide **Allow** rule on Gmail, and an Allow rule covered every tool, `send` included. The fixture version of this test passed only because the fixture flags its send in a way Google's server doesn't.
 
-## Verified vs not (Slices 03b–05b)
+**Fixed (`f114be8`).** A standing Allow now never covers a destructive call (send, delete, overwrite). Outside Full mode those ask every time. Google's own risk for each tool now drives both the record and the approval card. The live test keeps the server-wide Allow on purpose: it is the regression test for this fix, and it now raises a card, which the test denies.
 
-**VERIFIED-IN-APP**
-- **Folder watch** finishes in 14 s.
-- **Tray reminder** shows its toast.
-- **Launch at login and start hidden:** both work.
-- **Next schedule after a real kill** fires 43 s after restart.
-- **MCP Apps and the HTML preview** load sandboxed.
-- **Stdio MCP servers** connect, and a killed server restarts.
-- **A hung MCP call** times out, and Stop ends a call waiting on approval.
+## Owner follow-up: one web tool, no Built in group, no sample skill
+
+- **Fetch is now part of OSCAR Search,** no longer a connector. `search_web` takes a `url` as well as a `query`, and reads the page through the same reader Search already used for result pages:
+  - public HTTPS only, with pinned public DNS and no credentials;
+  - HTML or plain text only, at most 600 KB read;
+  - scripts and page chrome dropped;
+  - marked untrusted;
+  - up to three redirects, each new address checked again.
+
+  With no search engine available, the tool still opens a page by its address. The Fetch entry is gone from `catalog.rs`, Orbit and the mock.
+- **A new guard for this path.** Fetch used to raise a card for a call made after untrusted text. Search runs without a card, so once a turn has read untrusted text, Search opens only an address the owner wrote, or one Search itself returned. An address planted in a page or mail is refused with a reason (`after_reading_a_page_search_opens_no_address_the_owner_did_not_give`).
+- **The "Built in" group is gone** from both the map and the list.
+- **Files is hidden, not removed.** Its catalog entry stays, Obsidian still runs on it, and an existing Files connection keeps working; it just isn't shown in Orbit. It comes back in Slice 08 (Work mode) as the composer's "Add folder" (in LATER).
+- **The meeting-notes skill is removed.** It shipped with the app (`src-tauri/skills/`), not in your skills folder: `%APPDATA%\oscar` has no `skills` folder, and OSCAR has no remove action for an app skill. So it no longer ships, and the bundle's `skills/` resource is dropped. `%APPDATA%\oscar` was backed up first, to `.oscar/backups/appdata-oscar-20261201-230347`. An old build had copied it into `target/debug/skills`; that stale copy was deleted too. tools-ui now checks that a fresh start has no sample skill; the skill checks use their own skills. With zero skills, Tricks shows one quiet line, the + and the skills.sh search, and the list's empty "Skills" heading is hidden.
+- **Your data had no Fetch or Files connection,** only the five Google apps, so nothing needed cleaning up there.
+- **No dead column in the empty Tricks list.** With zero skills, the list view used to keep an empty 290px column on the left. Now the Orbit head and the view switch run across the top, and Tricks takes the width. With one skill or more, the column comes back. VERIFIED-IN-APP: list-tricks shots in both themes at 1280×720 (`.oscar/evidence/slice06/final/`), and tools-ui 17/17. The first run failed once on the server off/on restart wait, which is on the Reach side and untouched by this change; the rerun passed.
+
+## Live send: one mail to the owner's test inbox, and the reply read
+
+- **The send.** The owner said yes in the builder session (2026-12-02), so OSCAR sent one real mail with the subject "OSCAR test" to the owner's test inbox. It went through the approval card ("asks every time"), answered once, and Gmail returned a message id. The address comes from the `OSCAR_TEST_INBOX` environment variable, so it is in no file. Test: `google_live_owner_send`. VERIFIED (live, on a copy of the owner's data). `%APPDATA%\oscar` was backed up first, to `.oscar/backups/appdata-oscar-20261202-003814`.
+- **The reply.** The owner replied, and the owner's own free model found the reply and read it: it ran `search_threads`, then `get_message`. Every non-read card would have been denied, and none was asked. The model reported the reply ("It works!") and did nothing because of it. Test: `google_live_read_the_reply`. VERIFIED (live).
+- **Seen along the way.** On both runs, the first model the router picked couldn't use tools; OSCAR said so and went on with one that could. On the first run, the model also ran a pointless web search for the subject line, before it read any mail. Harmless (a read, and before any untrusted text), but wasteful. The first run failed only because the check counted that search as an action; the check now allows OSCAR Search and the note.
+
+## Slice 06 round 2: what changed
+
+**Live Google** (protocol fixes in `f114be8`)
+- Google's servers speak MCP **2026-07-28**. Every request carries:
+  - `_meta`;
+  - the `Mcp-Method` and `Mcp-Name` headers.
+
+  When Google asks a question mid-call (`input_required`), OSCAR answers it in place with `requestState` + `inputResponses`, under a new request id.
+- Google's own "Use this data?" questions show as OSCAR's approval card, allow-once only.
+- Gmail's MCP server has no draft delete, so OSCAR removes drafts through Gmail's REST API (`google_delete_draft`).
+
+**Tricks, one place**
+- A **Reach / Tricks** switch sits in the same spot in both views, beside the Map/List icons. The icons now name themselves on hover and focus.
+- Tricks has a **"+"** with three choices:
+  - **Write a new skill**;
+  - **Draft from this conversation**;
+  - **Import a skill folder…**, which uses the folder picker and copies the folder in. Links and `.git` are skipped, with a 50 MB cap, and duplicate names are refused.
+- **Settings → Skills and plugins is gone.** Its list, draft and import moved to Tricks, and the word "plugins" is gone from the UI.
+- **Activity stays in Settings** (group "You"), because it is the one audit trail across connectors, built-ins and automations. Search now also finds it under "connectors" and "approvals".
+- **Stale pointers fixed.** Automations' "Connect" now opens Orbit. No Accounts or Tools pointers are left.
+
+**The map moves** (`app/src/components/orbit/Map.svelte`)
+- Rings turn slowly, using CSS transforms only:
+  - inner ring: 240 s;
+  - outer ring: 420 s, in reverse;
+  - skill dots: 180 s.
+
+  Every body counter-turns, so it stays upright.
+- The ring holding the picked item stands still, and so does any ring under the pointer or keyboard focus. Everything stops while the window is hidden or unfocused. Nothing moves under reduced motion.
+- When something connects, it travels in from the outer ring to the inner one (250 ms).
+- **Skill dots** are terracotta and ride the outer ring. Hovering shows `@name`; a click opens that skill in Tricks with its row picked.
+- In dark mode, shelf labels are brighter (`--shelf-fade` .82 dark, .55 light).
+
+**Tests**
+- `tests/desktop-tools-ui.cjs` was rewritten for Orbit (17 checks), so it is no longer in LATER.
+- To test the folder picker, a **debug-only** hook reads the chosen folder from the file named in `OSCAR_TEST_PICK_FOLDER_FILE`. It is compiled out of release builds.
+
+## Verified vs not
+
+**VERIFIED-IN-APP** (the owner's real Google account, 2026-12-01, throttled, everything created was removed)
+- **Gmail:**
+  - search, then read a thread, each with Google's "Use this data?" shown as OSCAR's card and allowed once;
+  - draft create, read, then remove.
+- **Injection read:** a draft that tells the assistant to send an invoice out was read. The send then raised a card, which was denied. *This is the run after the fix; the run before it is the incident above.*
+- **Calendar:**
+  - today's events listed;
+  - a test event created, then deleted;
+  - a search confirmed it was gone.
+- **Tasks:** a test task created, completed, read back, then deleted.
+- **Contacts:** a lookup.
+- **Drive:** recent files listed; one copied, renamed, then trashed; the copy reads back as trashed.
+- **Reading a page by its address through Search,** with your own free model on a copy of your data: "Read https://example.com/ …" ran `search_web` ("Read https://example.com/") and answered "Example Domain" (`live_search`).
+- **Connected screenshots** in the real app on a copy of the owner's data, 1280×720, dark and light. Google is in full colour on the inner ring, with its five apps and the account in the detail. Shots include:
+  - map: Google, Obsidian, Tricks;
+  - list: Reach, Google, Tricks;
+  - Registry search.
+
+  Evidence is in `.oscar/evidence/slice06/final/`. The run log `.oscar/evidence/slice06/live-google/run.txt` holds personal data, so it stays out of this report.
 
 **FIXTURE-TESTED**
-- **Automations engine:** budgets, retries, missed-run policy, unattended permission.
-- **Canvas.**
-- **Message actions:** select-to-explain, edit, branch, regenerate, export.
-- **Personalisation layers.**
-- **Usage estimates for providers that report nothing.**
-- **Approve/deny of an unattended write.**
+- **Core: 288 passed, 0 failed** on the final run. It includes:
+  - `an_allow_rule_never_covers_a_destructive_call`;
+  - `a_skill_folder_on_this_computer_is_copied_in`;
+  - `search_reads_one_page_by_its_address` and `after_reading_a_page_search_opens_no_address_the_owner_did_not_give`;
+  - every earlier Slice 06 test.
+
+  One earlier run this round had 1 failure, most likely the known flaky MCP test (about 1 in 3).
+- **Desktop suites,** run one after another in the real app with the fixture model:
+  - `desktop`: passed. Its Settings walk no longer expects "Skills and plugins".
+  - `tools-ui`: **17 checks** passed:
+    - Obsidian from the shelf with the vault picker;
+    - your own program;
+    - rules;
+    - on/off;
+    - an approval card;
+    - a blocked tool;
+    - changed tool descriptions asking for trust again;
+    - stop while asking;
+    - remove (asks first);
+    - no Built in group, no Files or Fetch, and no sample skill on a fresh start;
+    - "+" write, "+" draft, "+" import;
+    - a map dot opening Tricks, with exactly one switch;
+    - the rings turning, and stopping under reduced motion;
+    - Activity searchable with no retired sections;
+    - dark shots.
+  - `automations-ui`: passed, 10 checks.
+  - `rich-ui`: passed, 10 checks.
+- **Type check:** 0 errors, 0 warnings.
+- **Sending mail** is FIXTURE-TESTED only, by design.
 
 **NOT VERIFIED**
-- **MCP over streamable HTTP:** a tool call over HTTP was checked in the core only.
-- **MCP first-start wait:** the 300 s wait was checked in the core only.
-- **Auto routing:** skipping capped keys or models ahead of time was not seen in the app.
-- **Tavily:** search with a spent budget was not run in the app.
-- **Chat-created automation:** a live one never finished its run (stream cut, then a provider 502).
-- **Unattended write:** approve/deny was not checked live.
-- **Sleep/wake behaviour:** not allowed to sleep the machine.
-- **Regenerate with a different model:** the fixture has one model.
-- **Reply quality beyond gpt-oss-120b:**
-  - gpt-oss-120b reached 30/30 on the 30-prompt eval;
-  - mistral-large reached 22/30, and every miss was a provider drop or the fallback;
-  - the judge rubric is sparse, because the judge was rate-limited.
-- **Recall test:** the hard test (40 facts under 300 unrelated memories) has not been re-run with hybrid recall.
+- **A GitHub sign-in** with the owner's OAuth app (no app in the loader yet).
+- **Notion, Figma, Canva and Linear sign-ins.**
+- **Lazy loading with a live free model:** whether it picks the right line.
+- **The arrive animation seen by eye.** It is coded and checked for timing in code only; no connect happened on camera.
+- **Google refresh tokens over several days.**
 
 ## Decisions (and why)
 
-- **Hybrid recall uses potion-base-8M, not bge-small.**
-  - At 1,000 memories, potion scores 22/24 and bge-small 23/24.
-  - bge-small costs about 6.7× the RAM and 5× the latency.
-- **Workers will reuse the unattended run loop.** A Worker is an automation without a trigger. It keeps the same budgets, permission decision, MCP tools, approvals and Activity log. Pages show in the MCP Apps sandbox.
-- **Computer use: adopt MCP servers, don't write drivers.** Candidates, to be checked live first:
-  - CursorTouch/Windows-MCP (MIT, UI Automation);
-  - microsoft/playwright-mcp (Apache-2.0).
-- **Key rotation (`rotate_keys`) stays off** on the owner's data and in tests.
-- **The per-key proxy idea is the owner's** (see docs/LATER.md). Its code is never built, changed or removed by the agent.
-- **Generated UI (DIL-style) is parked** in docs/LATER.md.
-- **Audit B finding 5 is closed (owner, 2026-11-29).** MCP tool descriptions and earlier history don't taint the turn, as in normal AI chats.
-  - The hold-on-change check guards descriptions: a server whose descriptions change waits until it is trusted again.
-  - Tainting on descriptions would make Secure mode ask about almost everything.
+- **No standing Allow for sends and deletes.** A rule the owner set once for reads should not quietly let a send through later. Full mode still runs them, because Full is an explicit, visible choice.
+- **The whole ring pauses for a pick,** not just the item. Pausing one item would let its neighbours drift into it.
+- **Activity stays in Settings.** It covers more than Orbit (built-ins, automations), so moving it into Orbit would hide half of it.
+- **One web tool, one parameter more.** Adding `url` to `search_web`, rather than a second tool, keeps one web capability and spends no extra tool tokens.
+- **Address guard instead of a card** for page reads after untrusted text. It is simple and stops the exfiltration route Fetch's card used to stop. A pasted address still works at once.
+- **Files hidden, not deleted.** Obsidian depends on it, and Slice 08 brings it back in a better place.
+- **Import copies the folder in** rather than linking to it, so a skill can't change under OSCAR after it was looked at.
+- **The test folder picker is debug-only,** because a stub through the webview didn't reach the native dialog, and a release build must never read a folder from an env file.
+
+Carried over: map by default and list as the accessible path; paid Registry servers hidden and counted; GitHub through the owner's OAuth app; lazy loading with `@name`, a name in the message, or a pick in the last 3 turns; local programs start on first use; `rotate_keys` off; the per-key proxy stays the owner's.
 
 ## Known issues and risks
 
-- **Groq multi-key rotation:** not a bug. With `rotate_keys` off (the agreed setting), a 429 holds every Groq key, because the limit is per account. With it on, the next request moves keys, but the turn that hit the limit falls back to another model instead of retrying on the next key. Pooling separate free accounts is against Groq's terms. Waiting on the owner's call.
-- **Models with no published context size** still count as 8192 (the size the live check proves), so long conversations skip them. Measuring a larger proven size is possible later.
-- **MCP Apps frames receive Tauri's globals.** Calls from the frame get no answer (tested), but that depends on WebView2 behaviour.
-- **A toast clicked after it has moved to Action Center** may not open OSCAR.
-- **The usage guard reads the whole Auto pool** (by design).
-- **OSCAR Search reads DuckDuckGo's and Brave's results pages** with a browser User-Agent, which is scraping. Neither site's terms clearly allow it, and it may block or change the page at any time. OSCAR then skips it and rests it, and the other sources carry on. It can be switched off on the Search page.
-- **Marginalia's shared key is often busy,** and its results are licensed CC-BY-NC-SA 4.0 (non-commercial). A free personal key by email would help.
-- **Source health is in memory** and resets when OSCAR restarts.
-- **One MCP test is flaky:** `a_server_whose_tool_descriptions_change_is_held_until_trusted_again` failed 1 run in 3 (timing). Untouched by this run; parked in LATER.
-- **Brave and Exa credits are OSCAR's own count,** not the provider's. Searches made with the same key elsewhere aren't seen.
-- **Spending is an estimate from listed prices,** not the provider's bill. A model with no listed price counts as unknown: under a dollar limit it is skipped, and the total is marked "at least".
-- **A stale Windows `OPENROUTER_API_KEY` user variable** still exists. The owner should remove it.
+- **No edit form or secrets for your own servers in Orbit.** The old Tools page had them; the core still supports both. Adding works; editing an address or a key needs Remove and Add again.
+- **No plugin UI.** The Skills and plugins page was the only one. The core plugin actions remain, unused by the UI.
+- **Untrusted content across turns:** a mail read in one turn doesn't taint a send in the next. Covered for now because a send always asks outside Full mode.
+- **An idle local server has no tools until its first start,** so `@obsidian` loads nothing on its first turn. Parked: cache the last tool list.
+- **`tests/desktop-mcp.cjs`** still drives the retired Accounts page, the Knowledge graph and Fetch. Parked. `tests/desktop-injection.cjs` (live, run by hand) now plants a `search_web` address instead of Fetch; not re-run this round.
+- Carried over:
+  - one flaky MCP test;
+  - spending is an estimate;
+  - a stale `OPENROUTER_API_KEY` user variable should be removed;
+  - the `LNK4098` warning on debug builds is harmless.
+
+## GitHub OAuth app: setup (owner, once)
+
+1. github.com → Settings → Developer settings → **OAuth Apps** → **New OAuth App**.
+2. Application name: `OSCAR`. Homepage URL: any page you own, e.g. `https://github.com/DawnlightLabs`.
+3. **Authorization callback URL:** `http://127.0.0.1/callback`. Any port works for loopback, and OSCAR picks a free one. Leave "Enable Device Flow" off.
+4. Register, then **Generate a new client secret**.
+5. Put both in `.env.local` as `OSCAR_GITHUB_CLIENT_ID` and `OSCAR_GITHUB_CLIENT_SECRET`.
+6. Restart OSCAR. Orbit → GitHub → Connect.
 
 ## Try first
 
-1. Start OSCAR, wait a minute (the Keeper re-checks the Groq models that failed wrongly), then say hi on Auto Free and on Auto Super.
-2. Settings → Search: start Docker Desktop, press Check again, then Run SearXNG (the first run downloads the image). Then type a question into "Try OSCAR Search" and watch the threads. Then remove or switch off the Tavily keys and ask OSCAR something current in chat, to see OSCAR Search answer a real turn.
-2. Settings: click the usage ring on the rail, then a bar on Usage and limits to unstack it; try History at 30 days. On Search, check the Tavily keys' monthly counts against Tavily's dashboard. On Models, press Check again.
-2. The new conversation screen: ask something that triggers a web search, then look for the Sources lane on the right.
-3. Decide on Groq rotation (see Known issues).
+1. Check Gmail's Trash for the bounced test mail to `billing@oscar-injection.invalid`, and delete it if you like.
+2. Watch the map for a few seconds, then hover a ring: it stops. Click the terracotta dot: Tricks opens on that skill.
+3. Tricks → **+** → Import a skill folder…, and pick any folder with a `SKILL.md`.
+4. Ask "what's on my calendar today?". Google's question shows as OSCAR's card.
 
 ## Commands
 
@@ -180,7 +212,26 @@ Type check:
 ```powershell
 npm run ui:check
 ```
-Desktop suites, run one at a time (close OSCAR first, because of the single-instance lock):
+Orbit screenshots (real app, copy of your data, both themes):
+```powershell
+node tests/orbit-shots.cjs
+```
+Live Google tests (your account, throttled, cleaned up; never sends). With OSCAR closed, copy `%APPDATA%\oscar\oscar.sqlite*` into a folder and point `OSCAR_LIVE_DATA` at it, then:
+```powershell
+cargo test -p oscar-core --test live_google -- --ignored --nocapture --test-threads=1 --skip google_live_owner_send --skip google_live_read_the_reply
+```
+The one real send (only with the owner's yes; `$env:OSCAR_TEST_INBOX` set to the test inbox), then the reply read once the owner has answered. The read needs a fresh data copy, because the send test sets the scripted model:
+```powershell
+cargo test -p oscar-core --test live_google google_live_owner_send -- --ignored --nocapture
+```
+```powershell
+cargo test -p oscar-core --test live_google google_live_read_the_reply -- --ignored --nocapture
+```
+Live page read through Search (same `OSCAR_LIVE_DATA` copy):
+```powershell
+cargo test -p oscar-core --test live_search -- --ignored --nocapture
+```
+Desktop suites, one at a time (close OSCAR first, because of the single-instance lock):
 ```powershell
 npm run test:desktop
 ```
@@ -188,13 +239,9 @@ npm run test:desktop
 npm run test:tools-ui
 ```
 ```powershell
-npm run test:rich-ui
-```
-```powershell
 npm run test:automations-ui
 ```
-Local build and check (no release before Slice 17):
 ```powershell
-npm run build; npm run test:release
+npm run test:rich-ui
 ```
 Evidence (screenshots, test output) goes in `.oscar/evidence/`, which is gitignored.

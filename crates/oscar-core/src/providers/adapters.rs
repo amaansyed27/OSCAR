@@ -38,6 +38,20 @@ pub fn rate_limited(error: &anyhow::Error) -> Option<&RateLimited> {
     error.downcast_ref::<RateLimited>()
 }
 
+/// A provider that dropped a stream or answered 5xx before anything reached the owner: worth
+/// another try after a moment, on any route that fit.
+#[derive(Debug)]
+pub struct Transient(pub String);
+impl std::fmt::Display for Transient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Transient {}
+/// Rounds of retrying routes that failed for a passing reason, and the pause before each.
+const TRANSIENT_ROUNDS: u64 = 2;
+const TRANSIENT_PAUSE: u64 = 2;
+
 fn st<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
@@ -428,7 +442,7 @@ async fn request(
         }
     };
     let headers = auth::headers(platform, &target.provider, &key, &url, &body).await?;
-    let response = tokio::select! {_=cancel.cancelled()=>return Err(anyhow!("Stopped")),r=client.post(&url).headers(headers).json(&body).send()=>r.map_err(|_|anyhow!("{} could not be reached.",target.provider.name))?};
+    let response = tokio::select! {_=cancel.cancelled()=>return Err(anyhow!("Stopped")),r=client.post(&url).headers(headers).json(&body).send()=>r.map_err(|_|anyhow::Error::from(Transient(format!("{} could not be reached.",target.provider.name))))?};
     let status = response.status().as_u16();
     let retry = response
         .headers()
@@ -478,10 +492,12 @@ async fn request(
         } else {
             match status { 429=>format!("Rate limited; retry after {retry} seconds. No quota-evading key rotation was attempted."),401|403=>"Check this credential and its product access.".into(),_=>"The request was not completed.".into() }
         };
-        return Err(anyhow!(
-            "{} returned HTTP {status}. {reason}",
-            target.provider.name
-        ));
+        let said = format!("{} returned HTTP {status}. {reason}", target.provider.name);
+        return Err(if status >= 500 {
+            Transient(said).into()
+        } else {
+            anyhow!(said)
+        });
     }
     Ok((response, cid, row))
 }
@@ -556,6 +572,11 @@ pub async fn stream_with(
     let mut recovered = false;
     let mut waited = 0;
     let mut restarted = false;
+    // Routes that fit and failed for a passing reason, retried after a pause.
+    let mut transient_rounds = 0;
+    let mut retry: Vec<(Target, bool)> = vec![];
+    let mut charged: f64;
+    let mut pausing = String::new();
     let all = || -> std::collections::VecDeque<_> {
         targets
             .iter()
@@ -582,9 +603,27 @@ pub async fn stream_with(
                     routes = all();
                     continue;
                 }
+                // A dropped stream or a 5xx, and every other route was refused (too small, too
+                // dear): the routes that fit were fine a moment ago, so try them again.
+                // Only those routes are retried, never one that failed for a lasting reason.
+                _ if !retry.is_empty()
+                    && last.downcast_ref::<Transient>().is_some()
+                    && transient_rounds < TRANSIENT_ROUNDS =>
+                {
+                    transient_rounds += 1;
+                    let seconds = TRANSIENT_PAUSE * transient_rounds;
+                    waiting(&pausing, seconds);
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(anyhow!("Stopped")),
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(seconds)) => {}
+                    }
+                    routes = retry.drain(..).collect();
+                    continue;
+                }
                 _ => return Err(last),
             }
         };
+        charged = 0.;
         let mut prompt = messages.clone();
         if concise {
             if let Some(system) = prompt
@@ -639,7 +678,8 @@ pub async fn stream_with(
                 continue;
             }
             if spending_ceiling.is_none() {
-                reserved_cost += cost.unwrap_or(0.);
+                charged = cost.unwrap_or(0.);
+                reserved_cost += charged;
             }
         }
         if let Some(ceiling) = spending_ceiling {
@@ -658,6 +698,7 @@ pub async fn stream_with(
                 }
                 continue;
             }
+            charged = cost;
             reserved_cost += cost;
         }
         attempts += 1;
@@ -671,6 +712,12 @@ pub async fn stream_with(
         let (response, cid, row) = match response {
             Ok(v) => v,
             Err(e) => {
+                if e.downcast_ref::<Transient>().is_some() {
+                    // Nothing was sent back, so nothing was spent: this attempt is refunded.
+                    reserved_cost -= charged;
+                    pausing = target.provider.name.clone();
+                    retry.push((target, concise));
+                }
                 last = e;
                 continue;
             }
@@ -695,17 +742,38 @@ pub async fn stream_with(
         loop {
             let next = tokio::select! {_=cancel.cancelled()=>return Err(anyhow!("Stopped")),b=stream.next()=>b};
             let Some(bytes) = next else { break };
-            let bytes = bytes.map_err(|_| {
-                anyhow!(
-                    "Stream interrupted. Partial reply is saved; no other model was mixed into it."
-                )
-            })?;
+            let bytes = match bytes {
+                Ok(b) => b,
+                // Nothing reached the owner yet: another route (or this one again) can answer.
+                Err(_) if content.is_empty() && calls.is_empty() => {
+                    last = Transient(format!("{} dropped the stream.", target.provider.name)).into();
+                    let _ = platform.ledger_close(row, &json!({}), 0);
+                    reserved_cost -= charged;
+                    pausing = target.provider.name.clone();
+                    retry.push((target, concise));
+                    continue 'routes;
+                }
+                Err(_) => {
+                    return Err(anyhow!(
+                        "Stream interrupted. Partial reply is saved; no other model was mixed into it."
+                    ))
+                }
+            };
             let events = match decoder.push(&bytes) {
                 Ok(events) => events,
                 // Nothing reached the owner yet: one more try costs only a moment.
                 Err(e) if content.is_empty() && calls.is_empty() && !restarted => {
                     restarted = true;
+                    let _ = platform.ledger_close(row, &json!({}), 0);
+                    reserved_cost -= charged;
                     routes.push_front((target.clone(), concise));
+                    last = e;
+                    continue 'routes;
+                }
+                // It failed again before a word (often the provider's own error, such as a
+                // quota): move on to the next route, but never retry this one.
+                Err(e) if content.is_empty() && calls.is_empty() => {
+                    let _ = platform.ledger_close(row, &json!({}), 0);
                     last = e;
                     continue 'routes;
                 }
@@ -756,7 +824,19 @@ pub async fn stream_with(
             return Err(last);
         }
         let calls = tools::finish(calls);
-        if !done || (content.is_empty() && calls.is_empty()) {
+        if content.is_empty() && calls.is_empty() {
+            last = Transient(format!(
+                "{} ended its reply before a word.",
+                target.provider.name
+            ))
+            .into();
+            let _ = platform.ledger_close(row, &json!({}), 0);
+            reserved_cost -= charged;
+            pausing = target.provider.name.clone();
+            retry.push((target, concise));
+            continue 'routes;
+        }
+        if !done {
             return Err(anyhow!(
                 "Reply ended before completion. Partial reply is saved."
             ));

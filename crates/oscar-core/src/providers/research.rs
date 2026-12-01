@@ -140,7 +140,10 @@ pub async fn research(
         }
     }
     // Extract a bounded number of public pages with pinned public DNS and no credentials.
-    let jobs=sources.iter().take(4).map(|source|{let url=st(source,"url").to_owned();let cancel=cancel.clone();async move{let safe=url.split('?').next().unwrap_or(&url);let client=network::client_for(safe).await.ok()?;let response=tokio::select!{_=cancel.cancelled()=>return None,r=client.get(&url).header("User-Agent","OSCAR/0.4 source verification").send()=>r.ok()?};if !response.status().is_success()||!response.headers().get("content-type").and_then(|h|h.to_str().ok()).is_some_and(|h|h.contains("text/html")||h.contains("text/plain")){return None}let bytes=network::bounded(response,600000).await.ok()?;let html=String::from_utf8_lossy(&bytes);let no_scripts=re(r"(?is)<(?:script|style|nav|footer)[^>]*>.*?</(?:script|style|nav|footer)>").replace_all(&html," ");let text=re(r"(?s)<[^>]+>").replace_all(&no_scripts," ");let text=re(r"\s+").replace_all(&text," ");Some(truncate(&text,3500))}}).collect::<Vec<_>>();
+    let jobs = sources.iter().take(4).map(|source| {
+        let url = st(source, "url").to_owned();
+        async move { read_page(&url, 3500, cancel).await }
+    });
     for (index, page) in futures_util::future::join_all(jobs)
         .await
         .into_iter()
@@ -187,6 +190,38 @@ pub async fn research(
         warnings,
     })
 }
+/// One public page as plain text: pinned public DNS, no credentials, HTML or plain text only,
+/// 600 KB read at most, scripts and page chrome dropped, cut to `chars`. The text is untrusted.
+pub async fn read_page(url: &str, chars: usize, cancel: &CancellationToken) -> Option<String> {
+    // Up to three redirects, each new address checked again as a public HTTPS host.
+    let mut url = url.to_owned();
+    let mut hops = 0;
+    let response = loop {
+        let safe = url.split('?').next().unwrap_or(&url).to_owned();
+        let client = network::client_for(&safe).await.ok()?;
+        let response = tokio::select! {
+            _ = cancel.cancelled() => return None,
+            r = client.get(&url).header("User-Agent", "OSCAR/0.5 (OSCAR Search)").send() => r.ok()?,
+        };
+        if !response.status().is_redirection() || hops == 3 {
+            break response;
+        }
+        let next = response.headers().get("location").and_then(|h| h.to_str().ok())?;
+        url = reqwest::Url::parse(&url).ok()?.join(next).ok()?.to_string();
+        hops += 1;
+    };
+    let kind = response.headers().get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("");
+    if !response.status().is_success() || !(kind.contains("text/html") || kind.contains("text/plain")) {
+        return None;
+    }
+    let bytes = network::bounded(response, 600_000).await.ok()?;
+    let html = String::from_utf8_lossy(&bytes);
+    let no_scripts = re(r"(?is)<(?:script|style|nav|footer)[^>]*>.*?</(?:script|style|nav|footer)>").replace_all(&html, " ");
+    let text = re(r"(?s)<[^>]+>").replace_all(&no_scripts, " ");
+    let text = re(r"\s+").replace_all(&text, " ");
+    Some(truncate(text.trim(), chars))
+}
+
 pub fn ground_links(answer: &str, sources: &[Value]) -> String {
     let allowed: std::collections::HashSet<_> = sources.iter().map(|s| st(s, "url")).collect();
     let linked =

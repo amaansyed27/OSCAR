@@ -42,6 +42,12 @@ pub struct Runtime {
     /// Skills shipped with the app, if the surface has a folder for them.
     pub(crate) app_skills: Mutex<Option<PathBuf>>,
     pub automations: crate::automations::engine::Automations,
+    /// The one sign-in under way: its connection and how to stop it.
+    pub(crate) signing: Mutex<Option<(String, CancellationToken)>>,
+    pub(crate) sign_in_wait: Mutex<Duration>,
+    /// Each finished sign-in: (connection, connected, problem). A turn waiting on a Connect
+    /// card listens here.
+    pub(crate) signed: tokio::sync::broadcast::Sender<(String, bool, String)>,
     /// When this Runtime opened (unix seconds), for the session usage window.
     pub opened: i64,
 }
@@ -74,7 +80,7 @@ impl Runtime {
         let store = Arc::new(Mutex::new(store));
         let platform = Platform::new(&root, store.clone())?;
         let reader = Arc::new(Mutex::new(Store::reader(file)?));
-        Ok(Arc::new_cyclic(|me| Self {
+        let runtime = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             reader,
             store,
@@ -92,8 +98,21 @@ impl Runtime {
             connects: Default::default(),
             app_skills: Mutex::new(None),
             automations: Default::default(),
+            signing: Mutex::new(None),
+            sign_in_wait: Mutex::new(crate::accounts::loopback::SIGN_IN_WAIT),
+            signed: tokio::sync::broadcast::channel(8).0,
             opened: chrono::Utc::now().timestamp(),
-        }))
+        });
+        let _ = runtime.mcp.vault.set(runtime.store.clone());
+        *runtime.mcp.google_at.lock().unwrap() = runtime.platform.google_endpoints();
+        *runtime.mcp.google_client.lock().unwrap() = runtime.platform.google_client();
+        *runtime.mcp.github_client.lock().unwrap() = runtime.platform.github_client();
+        let me = runtime.me.clone();
+        let _ = runtime.mcp.google_ask.set(std::sync::Arc::new(move |who, key, message, choices| {
+            let me = me.clone();
+            Box::pin(async move { me.upgrade()?.answer_google(who, key, message, choices).await })
+        }));
+        Ok(runtime)
     }
     /// Keeps learning and compacting until shutdown. Spawn this once.
     pub async fn run(self: Arc<Self>) {
@@ -346,7 +365,9 @@ impl Runtime {
             Action::McpServers => self.mcp_overview().await,
             Action::Connectors => Ok(json!({
                 "connectors": crate::catalog::CONNECTORS,
+                "shelf": crate::catalog::SHELF,
                 "runtimes": crate::catalog::runtimes(),
+                "githubReady": self.mcp.github_ready(),
             })),
             Action::AddConnector(c) => {
                 let server = crate::catalog::server(&c.id, &c.name, c.folder.as_deref())?;
@@ -380,6 +401,17 @@ impl Runtime {
             Action::SaveMcpServer(form) => self.save_server(form).await,
             Action::RemoveMcpServer(name) => self.remove_server(name).await,
             Action::TrustMcpServer(name) => self.trust_server(name).await,
+            Action::Connections => self.connections().await,
+            Action::ConnectAccount(form) => self.connect_account(form).await,
+            Action::CancelSignIn => {
+                self.cancel_sign_in();
+                self.connections().await
+            }
+            Action::DeclineConnect(turn) => {
+                let _ = self.signed.send((format!("decline:{turn}"), false, "The owner said not now.".into()));
+                self.connections().await
+            }
+            Action::RevokeConnection(id) => self.revoke_connection(id).await,
             Action::UsagePool => {
                 let platform = self.platform.clone();
                 let (pool, spending) = tokio::task::spawn_blocking(move || {
@@ -399,6 +431,10 @@ impl Runtime {
                 Ok(json!({"pool": pool, "spending": spending, "windows": windows, "history": history, "breakdown": breakdown,
                     "windowsLabel": "OSCAR's own windows, counted from its ledger, not the providers' windows"}))
             }
+            Action::DescribeAutomation(d) => self.describe_automation(d).await,
+            Action::AutomationThread(id) => self.automation_thread(id).await,
+            Action::AutomationDay => self.automation_day().await,
+            Action::AutomationSuggestions => self.automation_suggestions().await,
             Action::Automations => Ok(json!({
                 "automations": self.read(|s| s.automations()).await?,
                 "running": self.automations.running_now(),
@@ -428,7 +464,7 @@ impl Runtime {
                 Ok(json!({"now": self.now().to_rfc3339()}))
             }
             Action::ToolBudget(ask) => {
-                let o = self.mcp_offer(&ask).await;
+                let o = self.mcp_offer(&ask, true).await;
                 Ok(
                     json!({"before": o.before, "after": o.after, "sent": o.specs.len(), "held": o.held.keys().collect::<Vec<_>>()}),
                 )
@@ -452,6 +488,11 @@ impl Runtime {
                 output(self.skills().await)
             }
             Action::DraftSkill => self.draft_skill().await,
+            Action::SearchSkills(q) => self.search_skills(q).await,
+            Action::GoogleApps => self.google_apps().await,
+            Action::SearchRegistry(q) => crate::catalog::search_registry(&q).await,
+            Action::InstallSkill(form) => self.install_skill(form).await,
+            Action::ImportSkill(folder) => self.import_skill(folder).await,
             Action::SaveSkill(form) => {
                 self.save_skill(form).await?;
                 output(self.skills().await)

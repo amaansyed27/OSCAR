@@ -47,6 +47,8 @@ pub enum Transport {
     },
     /// A server reached over streamable HTTP.
     Http { url: String },
+    /// A server OSCAR runs itself, for a connected account ("google").
+    Builtin { name: String },
 }
 
 /// One server as the owner configured it. Secret values never leave the store; only names.
@@ -63,6 +65,9 @@ pub struct Server {
     /// Longest one call may take, in seconds (1 to 600). Unset means 60.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<u64>,
+    /// The connection that signs this server in (OAuth), if it uses one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 fn yes() -> bool {
     true
@@ -183,6 +188,18 @@ struct Slot {
 #[derive(Default)]
 pub struct Mcp {
     slots: Mutex<HashMap<String, Slot>>,
+    /// Where signed-in servers keep their sealed tokens.
+    pub(crate) vault: std::sync::OnceLock<Arc<Mutex<crate::store::Store>>>,
+    /// Where Google is (a local fake in tests).
+    pub(crate) google_at: Mutex<Option<crate::accounts::google::Endpoints>>,
+    /// The owner's Google OAuth client, from the loader.
+    pub(crate) google_client: Mutex<Option<crate::accounts::google::Client>>,
+    /// Connectors picked lately, with the turns their tools stay loaded.
+    kept: Mutex<HashMap<String, u32>>,
+    /// The owner's GitHub OAuth app, from the loader.
+    pub(crate) github_client: Mutex<Option<crate::accounts::oauth::Preset>>,
+    /// Shows Google's own approval questions in OSCAR's approval UI.
+    pub(crate) google_ask: std::sync::OnceLock<crate::accounts::google::Asker>,
 }
 
 impl Mcp {
@@ -329,7 +346,7 @@ impl Mcp {
         if !server.enabled {
             return Ok(None);
         }
-        let outcome = tokio::time::timeout(CONNECT_WAIT, open(&server, &secrets))
+        let outcome = tokio::time::timeout(CONNECT_WAIT, self.open(&server, &secrets))
             .await
             .unwrap_or_else(|_| {
                 Err(anyhow!(
@@ -473,6 +490,106 @@ impl Mcp {
     }
 }
 
+impl Mcp {
+    /// A local program waits to be started until a turn picks it (or a call needs it).
+    pub fn idle(&self, server: Server) {
+        let mut slots = self.slots.lock().unwrap();
+        let slot = slots.entry(server.name.clone()).or_default();
+        slot.state = if server.enabled { "idle" } else { "off" }.into();
+        slot.server = Some(server);
+    }
+    pub fn idle_servers(&self) -> Vec<String> {
+        let slots = self.slots.lock().unwrap();
+        slots.iter().filter(|(_, s)| s.state == "idle").map(|(n, _)| n.clone()).collect()
+    }
+    /// A picked connector stays loaded for the next few turns.
+    pub fn keep(&self, name: &str) {
+        self.kept.lock().unwrap().insert(name.to_owned(), crate::offer::KEEP_TURNS);
+    }
+    pub fn kept(&self) -> Vec<String> {
+        self.kept.lock().unwrap().keys().cloned().collect()
+    }
+    /// One turn passed.
+    pub fn tick(&self) {
+        self.kept.lock().unwrap().retain(|_, n| {
+            *n -= 1;
+            *n > 0
+        });
+    }
+    /// The registered app a server's sign-in needs, if any. GitHub without one isn't set up here.
+    pub(crate) fn preset(&self, url: &str) -> Result<Option<crate::accounts::oauth::Preset>> {
+        if !crate::accounts::oauth::is_github(url) {
+            return Ok(None);
+        }
+        self.github_client
+            .lock()
+            .unwrap()
+            .clone()
+            .map(Some)
+            .ok_or_else(|| anyhow!("GitHub is not set up on this machine."))
+    }
+    pub(crate) fn github_ready(&self) -> bool {
+        self.github_client.lock().unwrap().is_some()
+    }
+    fn vault(&self) -> Result<Arc<Mutex<crate::store::Store>>> {
+        self.vault
+            .get()
+            .cloned()
+            .ok_or_else(|| anyhow!("Connections aren't ready yet."))
+    }
+    async fn open(
+        &self,
+        server: &Server,
+        secrets: &[(String, String)],
+    ) -> Result<(Client, Vec<Tool>, String)> {
+        match (&server.transport, &server.account) {
+            (Transport::Builtin { name }, _) if crate::accounts::google::is_product(name) => {
+                use crate::accounts::google::{self, Endpoints, Google, Handler};
+                use rmcp::ServiceExt;
+                let vault = self.vault()?;
+                let client = self
+                    .google_client
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .ok_or_else(|| anyhow!("Google is not set up on this machine."))?;
+                let at = self.google_at.lock().unwrap().clone().unwrap_or_else(Endpoints::google);
+                let g = Google::new(vault.clone(), client, at)?;
+                let first = google::accounts(&vault.lock().unwrap()).into_iter().next().map(|a| a.id);
+                let tools = g.list_tools(name, first.as_deref()).await?;
+                let ask = self.google_ask.get().cloned().unwrap_or_else(|| {
+                    Arc::new(|_, _, _, _| Box::pin(async { None }) as std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>)
+                });
+                let handler = Handler { google: g, server: name.clone(), tools, ask };
+                let (here, there) = tokio::io::duplex(1 << 20);
+                tokio::spawn(async move {
+                    if let Ok(running) = handler.serve(there).await {
+                        let _ = running.waiting().await;
+                    }
+                });
+                let client = client_config().serve(here).await?;
+                finish(client).await
+            }
+            (Transport::Builtin { name }, _) => Err(anyhow!("OSCAR has no built-in server called {name}.")),
+            (Transport::Http { url }, Some(account)) => {
+                use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+                let http = reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(server.call_wait())
+                    .build()?;
+                let preset = self.preset(url)?;
+                let auth = crate::accounts::oauth::client(self.vault()?, account, url, preset.as_ref(), http).await?;
+                let config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
+                let client = client_config()
+                    .serve(StreamableHttpClientTransport::with_client(auth, config))
+                    .await?;
+                finish(client).await
+            }
+            _ => open(server, secrets).await,
+        }
+    }
+}
+
 async fn open(
     server: &Server,
     secrets: &[(String, String)],
@@ -503,7 +620,12 @@ async fn open(
                 .serve(StreamableHttpClientTransport::with_client(http, config))
                 .await?
         }
+        Transport::Builtin { .. } => unreachable!("built-in servers open through Mcp::open"),
     };
+    finish(client).await
+}
+
+async fn finish(client: Client) -> Result<(Client, Vec<Tool>, String)> {
     let tools = client.list_all_tools().await?;
     let reports = client
         .peer_info()
@@ -769,5 +891,25 @@ mod apps {
             meta(json!({"ui": {"visibility": ["model"]}})),
             (None, true, false)
         );
+    }
+}
+
+#[cfg(test)]
+mod github_sign_in {
+    use super::Mcp;
+    use crate::accounts::oauth::{github_scopes, Preset};
+
+    #[test]
+    fn github_needs_the_owners_app_and_nothing_else_does() {
+        let mcp = Mcp::default();
+        let github = "https://api.githubcopilot.com/mcp/";
+        assert!(!mcp.github_ready());
+        let missing = mcp.preset(github).unwrap_err().to_string();
+        assert_eq!(missing, "GitHub is not set up on this machine.");
+        assert!(mcp.preset("https://mcp.notion.com/mcp").unwrap().is_none());
+        *mcp.github_client.lock().unwrap() = Some(Preset { id: "id".into(), secret: "s".into(), scopes: github_scopes() });
+        assert!(mcp.github_ready());
+        let p = mcp.preset("https://api.githubcopilot.com/mcp").unwrap().unwrap();
+        assert_eq!(p.scopes, ["repo", "read:org", "read:user"]);
     }
 }

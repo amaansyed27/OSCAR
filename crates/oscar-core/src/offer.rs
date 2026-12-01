@@ -1,28 +1,18 @@
 //! Which MCP tools a request carries. Every tool's schema costs prompt tokens on every step,
-//! so blocked tools are left out, long descriptions are cut, and above a budget only the
-//! servers that look relevant to the message go out, with `more_tools` to load another.
+//! so connectors load lazily: each is one short line under `more_tools`, and its tools go out
+//! only when picked, named with `@name`, named in the message, or picked in the last few turns.
+//! Blocked tools are left out and long descriptions are cut.
 
 use crate::mcp::McpTool;
 use crate::providers::tools::ToolSpec;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// Estimated tokens of tool schemas one request may carry before servers are held back.
 pub const BUDGET: usize = 4000;
 /// A description longer than this is cut; the inputs schema says the rest.
 pub const DESCRIPTION_CAP: usize = 400;
 pub const MORE_TOOLS: &str = "more_tools";
-/// Everyday words and the word tool descriptions tend to use instead (matched as stems).
-const SYNONYMS: &[(&str, &str)] = &[
-    ("folder", "direc"),
-    ("document", "file"),
-    ("note", "file"),
-    ("website", "fetch"),
-    ("page", "fetch"),
-    ("link", "url"),
-    ("remember", "memor"),
-];
-
 #[derive(Default)]
 pub struct Offer {
     pub specs: Vec<ToolSpec>,
@@ -50,8 +40,27 @@ fn cut(text: &str) -> String {
     out
 }
 
+/// What the model is told about connectors beyond the tools it already has.
+#[derive(Default)]
+pub struct Reach {
+    /// Servers picked in the last few turns: their tools go out again without a pick.
+    pub kept: Vec<String>,
+    /// One plain line per connected server (its catalog summary), for the pick list.
+    pub about: BTreeMap<String, String>,
+    /// Connected servers whose program hasn't started yet: picking one starts it.
+    pub idle: Vec<String>,
+    /// Shelf entries that aren't connected: picking one asks the owner to connect it.
+    pub unconnected: BTreeMap<String, String>,
+}
+
+/// How many turns a picked connector's tools stay loaded.
+pub const KEEP_TURNS: u32 = 3;
+
+/// Lazy by default: a server's tools go out only when this turn needs them (named with
+/// `@name`, picked in the last few turns, or named in the message); every other connector is
+/// one short line under `more_tools`, and its tools load when the model picks it.
 /// `rules` is the owner's (scope, rule) list: a tool's own rule wins over its server's.
-pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str) -> Offer {
+pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str, reach: &Reach) -> Offer {
     let rule = |scope: &str| {
         rules
             .iter()
@@ -63,7 +72,6 @@ pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str) -> Offe
     };
     let mut before = 0;
     let mut by_server: BTreeMap<String, Vec<ToolSpec>> = BTreeMap::new();
-    let mut words: HashMap<String, String> = HashMap::new();
     for t in tools {
         before += tokens(&ToolSpec {
             name: t.name.clone(),
@@ -73,8 +81,6 @@ pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str) -> Offe
         if blocked(&t) {
             continue;
         }
-        let text = words.entry(t.server.clone()).or_default();
-        text.push_str(&format!(" {} {} {}", t.server, t.tool, t.description).to_lowercase());
         by_server
             .entry(t.server.clone())
             .or_default()
@@ -84,72 +90,101 @@ pub fn offer(tools: Vec<McpTool>, rules: &[(String, String)], ask: &str) -> Offe
                 parameters: t.parameters,
             });
     }
-    let cost = |list: &[ToolSpec]| list.iter().map(tokens).sum::<usize>();
-    let total: usize = by_server.values().map(|l| cost(l)).sum();
-    if total <= BUDGET {
-        let specs: Vec<ToolSpec> = by_server.into_values().flatten().collect();
-        return Offer {
-            after: total,
-            specs,
-            before,
-            ..Default::default()
-        };
-    }
-    // Over budget: the servers the message mentions most go first, then by name.
-    // Words match on their first five letters, plus a few everyday names for the same thing.
-    let mut asked: Vec<String> = Vec::new();
-    for w in ask
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.len() >= 4)
-    {
-        asked.push(w.chars().take(5).collect());
-        for (plain, theirs) in SYNONYMS {
-            if w.starts_with(plain) {
-                asked.push((*theirs).into());
-            }
+    for name in &reach.idle {
+        if rule(&format!("server:{name}")) != Some("block") {
+            by_server.entry(name.clone()).or_default();
         }
     }
-    let score = |server: &str| {
-        let text = &words[server];
-        let name = server.to_lowercase();
-        asked.iter().filter(|w| text.contains(w.as_str())).count()
-            + 10 * usize::from(asked.iter().any(|w| name.contains(w.as_str())))
-    };
-    let mut order: Vec<(usize, String)> = by_server.keys().map(|s| (score(s), s.clone())).collect();
-    order.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut offer = Offer {
-        before,
-        ..Default::default()
-    };
-    let reserve = BUDGET / 10; // room for `more_tools` itself
-    for (_, server) in order {
-        let list = by_server.remove(&server).unwrap_or_default();
-        if offer.after + cost(&list) + reserve <= BUDGET {
+    let cost = |list: &[ToolSpec]| list.iter().map(tokens).sum::<usize>();
+    // `@name` pins a server's tools into the turn, past the budget and ahead of the rest.
+    let mut offer = Offer { before, ..Default::default() };
+    for name in mentions(ask) {
+        if let Some(list) = by_server.remove(&name) {
             offer.after += cost(&list);
             offer.specs.extend(list);
-        } else {
-            offer.held.insert(server, list);
         }
     }
-    let more = more_tools(&offer.held);
+    // Then what was picked lately and what the message names, while the budget lasts.
+    let lower = ask.to_lowercase();
+    let named = |server: &str| {
+        server
+            .split(['-', '_'])
+            .filter(|w| w.len() >= 4)
+            .any(|w| lower.contains(w))
+    };
+    // What this message names comes before what was picked lately.
+    let mut wanted: Vec<String> = by_server.keys().filter(|s| named(s)).cloned().collect();
+    wanted.extend(by_server.keys().filter(|s| reach.kept.contains(s) && !named(s)).cloned());
+    let reserve = BUDGET / 10; // room for `more_tools` itself
+    for server in wanted {
+        let list = &by_server[&server];
+        if list.is_empty() {
+            continue; // not started yet: it loads through a pick
+        }
+        if offer.after + cost(list) + reserve <= BUDGET {
+            let list = by_server.remove(&server).unwrap_or_default();
+            offer.after += cost(&list);
+            offer.specs.extend(list);
+        }
+    }
+    offer.held = by_server;
+    if offer.held.is_empty() && reach.unconnected.is_empty() {
+        return offer;
+    }
+    let more = more_tools(&offer.held, reach);
     offer.after += tokens(&more);
     offer.specs.push(more);
     offer
 }
 
-fn more_tools(held: &BTreeMap<String, Vec<ToolSpec>>) -> ToolSpec {
-    let names: Vec<&String> = held.keys().collect();
-    let list = held
-        .iter()
-        .map(|(s, l)| format!("{s} ({} tools)", l.len()))
-        .collect::<Vec<_>>()
-        .join(", ");
+/// The `@name`s in a message: connections, servers or skills the owner pinned for this turn.
+pub fn mentions(ask: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for (i, _) in ask.match_indices('@') {
+        // An address (ana@example.com) is not a mention.
+        if ask[..i].chars().last().is_some_and(|c| c.is_alphanumeric()) {
+            continue;
+        }
+        let name: String = ask[i + 1..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .take(64)
+            .collect::<String>()
+            .to_lowercase();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// The pick list: one short line per connector (about 15 tokens each).
+fn more_tools(held: &BTreeMap<String, Vec<ToolSpec>>, reach: &Reach) -> ToolSpec {
+    let line = |name: &String, about: Option<&String>| match about {
+        Some(a) if !a.is_empty() => format!("- {name}: {}", crate::text::truncate(a, 60)),
+        _ => format!("- {name}"),
+    };
+    let mut text = String::from(
+        "Load a connector's tools when this ask needs it; you can use them from your next step.",
+    );
+    if !held.is_empty() {
+        text.push_str("
+Connected:
+");
+        text.push_str(&held.keys().map(|n| line(n, reach.about.get(n))).collect::<Vec<_>>().join("
+"));
+    }
+    if !reach.unconnected.is_empty() {
+        text.push_str("
+Not connected (picking one asks the owner to connect it):
+");
+        text.push_str(&reach.unconnected.iter().map(|(n, a)| line(n, Some(a))).collect::<Vec<_>>().join("
+"));
+    }
+    let names: Vec<&String> = held.keys().chain(reach.unconnected.keys()).collect();
     ToolSpec {
         name: MORE_TOOLS.into(),
-        description: format!(
-            "Some connected servers' tools are not loaded, to save space: {list}. Call this with a server's name to load its tools; you can use them from your next step."
-        ),
+        description: text,
         parameters: json!({"type": "object", "properties": {"server": {"type": "string", "enum": names}},
                            "required": ["server"]}),
     }
@@ -192,6 +227,12 @@ pub fn load(
 mod tests {
     use super::*;
 
+    #[test]
+    fn mentions_are_names_after_an_at_sign_not_addresses() {
+        assert_eq!(mentions("@google what's due? mail ana@example.com, @Notes"), ["google", "notes"]);
+        assert!(mentions("no pins here").is_empty());
+    }
+
     fn tool(server: &str, name: &str, description: &str) -> McpTool {
         McpTool {
             name: format!("mcp__{server}__{name}"),
@@ -218,8 +259,15 @@ mod tests {
             .collect()
     }
 
+    fn reach(about: &[(&str, &str)]) -> Reach {
+        Reach {
+            about: about.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn a_small_set_goes_out_whole_less_blocked_tools_and_with_long_descriptions_cut() {
+    fn nothing_loads_unasked_blocked_tools_are_left_out_and_long_descriptions_cut() {
         let tools = vec![
             tool("notes", "read", "Reads a note."),
             tool("notes", "delete", "Deletes a note."),
@@ -231,12 +279,17 @@ mod tests {
             ("server:shell".into(), "block".into()),
             ("mcp__notes__read".into(), "allow".into()),
         ];
-        let o = offer(tools, &rules, "anything");
+        let o = offer(tools.clone(), &rules, "anything", &Reach::default());
+        let names: Vec<&str> = o.specs.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, [MORE_TOOLS], "only the pick list goes out");
+        assert_eq!(o.held.keys().collect::<Vec<_>>(), ["notes", "web"]);
+        assert!(o.after < o.before, "{} < {}", o.after, o.before);
+
+        let o = offer(tools, &rules, "@notes @web read it", &Reach::default());
         let names: Vec<&str> = o.specs.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["mcp__notes__read", "mcp__web__fetch"]);
         assert!(o.held.is_empty());
         assert_eq!(o.specs[1].description.chars().count(), DESCRIPTION_CAP);
-        assert!(o.after < o.before, "{} < {}", o.after, o.before);
     }
 
     #[test]
@@ -248,37 +301,91 @@ mod tests {
         let o = offer(
             vec![tool("notes", "read", "r"), tool("notes", "write", "w")],
             &rules,
-            "",
+            "@notes",
+            &Reach::default(),
         );
         assert_eq!(o.specs.len(), 1);
         assert_eq!(o.specs[0].name, "mcp__notes__read");
     }
 
     #[test]
-    fn over_budget_the_servers_the_message_names_go_out_and_the_rest_load_on_request() {
+    fn named_or_kept_servers_go_out_and_the_rest_load_when_picked() {
         let mut tools = many("calendar", 20, "meetings and events");
         tools.extend(many("github", 20, "issues and pull requests"));
         tools.extend(many("files", 20, "documents in a folder"));
-        let o = offer(
-            tools,
-            &[],
-            "Which pull requests are waiting on me in github?",
-        );
+        let r = Reach { kept: vec!["files".into()], ..reach(&[("calendar", "The owner's Google Calendar"), ("github", ""), ("files", "")]) };
+        let o = offer(tools, &[], "Which pull requests are waiting on me in github?", &r);
         assert!(o.after <= BUDGET, "{}", o.after);
-        assert!(o.specs.iter().any(|s| s.name.starts_with("mcp__github__")));
-        assert!(o.held.contains_key("calendar") && o.held.contains_key("files"));
+        let has = |s: &str| o.specs.iter().any(|t| t.name.starts_with(&format!("mcp__{s}__")));
+        assert!(has("github"), "named in the message");
+        assert!(o.held.contains_key("calendar") && o.held.contains_key("files"), "files is kept but over budget");
         let more = o.specs.last().unwrap();
         assert_eq!(more.name, MORE_TOOLS);
-        assert!(more.description.contains("calendar (20 tools)"));
+        assert!(more.description.contains("- calendar: The owner's Google Calendar"), "{}", more.description);
 
         let (mut held, mut offered) = (o.held, o.specs);
         let (ok, said) = load(&mut held, &mut offered, r#"{"server":"calendar"}"#);
-        assert!(
-            ok && said.contains("Loaded 20 tools from calendar"),
-            "{said}"
-        );
+        assert!(ok && said.contains("Loaded 20 tools from calendar"), "{said}");
         assert!(offered.iter().any(|s| s.name == "mcp__calendar__t0"));
         let (ok, said) = load(&mut held, &mut offered, r#"{"server":"nope"}"#);
         assert!(!ok && said.contains("files"), "{said}");
+    }
+
+    #[test]
+    fn a_kept_server_goes_out_without_a_pick() {
+        let tools = vec![tool("notes", "read", "Reads a note.")];
+        let r = Reach { kept: vec!["notes".into()], ..Default::default() };
+        let o = offer(tools, &[], "and the next one?", &r);
+        assert_eq!(o.specs[0].name, "mcp__notes__read");
+        assert!(o.held.is_empty());
+    }
+
+    #[test]
+    fn idle_and_unconnected_connectors_are_lines_to_pick() {
+        let mut r = reach(&[("arxiv", "Search and read research papers")]);
+        r.idle = vec!["arxiv".into()];
+        r.unconnected.insert("notion".into(), "Pages and databases in your workspace".into());
+        let o = offer(vec![], &[], "find papers on diffusion", &r);
+        assert_eq!(o.specs.len(), 1);
+        let d = &o.specs[0].description;
+        assert!(d.contains("- arxiv: Search and read research papers"), "{d}");
+        assert!(d.contains("Not connected") && d.contains("- notion:"), "{d}");
+        assert_eq!(o.specs[0].parameters["properties"]["server"]["enum"], json!(["arxiv", "notion"]));
+        assert!(o.held["arxiv"].is_empty(), "not started: no tools yet");
+    }
+
+    #[test]
+    fn an_at_name_pins_its_server_past_the_budget() {
+        let mut tools = many("calendar", 20, "meetings and events");
+        tools.extend(many("github", 20, "issues and pull requests"));
+        tools.extend(many("files", 20, "documents in a folder"));
+        tools.extend(many("notes", 20, "notes"));
+        let o = offer(tools, &[], "@files @notes what changed?", &Reach::default());
+        let has = |s: &str| o.specs.iter().any(|t| t.name.starts_with(&format!("mcp__{s}__")));
+        assert!(has("files") && has("notes"), "pinned servers go out whatever the budget");
+        assert!(o.specs[0].name.starts_with("mcp__files__"), "pinned first");
+        assert!(o.held.contains_key("calendar") && o.held.contains_key("github"));
+    }
+
+    /// What connectors cost a turn that names none of them, at 0, 3 and 10 connected, each
+    /// with a realistic 12 tools. Printed for the report: `cargo test -p oscar-core tokens_at -- --nocapture`.
+    #[test]
+    fn tokens_at_0_3_and_10_connectors() {
+        let names = ["gmail", "drive", "calendar", "tasks", "contacts", "github", "notion", "huggingface", "arxiv", "files"];
+        let mut lines = vec![];
+        for n in [0usize, 3, 10] {
+            let tools: Vec<McpTool> = names[..n].iter().flat_map(|s| many(s, 12, "things")).collect();
+            let r = reach(&names[..n].iter().map(|s| (*s, "Search and read the owner's things")).collect::<Vec<_>>());
+            let o = offer(tools, &[], "what's the capital of France?", &r);
+            lines.push(format!("{n} connectors: {} tokens eager, {} lazy", o.before, o.after));
+            if n > 0 {
+                let per = (o.after - tokens(&more_tools(&BTreeMap::new(), &Reach::default()))) / n;
+                assert!(per <= 25, "about 15 tokens a connector, got {per}");
+            } else {
+                assert_eq!(o.after, 0);
+            }
+        }
+        println!("{}", lines.join("
+"));
     }
 }

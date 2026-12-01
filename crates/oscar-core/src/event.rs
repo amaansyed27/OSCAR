@@ -78,6 +78,26 @@ pub enum Event {
         automation: i64,
         run: i64,
     },
+    /// How signing in to a connection is going: "waiting" (with the page to open),
+    /// "connected" or "failed" (with the reason).
+    SignIn {
+        id: String,
+        state: String,
+        url: Option<String>,
+        problem: String,
+    },
+    /// The model asked to connect an account mid-turn: the owner sees one Connect card,
+    /// ready when the account can be signed in to now. Sent again with ready false and an
+    /// empty reason when the turn stops waiting, so the card can settle.
+    ConnectOffer {
+        turn: i64,
+        account: String,
+        label: String,
+        /// A sign-in connector's address; empty for Google.
+        url: String,
+        reason: String,
+        ready: bool,
+    },
     /// A conversation item OSCAR posted on its own.
     Initiated {
         message: Message,

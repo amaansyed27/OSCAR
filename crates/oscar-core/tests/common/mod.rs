@@ -111,6 +111,31 @@ impl Fixture {
                     );
                     continue;
                 }
+                // "STATUS n" answers with that HTTP status and an empty body (a 502, say).
+                if let Some(code) = text.strip_prefix("STATUS ") {
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 {code} Error
+Content-Length: 2
+Connection: close
+
+{{}}"
+                    );
+                    continue;
+                }
+                // "CUT" promises a stream, then hangs up before any of it arrives.
+                if text == "CUT" {
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Content-Length: 500
+Connection: close
+
+data: "
+                    );
+                    continue;
+                }
                 // An answer of "BREAK reason" streams a provider error event and nothing else.
                 if let Some(reason) = text.strip_prefix("BREAK ") {
                     let body = format!(
@@ -149,9 +174,11 @@ impl Fixture {
                     json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]})
                         .to_string()
                 };
+                // A GET is a web page.
+                let kind = if request["get"].is_string() { "Content-Type: text/html\r\n" } else { "" };
                 let _ = write!(
                     socket,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 200 OK\r\n{kind}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
             }

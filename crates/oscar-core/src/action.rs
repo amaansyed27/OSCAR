@@ -96,12 +96,32 @@ pub enum Action {
     /// The tested connectors and whether this computer can run them.
     Connectors,
     AddConnector(AddConnector),
+    /// Servers in the MCP Registry matching words; none of them tested by OSCAR.
+    SearchRegistry(String),
+    /// Google's apps and each one's tools, as Google lists them (no sign-in needed).
+    GoogleApps,
     SaveMcpServer(crate::store::ServerForm),
     RemoveMcpServer(String),
     TrustMcpServer(String),
+    /// Accounts and servers as one list, with what each may do and its latest calls.
+    Connections,
+    /// Starts signing in; `sign-in` events follow.
+    ConnectAccount(crate::accounts::actions::ConnectForm),
+    CancelSignIn,
+    /// "Not now" on a Connect card in chat (its turn): the turn answers without that account.
+    DeclineConnect(i64),
+    RevokeConnection(String),
 
     // Automations
     Automations,
+    /// "Tell OSCAR": a draft from the owner's words, with at most one question.
+    DescribeAutomation(crate::automations::describe::Describe),
+    /// One automation's page: its runs and replies as a conversation.
+    AutomationThread(i64),
+    /// Today's runs and times still due, for the day ring.
+    AutomationDay,
+    /// First-automation ideas from what OSCAR remembers.
+    AutomationSuggestions,
     UsagePool,
     SaveAutomation(crate::automations::Save),
     SetAutomationPaused(AutomationPause),
@@ -130,6 +150,12 @@ pub enum Action {
     /// A draft from the recent conversation; saved only through SaveSkill.
     DraftSkill,
     SaveSkill(crate::skills::SkillForm),
+    /// Skills on skills.sh matching the words.
+    SearchSkills(String),
+    /// Installs one skills.sh skill from its GitHub repository.
+    InstallSkill(crate::market::InstallForm),
+    /// Copies a skill folder (one holding SKILL.md) from this computer into OSCAR's skills.
+    ImportSkill(String),
     Plugins,
     /// What a plugin folder would bring, before installing it.
     InspectPlugin(String),
@@ -275,6 +301,9 @@ pub struct SendMessage {
     /// Select-to-explain: the reply the question is about. Asides stay out of chat context.
     #[serde(default)]
     pub aside: Option<i64>,
+    /// A reply on an automation's page: a turn about that automation, out of chat context.
+    #[serde(default)]
+    pub automation: Option<i64>,
 }
 
 #[derive(Debug, Default, Deserialize)]

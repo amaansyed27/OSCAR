@@ -546,3 +546,23 @@ async fn real_third_party_skills_load_and_run() {
     );
     assert_eq!(script["decision"], "ran in Full mode");
 }
+
+#[tokio::test]
+async fn an_at_name_pins_a_skills_instructions_into_the_turn_as_untrusted() {
+    let fixture = model(vec![call(
+        "run_skill_script",
+        json!({"skill": "release-notes", "script": "scripts/count.py", "args": []}),
+    )]);
+    release_notes(&fixture.dir.path().join("skills"));
+    let (rt, asked) = with_approvals(&fixture, vec!["deny"]);
+    rt.send(say("@release-notes for v2: fixed login")).await.unwrap();
+    let first = fixture.requests.lock().unwrap().iter().find(|r| r["stream"] == true).cloned().unwrap();
+    let pinned = first["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["role"] == "user" && m["content"].as_str().unwrap_or("").contains("Group changes by Added"));
+    assert!(pinned, "the skill's instructions are in the first request");
+    let asked = asked.lock().unwrap().clone();
+    assert!(asked[0]["reason"].as_str().unwrap().contains("untrusted"), "{asked:?}");
+}

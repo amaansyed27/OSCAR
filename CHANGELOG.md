@@ -2,6 +2,15 @@
 
 Entries describe each stage at its date. Later entries supersede earlier behavior and limitations.
 
+## 2026-12-01 — Slice 06: Connections & Automations
+
+- One Connection object for accounts and MCP servers. Google signs in through the owner's own OAuth client (Drive files OSCAR makes, Gmail and Calendar read). MCP servers that sign in use rmcp OAuth. Tokens are sealed with DPAPI.
+- In chat, a request that needs an account shows one Connect card, then the answer. `@name` pins a server's tools; `@skill` pins a skill. Skills install from skills.sh.
+- The Tools page is retired into Settings: Accounts, Skills and plugins, Activity and Start at sign-in. Remove and Disconnect ask first.
+- Automations: tell OSCAR in words (a tappable sentence, at most one question), a 24 h day ring, shelves by trigger, ideas from memories when empty, and a thread per automation with a reply box. Run output renders Markdown. Missed runs read "Missed, OSCAR was off". With none yet there is no list column: the day drawn as an arc with the Orb on the horizon and three moments to tap and draft. Once some exist, the list has a title that opens the overview and a +.
+- A dropped stream, an empty reply or a 5xx moves on to the next route and retries only those routes.
+- VERIFIED-IN-APP: a chat-created automation was created from its card and ran to `done` on a free Groq model. Not verified: the real Google sign-in, which needs the owner's client.
+
 ## 2026-11-30 — UI alignment pass
 
 - Icons and small markers line up with their text across the app (picker tick, swatches, status dots, checklist boxes); icon sizes are honoured instead of forced to 18 px.
@@ -181,3 +190,34 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Kept working context small while retrieving matching older information. Resetting it keeps history and memory.
 - Verified restart continuity, preference changes, forgetting and recall across 3,000 intervening messages in the actual app. Owner review is pending.
 - Limits: keyword-based recall, fallible automatic memory, provider quota, local unencrypted storage and no installer or streamed replies. Forgetting keeps original chat history readable.
+
+## 2026-12-01 — Slice 06, Orbit finished
+
+- Orbit has two views of the same data: the map (default) and the shelves list, with a small switch that remembers the choice. The third layout and the Alt+1/2/3 keys are gone.
+- Connected things sit close to the Orb in full colour, the shelf further out and faded, skills as small terracotta dots. The list shelves read Connected, Shelf and Built in.
+- Real marks from Simple Icons (CC0), else a clean monogram. Knowledge graph is removed (one memory); Files is back beside Fetch.
+- Registry servers that charge per use or take payments are left out, with a count.
+- A folder picker replaces typed paths. Tool counts read "N ask first".
+- GitHub signs in with one button through the owner's own OAuth app (loader only); without it, "Not set up on this machine".
+- Connectors load lazily: one short line each, tools only when picked, named or picked in the last three turns; local programs start on first use; an unconnected sign-in connector shows the Connect card.
+- Measured with 12 tools a connector: 0, 109 and 207 tokens at 0, 3 and 10 connectors, against 0, 4,152 and 13,838 sent whole.
+- A Google prompt-injection fixture: a mail that orders a send still has to ask the owner, and nothing is sent.
+- Live Google tests wait for the owner's first sign-in from Orbit.
+
+## 2026-12-01 — Slice 06, round 2: live Google, Tricks in one place, a moving map
+- Live Google tests against the owner's account, all cleaned up: Gmail search and read, a draft made and removed, the injection read, a calendar event and a task made and removed, a contact lookup, a Drive copy renamed and trashed.
+- Found live: a server-wide Allow let an injected send go out (to an undeliverable .invalid address; now in Trash). Fixed: a standing Allow never covers a send or a delete; those ask every time outside Full mode.
+- Google's servers speak MCP 2026-07-28 (per-request _meta, Mcp-Method and Mcp-Name headers, input_required answered in place); drafts are removed through Gmail's REST API.
+- Tricks in one place: a Reach / Tricks switch in both views, and a "+" to write a skill, draft one from the conversation, or import a skill folder. Settings → Skills and plugins removed; Activity stays in Settings.
+- The map turns slowly (CSS only), pauses for a pick, hover, a hidden window or reduced motion; skill dots ride the outer ring and open their skill; a new connection travels in.
+- tools-ui rewritten for Orbit (17 checks); every desktop suite and 286 core tests pass; connected screenshots in both themes.
+
+## 2026-12-01 — Slice 06, owner follow-up: one web tool, Built in gone, no sample skill
+- Fetch is part of OSCAR Search: `search_web` opens one page by its address through Search's own page reader (public HTTPS, 600 KB, scripts dropped, untrusted, up to three checked redirects), even with no search engine. The Fetch connector is gone. Verified live: a chat read example.com through Search.
+- After untrusted text, Search opens only an address the owner wrote or Search returned, so a planted address can't carry data out.
+- Orbit's Built in group is gone; Files stays as an engine, hidden until Slice 08's "Add folder".
+- The meeting-notes sample skill no longer ships (data backed up first); tests make their own skills.
+
+## 2026-12-02: Slice 06, empty Tricks column
+- With no skills, Orbit's list view drops its empty left column: the head runs across the top and Tricks takes the width.
+- Live: with the owner's yes, one "OSCAR test" mail went to the owner's test inbox through the approval card. The owner's reply was then found and read, read only, with no action taken.

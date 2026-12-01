@@ -2,7 +2,7 @@
 import { bridge, type Bridge } from "./bridge";
 import type { Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
-export type Page = "conversation" | "memories" | "automations" | "tools" | "settings";
+export type Page = "conversation" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
 
 export interface LiveStep {
@@ -60,6 +60,12 @@ class App {
   running = $state<Record<string, number>>({});
   /** A run a toast or the tray asked to show; the Automations page opens it. */
   openRun = $state<{ automation: number; run: number } | null>(null);
+  /** Signing in to an account: the page to open while waiting, or why it failed. */
+  signIn = $state<{ id: string; state: "waiting" | "connected" | "failed"; url: string | null; problem: string } | null>(null);
+  /** Counts finished sign-ins, so a page can reload the moment one ends. */
+  signedIn = $state(0);
+  /** The Connect card a turn is waiting on, if any. */
+  connectOffer = $state<{ turn: number; account: string; label: string; url?: string; reason: string; ready: boolean } | null>(null);
   pool = $state<PoolUsage | null>(null);
   /** Each search key's credits this month; read when Search or the usage popover opens. */
   search = $state<SearchUsage | null>(null);
@@ -251,8 +257,19 @@ class App {
   async download(name: string, content: string) {
     return (await bridge).download(name, content);
   }
+  async pickFolder() {
+    return (await bridge).pickFolder();
+  }
   async autostart(enabled?: boolean) {
     return (await bridge).autostart(enabled);
+  }
+  /** Whether OSCAR starts at sign-in; null where the platform can't (the browser build). */
+  login = $state<boolean | null>(null);
+  async loadLogin() {
+    this.login = await this.autostart().catch(() => null);
+  }
+  async setLogin(on: boolean) {
+    this.login = await this.autostart(on);
   }
   async refresh() {
     const [models, providers, status, settings] = await Promise.all([
@@ -374,6 +391,20 @@ class App {
         break;
       case "initiated":
         this.rows = [...this.rows.filter((r) => r.id !== e.message.id), e.message];
+        break;
+      case "sign-in":
+        // The sign-in page opens once, in the owner's browser; the row keeps a link to it.
+        if (e.state === "waiting" && e.url && this.signIn?.url !== e.url) this.openLink(e.url);
+        // A connected account needs no line; a failure stays until the next try.
+        this.signIn = e.state === "connected" ? null : e;
+        if (e.state !== "waiting") (this.signedIn++, void this.loadTools());
+        break;
+      case "connect-offer":
+        // The core shows the card, then sends the same turn with no reason to take it down.
+        // A first offer may come without a reason, so only a repeat for the shown turn clears.
+        this.connectOffer = !e.reason && this.connectOffer?.turn === e.turn ? null : e;
+        // A new card starts clean, not with an earlier sign-in's failure.
+        if (this.connectOffer && this.signIn?.state !== "waiting") this.signIn = null;
         break;
       case "open-run":
         this.page = "automations";

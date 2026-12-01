@@ -2,7 +2,7 @@
 //! intake → decide → evidence → context → generate → ground → persist → learn.
 mod evidence;
 mod generate;
-mod harness;
+pub(crate) mod harness;
 mod intake;
 mod persist;
 mod prompt;

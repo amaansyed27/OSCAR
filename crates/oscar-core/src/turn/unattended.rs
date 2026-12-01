@@ -87,11 +87,11 @@ impl Runtime {
             apps: vec![],
         };
         let plan = Plan::new(targets.clone(), decision);
-        let search = self.web_allowed().await;
-        let mut offered = harness::offered(&intake, &plan, &gathered, search);
+        let web = self.web_reach().await;
+        let mut offered = harness::offered(&intake, &plan, &gathered, web);
         offered
             .retain(|t| t.name != "change_memory" && t.name != crate::automations::propose::TOOL);
-        let mcp = self.mcp_offer(&d.instructions).await;
+        let mcp = self.mcp_offer(&d.instructions, false).await;
         let mut held = mcp.held;
         offered.extend(mcp.specs);
         let zone = crate::automations::schedule::zone(&d.zone)?;
@@ -159,15 +159,7 @@ impl Runtime {
             for call in &calls {
                 stopped(cancel)?;
                 let (result, activity) = if call.name == crate::offer::MORE_TOOLS {
-                    let (ok, said) = crate::offer::load(&mut held, &mut offered, &call.arguments);
-                    (
-                        said,
-                        harness::Activity {
-                            tool: call.name.clone(),
-                            label: "Loaded more tools".into(),
-                            ok,
-                        },
-                    )
+                    self.pick(0, &mut held, &mut offered, &call.arguments, false, cancel).await
                 } else {
                     self.call(call, &intake, &mut gathered, &mut found, cancel)
                         .await

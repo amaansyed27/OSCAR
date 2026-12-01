@@ -72,6 +72,9 @@ pub(crate) struct Approvals {
     session: Mutex<HashSet<String>>,
     wait: Mutex<Duration>,
     next: AtomicU64,
+    /// Google calls in flight ("server.tool"): their turn, and whether OSCAR's own gate
+    /// already let them change things, so Google's own question isn't asked twice.
+    pub(crate) google: Mutex<HashMap<String, (i64, bool)>>,
 }
 impl Default for Approvals {
     fn default() -> Self {
@@ -80,6 +83,7 @@ impl Default for Approvals {
             session: Default::default(),
             wait: Mutex::new(APPROVAL_WAIT),
             next: AtomicU64::new(1),
+            google: Default::default(),
         }
     }
 }
@@ -99,7 +103,15 @@ impl Runtime {
             servers
                 .into_iter()
                 .filter(|s| s.enabled)
-                .map(|s| self.connect_server(s.name)),
+                .filter_map(|s| {
+                    // A local program starts when a turn first needs it, not with OSCAR.
+                    if matches!(s.transport, crate::mcp::Transport::Stdio { .. }) {
+                        self.mcp.idle(s);
+                        None
+                    } else {
+                        Some(self.connect_server(s.name))
+                    }
+                }),
         )
         .await;
     }
@@ -118,7 +130,11 @@ impl Runtime {
             .await?;
         // The first tools a server offers after the owner adds or edits it are the approved
         // ones; if they later differ (a description or inputs changed), it comes up held.
-        if let Some(first) = self.mcp.connect(server, secrets, pin).await? {
+        // Google's own servers are known to OSCAR and change with the accounts signed in, so
+        // they aren't pinned.
+        let google = matches!(&server.transport, crate::mcp::Transport::Builtin { name } if crate::accounts::google::is_product(name));
+        let pin = if google { None } else { pin };
+        if let Some(first) = self.mcp.connect(server, secrets, pin).await?.filter(|_| !google) {
             self.db(move |s| s.set_mcp_pin(&name, &first)).await?;
         }
         Ok(())
@@ -138,6 +154,10 @@ impl Runtime {
     pub fn set_approval_wait(&self, wait: Duration) {
         *self.approvals.wait.lock().unwrap() = wait;
     }
+    /// Shortens how long a sign-in waits for the browser. For tests.
+    pub fn set_sign_in_wait(&self, wait: Duration) {
+        *self.sign_in_wait.lock().unwrap() = wait;
+    }
 
     // ---- Actions ----
 
@@ -154,8 +174,19 @@ impl Runtime {
         .await
     }
     /// Saves a server and starts it in the background; its status says when it is ready or why not.
-    pub(crate) async fn save_server(&self, form: ServerForm) -> Result<Value> {
+    pub(crate) async fn save_server(&self, mut form: ServerForm) -> Result<Value> {
+        // Only signing in ties a server to an account; a form can't, or an edited address
+        // could be sent someone else's token. A saved tie stays only if nothing else changed.
         let name = form.server.name.clone();
+        let kept = self
+            .read({
+                let n = form.previous.clone().unwrap_or_else(|| name.clone());
+                move |s| Ok(s.mcp_server(&n).ok())
+            })
+            .await?
+            .filter(|old| old.name == name && old.transport == form.server.transport)
+            .and_then(|old| old.account);
+        form.server.account = kept;
         let previous = form.previous.clone();
         let form_enabled = form.server.enabled;
         self.db(move |s| s.save_mcp_server(&form)).await?;
@@ -182,7 +213,16 @@ impl Runtime {
     pub(crate) async fn remove_server(&self, name: String) -> Result<Value> {
         self.mcp.remove(&name).await;
         self.forget_session(&name);
-        self.db(move |s| s.remove_mcp_server(&name)).await?;
+        // A server that signed in takes its sealed sign-in with it.
+        self.db(move |s| {
+            let owner = s.mcp_server(&name).ok().and_then(|v| v.account);
+            s.remove_mcp_server(&name)?;
+            match owner {
+                Some(id) if !id.starts_with(crate::accounts::google::ID) => s.remove_account(&id),
+                _ => Ok(()),
+            }
+        })
+        .await?;
         self.mcp_overview().await
     }
     /// Clear Chat ends the conversation, and with it every "for this conversation" answer.
@@ -209,15 +249,102 @@ impl Runtime {
 
     // ---- In a turn ----
 
-    /// What the model may call from the owner's servers this turn, within the tool budget.
-    pub(crate) async fn mcp_offer(&self, ask: &str) -> crate::offer::Offer {
+    /// What the model may call from the owner's servers this turn: the tools it needs now
+    /// and one line for every other connector. `attended`: someone is there to connect one.
+    pub(crate) async fn mcp_offer(&self, ask: &str, attended: bool) -> crate::offer::Offer {
         let rules = self.read(|s| s.tool_rules()).await.unwrap_or_default();
-        let mut offer = crate::offer::offer(self.mcp.tools(), &rules, ask);
-        offer.specs.truncate(MAX_OFFERED);
+        let reach = self.reach(attended).await;
+        let mut offer = crate::offer::offer(self.mcp.tools(), &rules, ask, &reach);
+        if offer.specs.len() > MAX_OFFERED {
+            let more = offer.specs.pop().filter(|s| s.name == crate::offer::MORE_TOOLS);
+            offer.specs.truncate(MAX_OFFERED - 1);
+            offer.specs.extend(more);
+        }
         offer
     }
+    async fn reach(&self, attended: bool) -> crate::offer::Reach {
+        let servers = self.read(|s| s.mcp_servers()).await.unwrap_or_default();
+        let about = |name: &str| -> String {
+            if let Some(p) = crate::accounts::google::PRODUCTS.iter().find(|p| p.0 == name) {
+                return format!("the owner's Google {}", p.1);
+            }
+            let shelf = crate::catalog::SHELF.iter().find(|s| s.id == name).map(|s| s.about);
+            let built = crate::catalog::CONNECTORS.iter().find(|c| c.id == name).map(|c| c.summary);
+            shelf.or(built).unwrap_or("").to_owned()
+        };
+        let mut unconnected = std::collections::BTreeMap::new();
+        if attended {
+            // Sign-in connectors from the shelf; Google has its own Connect tool.
+            for s in crate::catalog::SHELF.iter().filter(|s| s.how == "oauth") {
+                let ready = !crate::accounts::oauth::is_github(s.url) || self.mcp.github_ready();
+                if ready && !servers.iter().any(|x| x.name == s.id) {
+                    unconnected.insert(s.id.to_owned(), s.about.to_owned());
+                }
+            }
+        }
+        crate::offer::Reach {
+            kept: self.mcp.kept(),
+            about: servers.iter().filter(|s| s.enabled).map(|s| (s.name.clone(), about(&s.name))).collect(),
+            idle: self.mcp.idle_servers(),
+            unconnected,
+        }
+    }
+
+    /// The model picked a connector from `more_tools`: its tools load (a local program starts
+    /// first), or, not connected yet, the owner sees a Connect card. It stays loaded a few turns.
+    pub(crate) async fn pick(
+        &self,
+        turn: i64,
+        held: &mut std::collections::BTreeMap<String, Vec<crate::providers::tools::ToolSpec>>,
+        offered: &mut Vec<crate::providers::tools::ToolSpec>,
+        args: &str,
+        attended: bool,
+        cancel: &CancellationToken,
+    ) -> (String, crate::turn::harness::Activity) {
+        let server = serde_json::from_str::<Value>(args)
+            .ok()
+            .and_then(|v| v["server"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let activity = |label: String, ok: bool| crate::turn::harness::Activity {
+            tool: crate::offer::MORE_TOOLS.into(),
+            label,
+            ok,
+        };
+        if held.get(&server).is_some_and(|l| l.is_empty()) {
+            // Not started yet.
+            let started = tokio::select! {
+                r = self.connect_server(server.clone()) => r,
+                _ = cancel.cancelled() => Err(anyhow!("Stopped.")),
+            };
+            if let Err(e) = started {
+                return (format!("{server} couldn't start: {e}"), activity(format!("Couldn't start {server}"), false));
+            }
+            let fresh = self.mcp_offer(&format!("@{server}"), false).await;
+            held.insert(server.clone(), fresh.specs.into_iter().filter(|s| server_of(&s.name) == Some(server.as_str())).collect());
+        }
+        if held.contains_key(&server) {
+            let (ok, said) = crate::offer::load(held, offered, args);
+            self.mcp.keep(&server);
+            return (said, activity(format!("Using {server}"), ok));
+        }
+        let shelf = crate::catalog::SHELF.iter().find(|s| s.id == server && s.how == "oauth");
+        match shelf {
+            Some(s) if attended => {
+                let (said, activity, specs) = self.connect_in_chat_to(turn, s.id, s.name, s.url, args, cancel).await;
+                if !specs.is_empty() {
+                    self.mcp.keep(&server);
+                }
+                offered.extend(specs);
+                (said, activity)
+            }
+            _ => {
+                let (_, said) = crate::offer::load(held, offered, args);
+                (said, activity("Loaded more tools".into(), false))
+            }
+        }
+    }
     pub(crate) fn has_connections(&self) -> bool {
-        !self.mcp.tools().is_empty()
+        !self.mcp.tools().is_empty() || !self.mcp.idle_servers().is_empty()
     }
 
     /// Runs one MCP call through the owner's mode and rules, asking when needed.
@@ -309,7 +436,14 @@ impl Runtime {
         } else {
             Map::new()
         };
+        let google_key = crate::accounts::google::is_product(&server).then(|| format!("{server}.{}", tool.tool));
+        if let Some(k) = &google_key {
+            self.approvals.google.lock().unwrap().insert(k.clone(), (turn, risk >= Risk::Write));
+        }
         let outcome = self.mcp.call(&tool, map, cancel).await;
+        if let Some(k) = &google_key {
+            self.approvals.google.lock().unwrap().remove(k);
+        }
         // Whatever came back, the server wrote it: nothing after this runs on standing permission.
         *tainted = true;
         match outcome {
@@ -539,6 +673,33 @@ impl Runtime {
         Ok(())
     }
 
+    /// Answers a question Google's server asks mid-call (MCP elicitation). A call OSCAR's
+    /// gate already let change things is allowed once; anything else asks the owner in the
+    /// same approval card. Only ever "allow once": never Google's standing allows.
+    pub(crate) async fn answer_google(&self, who: String, key: String, message: String, choices: Vec<(String, String)>) -> Option<String> {
+        let once = choices.iter().find(|(v, _)| v.contains("ONCE") && !v.contains("DENY")).map(|(v, _)| v.clone())?;
+        let (turn, cleared) = self.approvals.google.lock().unwrap().get(&key).copied().unwrap_or((0, false));
+        if cleared {
+            return Some(once);
+        }
+        let (server, tool) = key.split_once('.').unwrap_or((key.as_str(), ""));
+        let record = ToolCallRecord {
+            origin: "turn".into(),
+            turn: Some(turn),
+            server: server.into(),
+            tool: tool.into(),
+            // The card shows the call's own risk: a read Google wants confirmed is still a read.
+            risk: crate::accounts::google::risk(server, tool).as_str().into(),
+            ..Default::default()
+        };
+        let message: String = message.chars().take(300).collect();
+        let reason = if who.is_empty() { format!("Google asks: {message}") } else { format!("Google asks ({who}): {message}") };
+        match self.ask_owner(&record, crate::accounts::google::risk(server, tool), &reason, &CancellationToken::new()).await {
+            Some(Answer::Deny) | None => None,
+            Some(_) => Some(once),
+        }
+    }
+
     /// Asks the owner. None means no answer: stopped, timed out, or the surface went away.
     async fn ask_owner(
         &self,
@@ -629,7 +790,7 @@ fn why_ask(s: Situation) -> String {
         "You asked to approve this tool each time.".into()
     } else {
         match s.risk {
-            Risk::Destructive => "The server says this tool can delete or overwrite.".into(),
+            Risk::Destructive => "This tool can send, delete or overwrite, so it asks every time.".into(),
             _ => "OSCAR cannot tell that this tool only reads.".into(),
         }
     }

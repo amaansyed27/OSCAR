@@ -60,6 +60,18 @@ struct Args {
     may_change: Vec<String>,
 }
 
+/// The fields a proposal may carry.
+pub(super) const FIELDS: &[&str] = &[
+    "name", "instructions", "kind", "at", "cron", "folder", "url", "query", "every_minutes", "notify", "missed",
+    "may_change",
+];
+
+/// A checked draft from a proposal's arguments.
+pub(super) fn draft_from(arguments: &str) -> Result<(Draft, Vec<String>)> {
+    let args: Args = serde_json::from_str(arguments).map_err(|e| anyhow!("Those arguments don't fit: {e}"))?;
+    draft(args)
+}
+
 fn draft(a: Args) -> Result<(Draft, Vec<String>)> {
     let every = a.every_minutes.unwrap_or(60);
     let trigger = match a.kind.as_str() {
@@ -164,7 +176,13 @@ impl Runtime {
             Some(d) => d,
             None => serde_json::from_value(v["draft"].clone())?,
         };
-        d.grants = grants.into_iter().filter(|g| asked.contains(g)).collect();
+        let edits = v["edits"].as_i64();
+        if let Some(a) = edits {
+            let old = self.read(move |s| s.automation(a)).await?;
+            (d.grants, d.budget, d.model, d.zone) = (old.draft.grants, old.draft.budget, old.draft.model, old.draft.zone);
+        } else {
+            d.grants = grants.into_iter().filter(|g| asked.contains(g)).collect();
+        }
         if !self
             .db(move |s| s.move_proposal(id, "open", "creating"))
             .await?
@@ -172,7 +190,7 @@ impl Runtime {
             bail!("That proposal is already being created.");
         }
         let saved = match self
-            .save_automation(super::Save { id: None, draft: d })
+            .save_automation(super::Save { id: edits, draft: d })
             .await
         {
             Ok(v) => v,

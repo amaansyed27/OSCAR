@@ -180,7 +180,7 @@ pub fn discover(roots: &[(PathBuf, String)], disabled: &HashSet<String>) -> Vec<
         let mut folders: Vec<PathBuf> = entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_dir())
+            .filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
             .collect();
         folders.sort();
         for folder in folders.into_iter().take(200) {
@@ -293,6 +293,35 @@ impl Runtime {
             .into_iter()
             .find(|s| s.name == name && s.enabled && s.problem.is_none())
             .ok_or_else(|| anyhow!("There is no skill called {name}."))
+    }
+
+    /// Skills the owner pinned with `@name`, as (name, instructions). A server of the same
+    /// name wins: `@google` is the connection, not a skill.
+    pub(crate) async fn pinned_skills(&self, ask: &str) -> Vec<(String, String)> {
+        let mut servers: Vec<String> = self.mcp.tools().into_iter().map(|t| t.server).collect();
+        if let Ok((saved, accounts)) = self.read(|s| Ok((s.mcp_servers()?, s.accounts()?))).await {
+            servers.extend(saved.into_iter().map(|s| s.name.to_lowercase()));
+            servers.extend(accounts.into_iter().map(|a| a.id.to_lowercase()));
+        }
+        let mut out = vec![];
+        for name in crate::offer::mentions(ask) {
+            if servers.contains(&name) {
+                continue;
+            }
+            let Some(skill) = self.skills().await.into_iter().find(|s| {
+                s.name.to_lowercase() == name && s.enabled && s.problem.is_none()
+            }) else {
+                continue;
+            };
+            let body = inside(&skill.folder, "SKILL.md")
+                .or_else(|_| inside(&skill.folder, "skill.md"))
+                .and_then(|p| Ok(std::fs::read_to_string(p)?))
+                .and_then(|t| Ok(parse(&t)?.1));
+            if let Ok(body) = body {
+                out.push((skill.name, body));
+            }
+        }
+        out
     }
 
     /// The skill tools for this turn: none when there are no usable skills.

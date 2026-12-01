@@ -10,6 +10,8 @@ export interface Bridge {
   autostart(enabled?: boolean): Promise<boolean>;
   /** Saves a file into Downloads and shows it; returns where it went. */
   download(name: string, content: string): Promise<string>;
+  /** Windows' own folder picker; null when cancelled. */
+  pickFolder(): Promise<string | null>;
 }
 
 const inDesktop = "__TAURI_INTERNALS__" in window;
@@ -39,6 +41,9 @@ async function desktop(): Promise<Bridge> {
     },
     async download(name, content) {
       return await invoke<string>("save_download", { name, content });
+    },
+    async pickFolder() {
+      return await invoke<string | null>("pick_folder");
     },
   };
 }

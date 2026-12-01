@@ -87,6 +87,8 @@ export type OscarEvent =
   | { type: "automation-run"; automation: number; run: number; status: string }
   | { type: "notify"; title: string; body: string; automation: number; run: number }
   | { type: "initiated"; message: Message }
+  | { type: "sign-in"; id: string; state: "waiting" | "connected" | "failed"; url: string | null; problem: string }
+  | { type: "connect-offer"; turn: number; account: string; label: string; url?: string; reason: string; ready: boolean }
   /** From the desktop shell: a toast or the tray asked to show a run (0, 0 = the list). */
   | { type: "open-run"; automation: number; run: number };
 
@@ -371,7 +373,7 @@ export interface Canvas {
 
 export interface Actions {
   status: [null, Status];
-  send: [{ text: string; retryId?: number; attachments?: string[]; edits?: number; model?: string; aside?: number }, { user: Message; assistant: Message }];
+  send: [{ text: string; retryId?: number; attachments?: string[]; edits?: number; model?: string; aside?: number; automation?: number }, { user: Message; assistant: Message }];
   branch: [number, { setAside: number }];
   restoreSuperseded: [number, { restored: number }];
   exportMarkdown: [null, string];
@@ -410,7 +412,9 @@ export interface Actions {
   toggleModel: [{ id: string; enabled: boolean }, null];
   checkModels: [{ provider?: string; force?: boolean } | null, unknown];
   mcpServers: [null, McpOverview];
-  connectors: [null, { connectors: Connector[]; runtimes: Record<string, boolean> }];
+  connectors: [null, { connectors: Connector[]; shelf: Shelf[]; runtimes: Record<string, boolean>; githubReady: boolean }];
+  searchRegistry: [string, { results: RegistryHit[]; hidden: number }];
+  googleApps: [null, GoogleApps];
   addConnector: [{ id: string; name: string; folder?: string | null }, McpOverview];
   saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][] | null; previous?: string | null }, McpOverview];
   removeMcpServer: [string, McpOverview];
@@ -429,7 +433,19 @@ export interface Actions {
   removePlugin: [string, PluginRecord[]];
   usage: [null, ProviderUsage[]];
   refreshUsage: [string, Record<string, any>];
+  connections: [null, { connections: Connection[]; googleClient: boolean; signingIn: string | null }];
+  connectAccount: [{ kind: "google" | "mcp"; url?: string; name?: string }, null];
+  cancelSignIn: [null, null];
+  declineConnect: [number, null];
+  revokeConnection: [string, null];
+  searchSkills: [string, SkillListing[]];
+  installSkill: [{ source: string; skillId: string }, { name: string; description: string; license: string | null; scripts: string[]; from: string }];
+  importSkill: [string, { name: string; description: string; license: string | null; scripts: string[]; from: string }];
   automations: [null, { automations: Automation[]; running: Record<string, number> }];
+  describeAutomation: [{ text: string; question?: string | null; answer?: string | null }, Described];
+  automationThread: [number, { automation: Automation; runs: Run[]; items: Message[] }];
+  automationDay: [null, { start: string; now: string; zone: string; marks: DayMark[] }];
+  automationSuggestions: [null, Suggestion[]];
   saveAutomation: [{ id?: number; draft: Draft }, Automation];
   setAutomationPaused: [{ id: number; paused: boolean }, Automation];
   runAutomation: [number, null];
@@ -564,3 +580,60 @@ export interface SearchUsage {
   oscar?: { available: boolean; sources: OpenSource[]; searxng_url: string; searched: number };
 }
 export type ActionName = keyof Actions;
+
+/** An account or server OSCAR can reach, as one row. */
+export interface Connection {
+  id: string;
+  kind: "google" | "mcp" | "server";
+  label: string;
+  who: string;
+  state: "connected" | "connecting" | "expired" | "failed" | "off" | "held" | "stopped" | "changed" | "idle";
+  reaches: string[];
+  trust: string[];
+  servers: string[];
+  tools: string[];
+  expires: string | null;
+  problem: string;
+  activity: ToolCall[];
+}
+/** One place on Orbit's shelf: a connector tested with OSCAR. */
+export interface Shelf {
+  id: string;
+  name: string;
+  about: string;
+  /** Its Simple Icons mark, or "" for none. */
+  mark: string;
+  how: "google" | "oauth" | "open" | "local";
+  url: string;
+  connector: string;
+  header: string;
+}
+/** A server in the MCP Registry; never tested by OSCAR unless `tested`. */
+export interface RegistryHit {
+  name: string;
+  title: string;
+  description: string;
+  version: string;
+  url: string | null;
+  needs: number;
+  package: { kind: string; id: string; version: string } | null;
+  tested: boolean;
+}
+export interface GoogleAccount { id: string; label: string; who: string; scopes: string[]; servers: string[]; connected: string; expires: string | null; state: string }
+export interface GoogleApps {
+  /** OSCAR's OAuth client is on this machine. */
+  ready: boolean;
+  apps: { id: string; name: string; tools: { name: string; risk: Risk }[] }[];
+  accounts: GoogleAccount[];
+}
+export interface SkillListing { source: string; skillId: string; name: string; installs: number; installed: boolean }
+export interface Described {
+  draft: Draft | null;
+  question: { text: string; options: string[] } | null;
+  nextRuns: string[];
+  worksBestWith: "google" | null;
+  problem: string | null;
+}
+/** A run today, or a time still due today, for the day ring. */
+export interface DayMark { automation: number; at: string; kind: string; run?: number }
+export interface Suggestion { text: string; memory: number; quote: string; worksBestWith: "google" | null }
