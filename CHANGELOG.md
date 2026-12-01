@@ -217,3 +217,6 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - After untrusted text, Search opens only an address the owner wrote or Search returned, so a planted address can't carry data out.
 - Orbit's Built in group is gone; Files stays as an engine, hidden until Slice 08's "Add folder".
 - The meeting-notes sample skill no longer ships (data backed up first); tests make their own skills.
+
+## 2026-12-02: Slice 06, empty Tricks column
+- With no skills, Orbit's list view drops its empty left column: the head runs across the top and Tricks takes the width.

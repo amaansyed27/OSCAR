@@ -16,7 +16,7 @@
   const current = $derived(items.find((i) => i.id === picked));
 </script>
 
-<div class="shelves">
+<div class="shelves" class:bare={orbit.half === "tricks" && !orbit.skills.length}>
   <nav class="list scroll">
     <div class="head">
       <h1>Orbit</h1>
@@ -63,6 +63,10 @@
   .shelves { flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-columns: 290px 1fr; }
   .list { border-right: 1px solid var(--rule); padding: 14px 10px 24px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: none; }
   .head { display: flex; align-items: center; gap: 10px; margin: 4px 4px 10px 10px; }
+  /* No skills: no column to fill, so the head runs across the top and the pane takes the width. */
+  .bare { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .bare .list { border-right: 0; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+  .bare .head { margin-bottom: 4px; }
   h1 { margin: 0; font-weight: 400; font-size: 19px; }
   h2 { margin: 14px 10px 4px; font-weight: 400; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-4); }
   .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; align-items: center; gap: 11px; padding: 7px 10px; border-radius: 9px; text-align: left; color: var(--ink-2); font-size: 14px; flex: none; }
