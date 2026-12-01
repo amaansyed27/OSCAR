@@ -412,7 +412,9 @@ export interface Actions {
   toggleModel: [{ id: string; enabled: boolean }, null];
   checkModels: [{ provider?: string; force?: boolean } | null, unknown];
   mcpServers: [null, McpOverview];
-  connectors: [null, { connectors: Connector[]; runtimes: Record<string, boolean> }];
+  connectors: [null, { connectors: Connector[]; shelf: Shelf[]; runtimes: Record<string, boolean> }];
+  searchRegistry: [string, { results: RegistryHit[] }];
+  googleApps: [null, GoogleApps];
   addConnector: [{ id: string; name: string; folder?: string | null }, McpOverview];
   saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][] | null; previous?: string | null }, McpOverview];
   removeMcpServer: [string, McpOverview];
@@ -436,7 +438,6 @@ export interface Actions {
   cancelSignIn: [null, null];
   declineConnect: [number, null];
   revokeConnection: [string, null];
-  setGoogleClient: [{ id: string; secret: string } | null, null];
   searchSkills: [string, SkillListing[]];
   installSkill: [{ source: string; skillId: string }, { name: string; description: string; license: string | null; scripts: string[]; from: string }];
   automations: [null, { automations: Automation[]; running: Record<string, number> }];
@@ -593,6 +594,36 @@ export interface Connection {
   expires: string | null;
   problem: string;
   activity: ToolCall[];
+}
+/** One place on Orbit's shelf: a connector tested with OSCAR. */
+export interface Shelf {
+  id: string;
+  name: string;
+  about: string;
+  /** Its Simple Icons mark, or "" for none. */
+  mark: string;
+  how: "google" | "oauth" | "open" | "token" | "local";
+  url: string;
+  connector: string;
+  header: string;
+}
+/** A server in the MCP Registry; never tested by OSCAR unless `tested`. */
+export interface RegistryHit {
+  name: string;
+  title: string;
+  description: string;
+  version: string;
+  url: string | null;
+  needs: number;
+  package: { kind: string; id: string; version: string } | null;
+  tested: boolean;
+}
+export interface GoogleAccount { id: string; label: string; who: string; scopes: string[]; servers: string[]; connected: string; expires: string | null; state: string }
+export interface GoogleApps {
+  /** OSCAR's OAuth client is on this machine. */
+  ready: boolean;
+  apps: { id: string; name: string; tools: { name: string; risk: Risk }[] }[];
+  accounts: GoogleAccount[];
 }
 export interface SkillListing { source: string; skillId: string; name: string; installs: number; installed: boolean }
 export interface Described {

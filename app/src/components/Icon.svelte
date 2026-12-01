@@ -4,7 +4,7 @@
     MessageCircle, Archive, Settings, Paperclip, Globe, Gauge, ArrowUp, Square, Check, X, File, Image,
     ChevronRight, ChevronLeft, ChevronDown, Lightbulb, Pin, Search, RefreshCw, Pencil, GitBranch, Download, Copy, Eye, Wrench,
     Sparkle, Clock, Trash2, Hand, ShieldCheck, TriangleAlert, PanelRight, Ellipsis, Plus, Link, FileText, BookOpen,
-    User, WandSparkles, KeyRound, Cpu, Droplets, Wallet, SunMoon, Brain, Radar, ChartColumn,
+    User, WandSparkles, KeyRound, Cpu, Droplets, Wallet, SunMoon, Brain, Radar, ChartColumn, Orbit, Users, Library,
   } from "@lucide/svelte";
   const icons = {
     chat: MessageCircle, memory: Archive, settings: Settings, attach: Paperclip, globe: Globe, dial: Gauge,
@@ -13,7 +13,7 @@
     download: Download, copy: Copy, eye: Eye, tools: Wrench, spark: Sparkle, clock: Clock, clear: Trash2,
     hand: Hand, shield: ShieldCheck, alert: TriangleAlert, panel: PanelRight, more: Ellipsis, plus: Plus, link: Link,
     output: FileText, sources: BookOpen, right: ChevronRight, left: ChevronLeft, think: Lightbulb,
-    user: User, wand: WandSparkles, key: KeyRound, cpu: Cpu, falls: Droplets, wallet: Wallet, theme: SunMoon, brain: Brain, radar: Radar, chart: ChartColumn,
+    user: User, wand: WandSparkles, key: KeyRound, cpu: Cpu, falls: Droplets, wallet: Wallet, theme: SunMoon, brain: Brain, radar: Radar, chart: ChartColumn, orbit: Orbit, people: Users, library: Library,
   } as const;
   export type IconName = keyof typeof icons;
 </script>

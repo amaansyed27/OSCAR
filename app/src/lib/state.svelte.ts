@@ -2,7 +2,7 @@
 import { bridge, type Bridge } from "./bridge";
 import type { Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
-export type Page = "conversation" | "memories" | "automations" | "settings";
+export type Page = "conversation" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
 
 export interface LiveStep {

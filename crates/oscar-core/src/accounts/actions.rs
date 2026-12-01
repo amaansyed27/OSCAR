@@ -59,6 +59,33 @@ impl Runtime {
         google::Google::new(self.store.clone(), client, at)
     }
 
+    /// Google's five apps with their tools as Google lists them, and whether this machine
+    /// can sign in. Listing needs no sign-in, so it works before the first account.
+    pub(crate) async fn google_apps(&self) -> Result<Value> {
+        let ready = self.mcp.google_client.lock().unwrap().is_some();
+        let at = self.mcp.google_at.lock().unwrap().clone().unwrap_or_else(google::Endpoints::google);
+        let client = google::Client { id: String::new(), secret: String::new() };
+        let g = google::Google::new(self.store.clone(), client, at)?;
+        let lists = futures_util::future::join_all(google::PRODUCTS.iter().map(|(id, _, _)| g.list_tools(id, None))).await;
+        let apps: Vec<Value> = google::PRODUCTS
+            .iter()
+            .zip(lists)
+            .map(|((id, name, _), tools)| {
+                let tools: Vec<Value> = tools
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|t| {
+                        let n = t["name"].as_str().unwrap_or("");
+                        json!({ "name": n, "risk": google::risk(id, n).as_str() })
+                    })
+                    .collect();
+                json!({ "id": id, "name": name, "tools": tools })
+            })
+            .collect();
+        let accounts = self.read(|s| Ok(google::accounts(s))).await?;
+        Ok(json!({ "ready": ready, "apps": apps, "accounts": accounts }))
+    }
+
     /// Every connection, as the owner sees it.
     pub(crate) async fn connections(&self) -> Result<Value> {
         let status = self.mcp.status();

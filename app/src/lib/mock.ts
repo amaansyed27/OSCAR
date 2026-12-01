@@ -303,7 +303,6 @@ const connectionList = (): Connection[] => [
 ];
 const slice06: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actions[A][1] } = {
   connections: () => ({ connections: connectionList(), googleClient, signingIn: null }),
-  setGoogleClient: (c) => ((googleClient = !!c), null),
   connectAccount: (f) => {
     const id = f.kind === "google" ? "google" : f.name || "server";
     emit({ type: "sign-in", id, state: "waiting", url: null, problem: "" });
@@ -530,7 +529,9 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     { id: "filesystem", name: "Files", summary: "Read and change files in one folder you choose.", runtime: "node", command: "npx", args: [], needs_folder: true, license: "MIT" },
     { id: "memory", name: "Knowledge graph", summary: "A separate notebook of entities and relations.", runtime: "node", command: "npx", args: [], needs_folder: false, license: "MIT" },
     { id: "fetch", name: "Fetch", summary: "Read a web page as text.", runtime: "python", command: "uvx", args: [], needs_folder: false, license: "MIT" },
-  ], runtimes: { node: true, python: false } }),
+  ], shelf: [], runtimes: { node: true, python: false } }),
+  searchRegistry: () => ({ results: [] }),
+  googleApps: () => ({ ready: googleClient, apps: [], accounts: [] }),
   setToolRule: (r) => ((mcp.rules = [...mcp.rules.filter((x) => x.scope !== r.scope), ...(r.rule ? [{ scope: r.scope, rule: r.rule as "allow" }] : [])]), mcp),
   toolCalls: () => [],
   skills: () => [],

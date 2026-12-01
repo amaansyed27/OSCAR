@@ -98,6 +98,8 @@ pub enum Action {
     AddConnector(AddConnector),
     /// Servers in the MCP Registry matching words; none of them tested by OSCAR.
     SearchRegistry(String),
+    /// Google's apps and each one's tools, as Google lists them (no sign-in needed).
+    GoogleApps,
     SaveMcpServer(crate::store::ServerForm),
     RemoveMcpServer(String),
     TrustMcpServer(String),

@@ -4,11 +4,8 @@
 -->
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import GoogleClient from "./settings/GoogleClient.svelte";
 
   let { offer }: { offer: { turn: number; account: string; label: string; reason: string; ready: boolean } } = $props();
-  let client = $state(false);
-  let ready = $state(false);
   let problem = $state("");
   let busy = $state(false);
   const waiting = $derived(app.signIn?.state === "waiting" && app.signIn.id === offer.account);
@@ -17,8 +14,7 @@
   async function connect() {
     if (busy || waiting) return;
     problem = "";
-    client = false;
-    if (!offer.ready && !ready) return void (client = true);
+    if (!offer.ready) return void (problem = "Google isn't set up on this machine.");
     busy = true;
     try {
       await app.call("connectAccount", { kind: "google" });
@@ -32,16 +28,14 @@
 
 <div class="card" role="group" aria-label="Connect {offer.label}">
   <p class="why"><b>Connect {offer.label}?</b> {offer.reason}</p>
-  {#if client}
-    <GoogleClient done={() => ((ready = true), void connect())} cancel={() => (client = false)} />
-  {:else if waiting}
+  {#if waiting}
     <p class="row"><span class="wait"><i aria-hidden="true"></i>Waiting for you in the browser…</span>
       {#if app.signIn?.url}<button class="link" onclick={() => app.openLink(app.signIn?.url ?? "")}>Open it again</button>{/if}
       <button class="link" onclick={() => app.call("cancelSignIn", null).catch((e) => (problem = (e as Error).message))}>Cancel</button></p>
   {:else}
     {#if failed || problem}<p class="bad">{failed || problem}</p>{/if}
     <p class="row"><button class="btn primary" disabled={busy} onclick={connect}>{failed ? "Try again" : "Connect"}</button><button class="btn" onclick={decline}>Not now</button>
-      <span class="quiet">Reads Gmail and Calendar. In Drive, only files OSCAR makes.</span></p>
+      <span class="quiet">Gmail, Drive, Calendar, Tasks and Contacts. Changes ask first.</span></p>
   {/if}
 </div>
 

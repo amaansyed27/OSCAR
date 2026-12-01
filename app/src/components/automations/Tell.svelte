@@ -56,7 +56,7 @@
   }
   const s = $derived(draft ? sentence(draft) : null);
   const next = $derived(described?.nextRuns[0] ? new Date(described.nextRuns[0]).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
-  const goAccounts = () => ((app.settingsSection = "accounts"), (app.page = "settings"));
+  const goAccounts = () => (app.page = "orbit");
 </script>
 
 <form class="tell" onsubmit={(e) => (e.preventDefault(), run())}>

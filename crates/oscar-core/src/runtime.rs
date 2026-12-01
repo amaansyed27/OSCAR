@@ -487,6 +487,7 @@ impl Runtime {
             }
             Action::DraftSkill => self.draft_skill().await,
             Action::SearchSkills(q) => self.search_skills(q).await,
+            Action::GoogleApps => self.google_apps().await,
             Action::SearchRegistry(q) => crate::catalog::search_registry(&q).await,
             Action::InstallSkill(form) => self.install_skill(form).await,
             Action::SaveSkill(form) => {

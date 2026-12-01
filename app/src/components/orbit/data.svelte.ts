@@ -1,0 +1,170 @@
+// Orbit's data, shared by every layout: the shelf, what is connected, Google's apps and
+// accounts, the owner's skills, and the two searches (MCP Registry, skills.sh).
+import { app } from "../../lib/state.svelte";
+import type { Connection, Connector, GoogleApps, McpOverview, RegistryHit, Shelf, Skill, SkillListing } from "../../lib/types";
+
+export type Place = "connected" | "shelf" | "library";
+/** One row of Reach: a shelf entry, a connected thing, or a built-in. */
+export interface Item {
+  id: string;
+  name: string;
+  about: string;
+  mark: string;
+  place: Place;
+  shelf: Shelf | null;
+  connector: Connector | null;
+  connection: Connection | null;
+}
+
+class OrbitData {
+  shelf = $state<Shelf[]>([]);
+  connectors = $state<Connector[]>([]);
+  runtimes = $state<Record<string, boolean>>({});
+  connections = $state<Connection[]>([]);
+  google = $state<GoogleApps | null>(null);
+  overview = $state<McpOverview | null>(null);
+  skills = $state<Skill[]>([]);
+  problem = $state<string | null>(null);
+  busy = $state<string | null>(null);
+  loaded = $state(false);
+
+  async load() {
+    const [c, conn, ov, sk] = await Promise.all([
+      app.call("connectors", null),
+      app.call("connections", null),
+      app.call("mcpServers", null),
+      app.call("skills", null).catch(() => [] as Skill[]),
+    ]);
+    this.shelf = c.shelf;
+    this.connectors = c.connectors;
+    this.runtimes = c.runtimes;
+    this.connections = conn.connections;
+    this.overview = ov;
+    this.skills = sk;
+    this.loaded = true;
+    app.tools.ready = ov.status.filter((s) => s.state === "ready" || s.state === "stopped").length;
+  }
+  async loadGoogle() {
+    this.google = await app.call("googleApps", null).catch(() => null);
+  }
+
+  /** Google's accounts are one row; every other connection is its own. */
+  get items(): Item[] {
+    const conns = this.connections;
+    const google = conns.filter((c) => c.kind === "google");
+    const out: Item[] = [];
+    for (const s of this.shelf) {
+      const connection = s.how === "google" ? (google[0] ?? null) : (conns.find((c) => c.id === s.id) ?? null);
+      out.push({ id: s.id, name: s.name, about: s.about, mark: s.mark, place: connection ? "connected" : "shelf", shelf: s, connector: null, connection });
+    }
+    const known = new Set([...this.shelf.map((s) => s.id), ...google.map((g) => g.id), ...["gmail", "drive", "calendar", "tasks", "contacts"]]);
+    for (const c of conns) {
+      if (known.has(c.id)) continue;
+      const k = this.connectors.find((x) => x.id === c.id);
+      out.push({ id: c.id, name: k?.name ?? c.label, about: k?.summary ?? (c.tools.length ? `${c.tools.length} tools` : ""), mark: "", place: "connected", shelf: null, connector: k ?? null, connection: c });
+    }
+    // Built-ins and catalog packages not on the shelf, not yet added.
+    const shelved = new Set(this.shelf.map((s) => s.connector).filter(Boolean));
+    for (const k of this.connectors) {
+      if (shelved.has(k.id) || conns.some((c) => c.id === k.id)) continue;
+      out.push({ id: k.id, name: k.name, about: k.summary, mark: "", place: "library", shelf: null, connector: k, connection: null });
+    }
+    return out;
+  }
+  googleAccounts() {
+    return this.connections.filter((c) => c.kind === "google");
+  }
+
+  async act<T>(key: string, run: () => Promise<T>): Promise<T | undefined> {
+    this.problem = null;
+    this.busy = key;
+    try {
+      const out = await run();
+      await this.load();
+      void app.loadTools();
+      return out;
+    } catch (e) {
+      this.problem = (e as Error).message;
+    } finally {
+      this.busy = null;
+    }
+  }
+
+  /** Connects a shelf entry the way it connects: Google, a sign-in, an address, a token or a package. */
+  connect(s: Shelf, extra: { token?: string; folder?: string } = {}) {
+    switch (s.how) {
+      case "google":
+        return this.act(s.id, () => app.call("connectAccount", { kind: "google" }));
+      case "oauth":
+        return this.act(s.id, () => app.call("connectAccount", { kind: "mcp", url: s.url, name: s.id }));
+      case "open":
+      case "token": {
+        const secrets: [string, string | null][] = s.how === "token" && extra.token ? [[s.header, `Bearer ${extra.token.trim()}`]] : [];
+        const server = { name: s.id, transport: { kind: "http" as const, url: s.url }, enabled: true, secrets: secrets.map(([n]) => n) };
+        return this.act(s.id, () => app.call("saveMcpServer", { server, secrets, previous: null }));
+      }
+      case "local":
+        return this.act(s.id, () => app.call("addConnector", { id: s.connector, name: s.id, folder: extra.folder?.trim() || null }));
+    }
+  }
+  disconnect(c: Connection) {
+    return this.act(c.id, () => (c.kind === "server" ? app.call("removeMcpServer", c.id) : app.call("revokeConnection", c.id)));
+  }
+  addAddress(url: string, name: string) {
+    return this.act("address", () => app.call("connectAccount", { kind: "mcp", url: url.trim(), name: name.trim() || undefined }));
+  }
+  addCommand(name: string, command: string, args: string[]) {
+    const server = { name: name.trim(), transport: { kind: "stdio" as const, command: command.trim(), args, env: {} }, enabled: true, secrets: [] };
+    return this.act("command", () => app.call("saveMcpServer", { server, secrets: [], previous: null }));
+  }
+  async searchRegistry(q: string): Promise<RegistryHit[]> {
+    this.problem = null;
+    try {
+      return (await app.call("searchRegistry", q)).results;
+    } catch (e) {
+      this.problem = (e as Error).message;
+      return [];
+    }
+  }
+  async searchSkills(q: string): Promise<SkillListing[]> {
+    this.problem = null;
+    try {
+      return await app.call("searchSkills", q);
+    } catch (e) {
+      this.problem = (e as Error).message;
+      return [];
+    }
+  }
+  installSkill(l: SkillListing) {
+    return this.act(`${l.source}/${l.skillId}`, () => app.call("installSkill", { source: l.source, skillId: l.skillId }));
+  }
+  setSkill(name: string, enabled: boolean) {
+    return this.act(name, () => app.call("setSkillEnabled", { name, enabled }));
+  }
+}
+
+export const orbit = new OrbitData();
+
+/** A connection's state in a few words. */
+export function reading(i: Item): string {
+  const c = i.connection;
+  if (app.signIn?.state === "waiting" && (app.signIn.id === i.id || (i.id === "google" && app.signIn.id.startsWith("google")))) return "Waiting for you in the browser…";
+  if (!c) return i.about;
+  if (c.state === "expired") return "Sign-in lapsed";
+  if (c.state === "failed") return c.problem || "Couldn't reach it";
+  if (c.state === "changed") return "Its tools changed · needs your OK";
+  if (c.state === "connecting") return "Connecting…";
+  if (c.state === "off") return "Off";
+  if (i.id === "google") {
+    const n = orbit.googleAccounts().length;
+    return n > 1 ? `${n} accounts` : c.who;
+  }
+  return c.who || (c.tools.length ? `${c.tools.length} ${c.tools.length === 1 ? "tool" : "tools"}` : "Connected");
+}
+export function tone(i: Item): "on" | "wait" | "lapsed" | "off" {
+  const c = i.connection;
+  if (!c) return "off";
+  if (c.state === "connecting") return "wait";
+  if (c.state === "connected" || c.state === "stopped") return "on";
+  return c.state === "off" ? "off" : "lapsed";
+}
