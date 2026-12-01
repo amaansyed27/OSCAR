@@ -1,7 +1,7 @@
 # OSCAR: rules for every session
 
 ## Product
-- **One intelligence.** OSCAR is one persistent personal intelligence, with one identity and one memory across devices. No login, no accounts.
+- **One intelligence.** OSCAR is one persistent personal intelligence, with one identity and one memory across devices. No login, no accounts. Each person runs their own OSCAR (owner, 2026-12-01); a shared space between OSCARs comes later.
 - **Three separate things.** Workers, Automations and OSCAR itself are not the same.
 - **Two separate choosers.** The Decision Model picks the kind of work. The Model Router picks the model. Neither grants permissions.
 

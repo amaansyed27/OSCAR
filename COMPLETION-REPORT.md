@@ -14,14 +14,20 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app), **FIXTURE-TESTED*
 | 03 / 03b | Correction & redesign; recall at scale | Merged to main |
 | 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Merged to main |
 | 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
-| **06** | **Connections & Automations, done right** | **Built on `feat/slice-06`, owner review pending** |
-| 07 | Files & artifacts (one `outputs/` contract, viewers, versions; Drive as a place to save) | Next |
+| **06** | **Connections & Automations, done right.** Automations done (owner's b8bb884). The connector experience is rebuilt as **Orbit** (Reach + Tricks) before merge | **Orbit next, on `feat/slice-06`; merge after Orbit** |
+| 07 | Files & artifacts (one `outputs/` contract, viewers, versions; Drive as a place to save) + Doc Wizard and Deck Wizard | |
 | 08 | Work mode | |
 | 09 | OSCAR Companion & personality | |
-| 10 | Growth | |
+| 10 | Growth: Orbit's third ring, the 3D grows-with-you view | |
 | 11a / 11b | Workers; computer use | |
-| 12–16 | Hardening, Voice, Chief of Staff, Cloud Core, Mobile | |
-| 17 | First release: versioning, installer, updater | |
+| 12 | Hardening | |
+| 13 | Voice | |
+| 14a | Chief of Staff: mail, calendar, commitments, briefings; OSCAR's own mail; Telegram as the second door (long polling from the laptop) | |
+| 14b | Meet & calls: Meet notes taken locally on the laptop; summaries of the owner's own calls | |
+| 15 | Cloud Core on Oracle Always Free (owner's own first; Sairaj's only if he wants it): the always-on brain, Telegram moves here, Meet bot backup | |
+| 16 | OSCAR Mobile (Android) | |
+| 17a | Android powers: default assistant, always-on mode, SIM assignment, OSCAR answers calls on its SIM | |
+| 17b | First release: versioning, installer, updater; the immersive ~15-minute setup (phone, Oracle, Google client, mail, Meet, Telegram) so anyone can run their own OSCAR | |
 | 18 | ZeroBook home server + local models | Last |
 
 ## Slice 06: what was built
