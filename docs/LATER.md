@@ -84,3 +84,11 @@ An OSCAR version, if we do it:
 ## Slice 08: local folders as "Add folder"
 - Files (the filesystem MCP server, `filesystem` in `catalog.rs`) stays as an engine but is hidden from Orbit since 2026-12-01. Obsidian still runs on it, and an automation or connection that already uses it keeps working.
 - Work mode brings local folders back in the composer as "Add folder" (the pattern Claude, Cowork and Codex use): pick a folder for this work, not a connector in a list.
+
+## Slice 07 leftovers (2026-12-02)
+- **Making tools in automations:** `make_deck`, `make_document` and `run_code` are offered in chat only. An automation that makes a weekly report needs them, plus a rule for where its versions show.
+- **A user per run inside the box:** every run uses the same unprivileged user. A fresh user per run would keep runs from seeing each other's leftovers by design rather than by cleanup.
+- **The arm64 box:** `box/build.ps1 -Arch arm64` exists but has never been built or run. Build it once there is an arm64 Windows machine, or under emulation.
+- **`oscar-run`'s timeout exit code:** a timeout is read from the group kill today. A distinct exit code from `oscar-run` would be plainer.
+- **A card under a revising reply:** "Change slide 2" makes v2, but the card only updates under the reply that first made the deck. A small "v2" card under the revising reply would show where the change happened.
+- **Box move from the UI, live:** moved only from the core test so far. Run it once from Settings → Storage on the owner's machine.

@@ -245,13 +245,15 @@ const shot = async (page, name) => {
       await detail().getByRole("button", { name: "Choose your vault" }).waitFor();
     });
 
-    await check("no Built in group, no Files or Fetch, and no sample skill on a fresh start", async () => {
+    await check("no Built in group, no Files or Fetch, and only the app's own wizards in Tricks on a fresh start", async () => {
       await orbit();
       assert.equal(await page.getByText("Built in", { exact: true }).count(), 0, "no Built in group");
       await row("GitHub").waitFor();
       assert.equal((await row("Files").count()) + (await row("Fetch").count()), 0, "Files and Fetch are not in Orbit");
       await orbit("Tricks");
-      await page.locator(".tricks li.quiet", { hasText: "No skills yet" }).waitFor({ timeout: 10000 });
+      // The app ships Doc Wizard and Deck Wizard (Slice 07) and nothing else.
+      await page.locator(".tricks li", { hasText: "deck-wizard" }).waitFor({ timeout: 10000 });
+      await page.locator(".tricks li", { hasText: "doc-wizard" }).waitFor();
       assert.equal(await page.locator(".tricks li", { hasText: "meeting-notes" }).count(), 0, "no sample skill");
       assert.equal(await page.locator(".tricks h2", { hasText: "Tricks" }).count(), 1, "one Tricks heading, in the panel");
     });
