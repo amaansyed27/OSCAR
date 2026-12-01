@@ -80,4 +80,3 @@ An OSCAR version, if we do it:
   - **`tests/desktop-mcp.cjs`** is the old live suite (Knowledge graph, Settings → Accounts). Rewrite it for Orbit, or retire it.
   - **Context7 and Canva marks:** Simple Icons has neither; Context7 shows Upstash's mark, Canva a monogram.
   - **Orbit's third ring (Growth)** stays Slice 10.
-- Rewrite `tests/desktop-tools-ui.cjs` for Orbit (add from the shelf, folder picker, manage, rules, remove); it still drives the retired Accounts page.

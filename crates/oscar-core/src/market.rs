@@ -247,4 +247,59 @@ impl Runtime {
         Ok(json!({"name": skill.name, "description": skill.description, "license": skill.license,
                   "scripts": skill.scripts, "from": form.source}))
     }
+    /// Adds a skill from a folder on this computer (one holding SKILL.md) as a user skill.
+    /// The folder is copied, never linked, and an existing skill of that name is left alone.
+    pub(crate) async fn import_skill(&self, folder: String) -> Result<Value> {
+        let from = std::path::PathBuf::from(folder.trim());
+        let skill = crate::skills::load(&from, "user").map_err(|e| anyhow!("That folder isn't a skill: {e}"))?;
+        let id = skill.name.clone();
+        if !plain(&id) {
+            return Err(anyhow!("A skill's name must be plain letters, digits and dashes."));
+        }
+        if self.skills().await.iter().any(|s| s.name == id) {
+            return Err(anyhow!("A skill called {id} is already installed."));
+        }
+        let root = self.data_dir().join("skills");
+        let to = root.join(&id);
+        if to.exists() {
+            return Err(anyhow!("A skill folder called {id} already exists."));
+        }
+        let staging = root.join(format!(".{id}.{}.installing", uuid::Uuid::new_v4().simple()));
+        let copied = {
+            let (from, staging) = (from.clone(), staging.clone());
+            tokio::task::spawn_blocking(move || copy_folder(&from, &staging, &mut 0))
+                .await
+                .unwrap_or_else(|e| Err(anyhow!("The import stopped: {e}")))
+        };
+        if let Err(e) = copied.and_then(|_| std::fs::rename(&staging, &to).map_err(Into::into)) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+        let skill = crate::skills::load(&to, "user")?;
+        Ok(json!({"name": skill.name, "description": skill.description, "license": skill.license,
+                  "scripts": skill.scripts, "from": folder}))
+    }
+}
+
+/// Copies a skill folder: plain files and folders only (links and .git are skipped), at most
+/// 50 MB in all, so a wrong pick (a whole drive) stops early instead of filling the disk.
+fn copy_folder(from: &std::path::Path, to: &std::path::Path, bytes: &mut u64) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(".git") {
+            continue;
+        }
+        if kind.is_dir() {
+            copy_folder(&entry.path(), &to.join(&name), bytes)?;
+        } else if kind.is_file() {
+            *bytes += std::fs::copy(entry.path(), to.join(&name))?;
+            if *bytes > 50 * 1024 * 1024 {
+                return Err(anyhow!("That folder is too big for a skill (over 50 MB)."));
+            }
+        }
+    }
+    Ok(())
 }

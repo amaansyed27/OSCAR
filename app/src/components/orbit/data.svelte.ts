@@ -31,6 +31,15 @@ class OrbitData {
   loaded = $state(false);
   view = $state<"map" | "list">(localStorage.getItem("orbit.view") === "list" ? "list" : "map");
 
+  /** Reach (connectors) or Tricks (skills): one switch, the same in both views. */
+  half = $state<"reach" | "tricks">("reach");
+  /** The skill a dot on the map opened, shown picked in Tricks. */
+  trick = $state<string | null>(null);
+  openTrick(name: string | null = null) {
+    this.half = "tricks";
+    this.trick = name;
+  }
+
   setView(v: "map" | "list") {
     this.view = v;
     localStorage.setItem("orbit.view", v);
@@ -144,6 +153,22 @@ class OrbitData {
   }
   installSkill(l: SkillListing) {
     return this.act(`${l.source}/${l.skillId}`, () => app.call("installSkill", { source: l.source, skillId: l.skillId }));
+  }
+  /** A skill folder from this computer, picked in the system's folder dialog. */
+  async importSkill() {
+    const folder = await app.pickFolder();
+    if (!folder) return;
+    const out = await this.act("import", () => app.call("importSkill", folder));
+    if (out) this.openTrick(out.name);
+    return out;
+  }
+  draftSkill() {
+    return this.act("draft", () => app.call("draftSkill", null));
+  }
+  async saveSkill(form: { name: string; description: string; body: string }, replace = false) {
+    const out = await this.act("save", () => app.call("saveSkill", { ...form, replace }));
+    if (out) this.openTrick(form.name);
+    return out;
   }
   setSkill(name: string, enabled: boolean) {
     return this.act(name, () => app.call("setSkillEnabled", { name, enabled }));

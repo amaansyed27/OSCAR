@@ -114,7 +114,7 @@
       <h3>From what OSCAR knows about you</h3>
       {#each ideas as idea (idea.text)}
         <div class="idea">
-          <span class="what"><b>{idea.text}</b><span>Because you said “{idea.quote}”{#if idea.worksBestWith === "google" && !google} · Works best with Gmail · <button class="link" onclick={() => ((app.settingsSection = "accounts"), (app.page = "settings"))}>Connect</button>{/if}</span></span>
+          <span class="what"><b>{idea.text}</b><span>Because you said “{idea.quote}”{#if idea.worksBestWith === "google" && !google} · Works best with Gmail · <button class="link" onclick={() => (app.page = "orbit")}>Connect</button>{/if}</span></span>
           <button class="btn" onclick={() => tell?.run(idea.text)}>Draft it</button>
         </div>
       {/each}

@@ -117,3 +117,32 @@ async fn live_skills_sh_search_and_install() {
     println!("installed {installed}");
     assert!(dir.path().join("skills").join(pick["skillId"].as_str().unwrap()).join("SKILL.md").is_file());
 }
+
+#[tokio::test]
+async fn a_skill_folder_on_this_computer_is_copied_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = common::runtime(&dir);
+    let away = tempfile::tempdir().unwrap();
+    let src = away.path().join("release-notes");
+    std::fs::create_dir_all(src.join("reference")).unwrap();
+    std::fs::create_dir_all(src.join(".git")).unwrap();
+    std::fs::write(src.join("SKILL.md"), "---\nname: release-notes\ndescription: Write release notes from a changelog.\nlicense: MIT\n---\n\nShort lines.\n").unwrap();
+    std::fs::write(src.join("reference/style.md"), "Plain words.").unwrap();
+    std::fs::write(src.join(".git/HEAD"), "ref").unwrap();
+
+    let added = act(&rt, "importSkill", json!(src.to_string_lossy())).await.unwrap();
+    assert_eq!(added["name"], "release-notes");
+    let to = dir.path().join("skills/release-notes");
+    assert!(to.join("SKILL.md").is_file() && to.join("reference/style.md").is_file());
+    assert!(!to.join(".git").exists(), ".git stays behind");
+    assert!(src.join("SKILL.md").is_file(), "a copy: the original stays");
+    let skills = act(&rt, "skills", Value::Null).await.unwrap();
+    assert!(skills.as_array().unwrap().iter().any(|s| s["name"] == "release-notes"));
+
+    // The same skill twice, or a folder that isn't a skill, adds nothing.
+    assert!(act(&rt, "importSkill", json!(src.to_string_lossy())).await.unwrap_err().to_string().contains("already"));
+    let err = act(&rt, "importSkill", json!(away.path().to_string_lossy())).await.unwrap_err().to_string();
+    assert!(err.contains("isn't a skill"), "{err}");
+    let left: Vec<_> = std::fs::read_dir(dir.path().join("skills")).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 1, "no staging folder left: {left:?}");
+}

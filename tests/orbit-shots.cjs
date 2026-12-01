@@ -1,5 +1,6 @@
-// Orbit's two views in the real app, from a copy of the owner's data, at 1280×720 in both
-// themes, and one live Registry search. Out: .oscar/evidence/slice06/final/.
+// Orbit's two views in the real app, from a fresh copy of the owner's data (Google really
+// connected), at 1280×720 in both themes, and one live Registry search.
+// Out: .oscar/evidence/slice06/final/.
 const path = require("node:path");
 const fs = require("node:fs");
 const { launch } = require("./desktop-driver.cjs");
@@ -8,7 +9,11 @@ const out = path.join(__dirname, "../.oscar/evidence/slice06/final");
 fs.mkdirSync(out, { recursive: true });
 
 (async () => {
-  const data = path.join(__dirname, "../.oscar/shots-data");
+  // A fresh copy each run: the owner's own folder is only ever read.
+  const data = path.join(__dirname, `../.oscar/shots-${Date.now()}`);
+  fs.mkdirSync(data, { recursive: true });
+  const own = path.join(process.env.APPDATA, "oscar");
+  for (const f of ["oscar.sqlite", "oscar.sqlite-wal", "oscar.sqlite-shm"]) if (fs.existsSync(path.join(own, f))) fs.copyFileSync(path.join(own, f), path.join(data, f));
   const app = await launch({ env: { ...process.env, OSCAR_DATA_DIR: data } });
   const page = await app.firstWindow();
   const errors = [];
@@ -30,6 +35,7 @@ fs.mkdirSync(out, { recursive: true });
       await page.getByRole("button", { name: /^Orbit/ }).first().click();
       await delay(2500); // the shelf, connections and Google's real tool lists
       await page.getByRole("radio", { name: view === "map" ? "Map" : "List" }).click();
+      await page.mouse.move(1270, 715); // off the rail, which opens wide under the pointer
       await delay(400);
     };
     for (const theme of ["dark", "light"]) {
@@ -39,14 +45,18 @@ fs.mkdirSync(out, { recursive: true });
       await delay(800);
       await open("map");
       await shot(`map-google-${theme}`);
-      await page.getByRole("button", { name: /^Obsidian/ }).first().click();
+      await page.getByRole("button", { name: /^Obsidian/ }).first().click({ force: true });
       await shot(`map-obsidian-${theme}`);
-      await page.locator(".keys button", { hasText: "Tricks" }).click();
+      await page.getByRole("radio", { name: "Tricks" }).click();
       await shot(`map-tricks-${theme}`);
+      await page.getByRole("radio", { name: "Reach" }).click();
       await open("list");
       await shot(`list-reach-${theme}`);
-      await page.getByRole("button", { name: /^GitHub/ }).first().click().catch(() => {});
-      await shot(`list-github-${theme}`);
+      await page.locator(".list .row", { hasText: "Google" }).first().click();
+      await shot(`list-google-${theme}`);
+      await page.getByRole("radio", { name: "Tricks" }).click();
+      await shot(`list-tricks-${theme}`);
+      await page.getByRole("radio", { name: "Reach" }).click();
     }
     // The Registry search, live, once.
     await open("map");

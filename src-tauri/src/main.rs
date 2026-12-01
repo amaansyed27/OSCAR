@@ -45,6 +45,12 @@ const SAVED_KINDS: &[&str] = &[
 #[tauri::command]
 async fn pick_folder(app: AppHandle) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
+    // Desktop tests can't click a system dialog: in development builds a test names a file
+    // that holds the folder to answer with. Release builds always show the dialog.
+    #[cfg(debug_assertions)]
+    if let Ok(file) = std::env::var("OSCAR_TEST_PICK_FOLDER_FILE") {
+        return std::fs::read_to_string(file).ok().map(|f| f.trim().to_string());
+    }
     tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
         .await
         .ok()

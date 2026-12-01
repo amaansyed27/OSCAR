@@ -321,6 +321,7 @@ const slice06: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actions[A][1] } 
     { source: "example/more-skills", skillId: q, name: q, installs: 310, installed: false },
   ],
   installSkill: (s) => ({ name: s.skillId, description: "", license: "MIT", scripts: [], from: s.source }),
+  importSkill: (folder) => ({ name: "imported", description: "", license: null, scripts: [], from: folder }),
   describeAutomation: (q) => {
     const weekday = /weekday/i.test(q.text);
     const hour = Number(q.text.match(/\b(\d{1,2})\b/)?.[1] ?? 8);

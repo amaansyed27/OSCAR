@@ -154,6 +154,8 @@ pub enum Action {
     SearchSkills(String),
     /// Installs one skills.sh skill from its GitHub repository.
     InstallSkill(crate::market::InstallForm),
+    /// Copies a skill folder (one holding SKILL.md) from this computer into OSCAR's skills.
+    ImportSkill(String),
     Plugins,
     /// What a plugin folder would bring, before installing it.
     InspectPlugin(String),

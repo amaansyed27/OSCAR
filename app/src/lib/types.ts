@@ -440,6 +440,7 @@ export interface Actions {
   revokeConnection: [string, null];
   searchSkills: [string, SkillListing[]];
   installSkill: [{ source: string; skillId: string }, { name: string; description: string; license: string | null; scripts: string[]; from: string }];
+  importSkill: [string, { name: string; description: string; license: string | null; scripts: string[]; from: string }];
   automations: [null, { automations: Automation[]; running: Record<string, number> }];
   describeAutomation: [{ text: string; question?: string | null; answer?: string | null }, Described];
   automationThread: [number, { automation: Automation; runs: Run[]; items: Message[] }];
