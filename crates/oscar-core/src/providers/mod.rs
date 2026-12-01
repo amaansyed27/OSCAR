@@ -209,6 +209,16 @@ impl Platform {
         let secret = self.env.get("OSCAR_GOOGLE_CLIENT_SECRET")?.trim().to_string();
         (!id.is_empty() && !secret.is_empty()).then_some(crate::accounts::google::Client { id, secret })
     }
+    /// The owner's GitHub OAuth app (GitHub's MCP server has no dynamic registration).
+    pub(crate) fn github_client(&self) -> Option<crate::accounts::oauth::Preset> {
+        let id = self.env.get("OSCAR_GITHUB_CLIENT_ID")?.trim().to_string();
+        let secret = self.env.get("OSCAR_GITHUB_CLIENT_SECRET")?.trim().to_string();
+        (!id.is_empty() && !secret.is_empty()).then(|| crate::accounts::oauth::Preset {
+            id,
+            secret,
+            scopes: crate::accounts::oauth::github_scopes(),
+        })
+    }
     /// A local fake Google for tests (OSCAR_GOOGLE_BASE). Debug builds, loopback only.
     pub(crate) fn google_endpoints(&self) -> Option<crate::accounts::google::Endpoints> {
         let base = self.env.get("OSCAR_GOOGLE_BASE")?;

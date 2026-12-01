@@ -257,6 +257,9 @@ class App {
   async download(name: string, content: string) {
     return (await bridge).download(name, content);
   }
+  async pickFolder() {
+    return (await bridge).pickFolder();
+  }
   async autostart(enabled?: boolean) {
     return (await bridge).autostart(enabled);
   }

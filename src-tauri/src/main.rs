@@ -41,6 +41,18 @@ const SAVED_KINDS: &[&str] = &[
     "toml", "sql",
 ];
 
+/// The owner picks a folder in Windows' own dialog; None when they cancel.
+#[tauri::command]
+async fn pick_folder(app: AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+        .await
+        .ok()
+        .flatten()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())
+}
+
 /// Saves a file the owner asked for (an export, a canvas download) into Downloads, never
 /// over an existing file, and shows it in Explorer. Returns the saved path.
 #[tauri::command]
@@ -321,6 +333,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("mcpapp", app_page)
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -376,7 +389,8 @@ fn main() {
             oscar,
             open_link,
             autostart,
-            save_download
+            save_download,
+            pick_folder
         ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")

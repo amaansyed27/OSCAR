@@ -15,13 +15,14 @@
   let args = $state("");
   let q = $state("");
   let hits = $state<RegistryHit[] | null>(null);
+  let hidden = $state(0);
   let searching = $state(false);
 
   async function search(e: Event) {
     e.preventDefault();
     if (!q.trim()) return;
     searching = true;
-    hits = await orbit.searchRegistry(q.trim());
+    ({ results: hits, hidden } = await orbit.searchRegistry(q.trim()));
     searching = false;
   }
   function use(h: RegistryHit) {
@@ -56,9 +57,10 @@
           <button class="btn" disabled={!h.url && !h.package} onclick={() => use(h)}>Use</button>
         </li>
       {:else}
-        <li class="quiet">Nothing in the Registry for “{q}”.</li>
+        <li class="quiet">Nothing free in the Registry for “{q}”.</li>
       {/each}
     </ul>
+    {#if hidden}<p class="quiet">{hidden} more left out: they charge per use or take payments.</p>{/if}
   {/if}
 
   <form class="sheet" onsubmit={add}>
@@ -92,5 +94,5 @@
   .sheet .seg { justify-self: start; }
   .sheet .primary { justify-self: start; }
   .sheet textarea { resize: vertical; font-size: 12.5px; }
-  .quiet { color: var(--ink-3); font-size: 13px; }
+  .quiet { margin: 0; color: var(--ink-3); font-size: 13px; }
 </style>

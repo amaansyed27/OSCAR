@@ -9,13 +9,14 @@
   import AddOwn from "./AddOwn.svelte";
   import Tricks from "./Tricks.svelte";
   import Mark from "./Mark.svelte";
+  import ViewSwitch from "./ViewSwitch.svelte";
   import { orbit, reading, tone } from "./data.svelte";
 
   let picked = $state<string>("google");
   let side = $state<"item" | "tricks" | "own">("item");
   let w = $state(700);
   let h = $state(600);
-  const items = $derived(orbit.items.filter((i) => i.place !== "library"));
+  const items = $derived(orbit.items);
   const inner = $derived(items.filter((i) => i.connection));
   const outer = $derived(items.filter((i) => !i.connection));
   const r = $derived(Math.min(w, h) / 2 - 44);
@@ -31,22 +32,22 @@
 
 <div class="map">
   <section class="sky" bind:clientWidth={w} bind:clientHeight={h}>
-    <h1>Orbit</h1>
-    <p class="sum mono">{inner.length} connected · {outer.length} on the shelf · {orbit.skills.length} {orbit.skills.length === 1 ? "skill" : "skills"}</p>
+    <div class="top"><h1>Orbit</h1><ViewSwitch /></div>
+    <p class="sum mono">{inner.length} connected · {outer.length} within reach · {orbit.skills.length} {orbit.skills.length === 1 ? "skill" : "skills"}</p>
     <svg class="rings" width={w} height={h} aria-hidden="true">
       {#each rings as rr, i}<circle cx={w / 2} cy={h / 2} r={rr} class:dash={i > 0} />{/each}
     </svg>
     <div class="centre" style:left="{w / 2}px" style:top="{h / 2}px"><Orb state={app.orb} size={Math.round(r * 0.42)} /></div>
     {#each inner as i, k (i.id)}
       {@const p = at(k, inner.length, 0, 0.35)}
-      <button class="body on" class:picked={picked === i.id && side === "item"} style:left="{p.x}px" style:top="{p.y}px" onclick={() => pick(i.id)} title="{i.name} · {reading(i)}">
-        <Mark name={i.mark || i.id} size={20} tint /><span class="tag">{i.name}</span><i class="dot {tone(i)}"></i>
+      <button class="body on" class:picked={picked === i.id && side === "item"} style:left="{p.x}px" style:top="{p.y}px" onclick={() => pick(i.id)} title="{i.name} · {reading(i)}" aria-label="{i.name}, {reading(i)}">
+        <Mark name={i.mark || i.id} label={i.name} size={20} tint /><span class="tag">{i.name}</span><i class="dot {tone(i)}"></i>
       </button>
     {/each}
     {#each outer as i, k (i.id)}
       {@const p = at(k, outer.length, 1, 0.2)}
-      <button class="body" class:picked={picked === i.id && side === "item"} style:left="{p.x}px" style:top="{p.y}px" onclick={() => pick(i.id)} title={i.name}>
-        <Mark name={i.mark || i.id} size={17} /><span class="tag">{i.name}</span>
+      <button class="body" class:picked={picked === i.id && side === "item"} style:left="{p.x}px" style:top="{p.y}px" onclick={() => pick(i.id)} title={i.name} aria-label="{i.name}, not connected">
+        <Mark name={i.mark || i.id} label={i.name} size={17} /><span class="tag">{i.name}</span>
       </button>
     {/each}
     {#each orbit.skills as s, k (s.name)}
@@ -74,13 +75,16 @@
 <style>
   .map { flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
   .sky { position: relative; overflow: hidden; }
-  h1 { position: absolute; top: 18px; left: 24px; margin: 0; font-weight: 400; font-size: 19px; }
-  .sum { position: absolute; top: 48px; left: 24px; margin: 0; font-size: 11.5px; color: var(--ink-3); }
+  .top { position: absolute; z-index: 1; top: 14px; left: 24px; display: flex; align-items: center; gap: 14px; }
+  h1 { margin: 0; font-weight: 400; font-size: 19px; }
+  .sum { position: absolute; top: 50px; left: 24px; margin: 0; font-size: 11.5px; color: var(--ink-3); }
   .rings { position: absolute; inset: 0; }
   .rings circle { fill: none; stroke: var(--rule-2); stroke-width: 1; }
   .rings circle.dash { stroke: var(--rule); stroke-dasharray: 2 6; }
   .centre { position: absolute; transform: translate(-50%, -50%); }
   .body { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 4px; padding: 10px; border-radius: 14px; color: var(--ink-3); transition: background var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--mid) var(--spring); }
+  .body:not(.on) { opacity: .55; }
+  .body:not(.on):hover, .body:not(.on):focus-visible, .body.picked { opacity: 1; }
   .body.on { color: var(--ink); background: var(--raised); box-shadow: var(--shadow); }
   .body:hover { color: var(--ink); transform: translate(-50%, -50%) scale(1.06); }
   .body.picked { box-shadow: 0 0 0 1.5px var(--accent-fill), var(--shadow); color: var(--ink); background: var(--raised); }

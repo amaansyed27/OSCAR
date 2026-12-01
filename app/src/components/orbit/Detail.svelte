@@ -5,11 +5,11 @@
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import Switch from "../Switch.svelte";
+  import Icon from "../Icon.svelte";
   import Mark from "./Mark.svelte";
   import { orbit, reading, tone, type Item } from "./data.svelte";
 
   let { item, compact = false }: { item: Item; compact?: boolean } = $props();
-  let token = $state("");
   let folder = $state("");
   let confirming = $state<string | null>(null);
   let app_ = $state<string | null>(null);
@@ -30,14 +30,14 @@
   const runs = $derived(!connector || (orbit.runtimes[connector.runtime] ?? false));
 
   function connect() {
-    if (s) return void orbit.connect(s, { token, folder }).then(() => ((token = ""), (folder = "")));
+    if (s) return void orbit.connect(s, { folder }).then(() => (folder = ""));
     if (connector) return void orbit.act(item.id, () => app.call("addConnector", { id: connector.id, name: connector.id, folder: folder.trim() || null }));
   }
 </script>
 
 <article class="detail" class:compact>
   <header>
-    <span class="big"><Mark name={item.mark || item.id} size={compact ? 22 : 30} tint /></span>
+    <span class="big"><Mark name={item.mark || item.id} label={item.name} size={compact ? 22 : 30} tint /></span>
     <span class="who">
       <b>{item.name}</b>
       <span class="r"><i class="dot {waiting ? 'wait' : tone(item)}"></i>{reading(item)}</span>
@@ -48,23 +48,23 @@
         <button class="btn" onclick={() => orbit.act("cancel", () => app.call("cancelSignIn", null))}>Cancel</button>
       </span>
     {:else if !c || c.state === "expired" || c.state === "failed"}
-      {#if isGoogle && orbit.google && !orbit.google.ready}
+      {#if (isGoogle && orbit.google && !orbit.google.ready) || (item.id === "github" && !orbit.githubReady)}
         <span class="quiet">Not set up on this machine</span>
       {:else if !runs}
         <span class="quiet">Needs {connector?.runtime === "node" ? "Node.js" : "uv"}</span>
       {:else}
-        <button class="btn primary" disabled={busy || (s?.how === "token" && !token.trim()) || (!!connector?.needs_folder && !folder.trim())} onclick={connect}>{c ? "Connect again" : "Connect"}</button>
+        <button class="btn primary" disabled={busy || (!!connector?.needs_folder && !folder)} onclick={connect}>{c ? "Connect again" : "Connect"}</button>
       {/if}
     {/if}
   </header>
   {#if app.signIn?.state === "failed" && app.signIn.id === item.id}<p class="bad">{app.signIn.problem}</p>{/if}
   {#if orbit.problem && orbit.busy === null}<p class="bad">{orbit.problem}</p>{/if}
 
-  {#if !c && s?.how === "token"}
-    <input class="field mono" type="password" placeholder="Personal access token" aria-label="{item.name} token" bind:value={token} autocomplete="off" />
-  {/if}
   {#if !c && connector?.needs_folder}
-    <input class="field mono" placeholder="Folder path, e.g. your vault" aria-label="Folder" bind:value={folder} />
+    <div class="folder">
+      <button class="btn" onclick={async () => (folder = (await app.pickFolder()) ?? folder)}><Icon name="folder" size={15} />{folder ? "Change folder" : item.id === "obsidian" ? "Choose your vault" : "Choose a folder"}</button>
+      {#if folder}<span class="mono path" title={folder}>{folder}</span>{/if}
+    </div>
   {/if}
 
   {#if isGoogle}
@@ -72,11 +72,12 @@
     <h3>Apps</h3>
     <ul class="apps">
       {#each g?.apps ?? [] as a (a.id)}
+        {@const asks = a.tools.filter((t) => writes(t.risk)).length}
         <li>
           <button class="app" aria-expanded={app_ === a.id} onclick={() => (app_ = app_ === a.id ? null : a.id)}>
             <Mark name={a.id} size={16} tint={!!c} />
             <span>{a.name}</span>
-            <small class="mono">{a.tools.length} tools · {a.tools.filter((t) => writes(t.risk)).length} ask</small>
+            <small>{asks ? `${asks} ask first` : "reads only"}</small>
           </button>
           {#if app_ === a.id}
             <div class="tools">
@@ -183,6 +184,8 @@
   .acct b { font-weight: 400; }
   .acct small { margin-left: 8px; color: var(--ink-3); font-size: 12px; }
   .add { justify-self: start; margin-top: 6px; }
+  .folder { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .path { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row { display: flex; gap: 10px; align-items: center; }
   .end { justify-content: flex-end; margin-top: 8px; }
   .link { color: var(--ink-3); font-size: 13px; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }

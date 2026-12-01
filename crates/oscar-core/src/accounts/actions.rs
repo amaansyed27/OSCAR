@@ -239,7 +239,8 @@ impl Runtime {
                     let a = account.clone();
                     self.db(move |s| s.save_account(&a, None)).await?;
                 }
-                let signed = oauth::sign_in(self.store.clone(), id, &url, shown, cancel, wait).await;
+                let preset = self.mcp.preset(&url)?;
+                let signed = oauth::sign_in(self.store.clone(), id, &url, preset.as_ref(), shown, cancel, wait).await;
                 if let Err(e) = signed {
                     // A failed reconnect leaves the connection as it was.
                     let id = id.to_string();

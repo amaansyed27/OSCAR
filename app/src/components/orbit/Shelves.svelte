@@ -7,6 +7,7 @@
   import AddOwn from "./AddOwn.svelte";
   import Tricks from "./Tricks.svelte";
   import Mark from "./Mark.svelte";
+  import ViewSwitch from "./ViewSwitch.svelte";
   import { orbit, reading, tone, type Place } from "./data.svelte";
 
   let half = $state<"reach" | "tricks">("reach");
@@ -20,6 +21,7 @@
   <nav class="list scroll">
     <div class="head">
       <h1>Orbit</h1>
+      <ViewSwitch />
       <div class="seg" role="radiogroup" aria-label="Reach or Tricks">
         <button aria-pressed={half === "reach"} onclick={() => (half = "reach")}>Reach</button>
         <button aria-pressed={half === "tricks"} onclick={() => (half = "tricks")}>Tricks</button>
@@ -32,7 +34,7 @@
           <h2>{name}</h2>
           {#each rows as i (i.id)}
             <button class="row" aria-current={picked === i.id ? "page" : undefined} onclick={() => (picked = i.id)}>
-              <span class="m"><Mark name={i.mark || i.id} size={17} /></span>
+              <span class="m"><Mark name={i.mark || i.id} label={i.name} size={17} tint={!!i.connection} /></span>
               <span class="lb">{i.name}</span>
               {#if i.connection}<i class="dot {tone(i)}"></i>{/if}
               <small>{i.connection ? reading(i) : ""}</small>
@@ -66,7 +68,8 @@
 <style>
   .shelves { flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-columns: 290px 1fr; }
   .list { border-right: 1px solid var(--rule); padding: 14px 10px 24px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: none; }
-  .head { display: flex; align-items: center; justify-content: space-between; margin: 4px 4px 10px 10px; }
+  .head { display: flex; align-items: center; gap: 10px; margin: 4px 4px 10px 10px; }
+  .head .seg { margin-left: auto; }
   h1 { margin: 0; font-weight: 400; font-size: 19px; }
   h2 { margin: 14px 10px 4px; font-weight: 400; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-4); }
   .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; align-items: center; gap: 11px; padding: 7px 10px; border-radius: 9px; text-align: left; color: var(--ink-2); font-size: 14px; flex: none; }

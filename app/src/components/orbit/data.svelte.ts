@@ -20,6 +20,8 @@ class OrbitData {
   shelf = $state<Shelf[]>([]);
   connectors = $state<Connector[]>([]);
   runtimes = $state<Record<string, boolean>>({});
+  /** The owner's GitHub OAuth app is in the loader. */
+  githubReady = $state(false);
   connections = $state<Connection[]>([]);
   google = $state<GoogleApps | null>(null);
   overview = $state<McpOverview | null>(null);
@@ -27,6 +29,12 @@ class OrbitData {
   problem = $state<string | null>(null);
   busy = $state<string | null>(null);
   loaded = $state(false);
+  view = $state<"map" | "list">(localStorage.getItem("orbit.view") === "list" ? "list" : "map");
+
+  setView(v: "map" | "list") {
+    this.view = v;
+    localStorage.setItem("orbit.view", v);
+  }
 
   async load() {
     const [c, conn, ov, sk] = await Promise.all([
@@ -38,6 +46,7 @@ class OrbitData {
     this.shelf = c.shelf;
     this.connectors = c.connectors;
     this.runtimes = c.runtimes;
+    this.githubReady = c.githubReady;
     this.connections = conn.connections;
     this.overview = ov;
     this.skills = sk;
@@ -63,10 +72,10 @@ class OrbitData {
       const k = this.connectors.find((x) => x.id === c.id);
       out.push({ id: c.id, name: k?.name ?? c.label, about: k?.summary ?? (c.tools.length ? `${c.tools.length} tools` : ""), mark: "", place: "connected", shelf: null, connector: k ?? null, connection: c });
     }
-    // Built-ins and catalog packages not on the shelf, not yet added.
-    const shelved = new Set(this.shelf.map((s) => s.connector).filter(Boolean));
+    // Built-ins (Files, Fetch) not yet added. A shelf entry that runs a package (arXiv) is not
+    // listed twice; Obsidian runs Files on a vault, and Files stays a built-in of its own.
     for (const k of this.connectors) {
-      if (shelved.has(k.id) || conns.some((c) => c.id === k.id)) continue;
+      if (this.shelf.some((s) => s.id === k.id) || conns.some((c) => c.id === k.id)) continue;
       out.push({ id: k.id, name: k.name, about: k.summary, mark: "", place: "library", shelf: null, connector: k, connection: null });
     }
     return out;
@@ -90,18 +99,16 @@ class OrbitData {
     }
   }
 
-  /** Connects a shelf entry the way it connects: Google, a sign-in, an address, a token or a package. */
-  connect(s: Shelf, extra: { token?: string; folder?: string } = {}) {
+  /** Connects a shelf entry the way it connects: Google, a sign-in, an address or a package. */
+  connect(s: Shelf, extra: { folder?: string } = {}) {
     switch (s.how) {
       case "google":
         return this.act(s.id, () => app.call("connectAccount", { kind: "google" }));
       case "oauth":
         return this.act(s.id, () => app.call("connectAccount", { kind: "mcp", url: s.url, name: s.id }));
-      case "open":
-      case "token": {
-        const secrets: [string, string | null][] = s.how === "token" && extra.token ? [[s.header, `Bearer ${extra.token.trim()}`]] : [];
-        const server = { name: s.id, transport: { kind: "http" as const, url: s.url }, enabled: true, secrets: secrets.map(([n]) => n) };
-        return this.act(s.id, () => app.call("saveMcpServer", { server, secrets, previous: null }));
+      case "open": {
+        const server = { name: s.id, transport: { kind: "http" as const, url: s.url }, enabled: true, secrets: [] };
+        return this.act(s.id, () => app.call("saveMcpServer", { server, secrets: [], previous: null }));
       }
       case "local":
         return this.act(s.id, () => app.call("addConnector", { id: s.connector, name: s.id, folder: extra.folder?.trim() || null }));
@@ -117,13 +124,13 @@ class OrbitData {
     const server = { name: name.trim(), transport: { kind: "stdio" as const, command: command.trim(), args, env: {} }, enabled: true, secrets: [] };
     return this.act("command", () => app.call("saveMcpServer", { server, secrets: [], previous: null }));
   }
-  async searchRegistry(q: string): Promise<RegistryHit[]> {
+  async searchRegistry(q: string): Promise<{ results: RegistryHit[]; hidden: number }> {
     this.problem = null;
     try {
-      return (await app.call("searchRegistry", q)).results;
+      return await app.call("searchRegistry", q);
     } catch (e) {
       this.problem = (e as Error).message;
-      return [];
+      return { results: [], hidden: 0 };
     }
   }
   async searchSkills(q: string): Promise<SkillListing[]> {

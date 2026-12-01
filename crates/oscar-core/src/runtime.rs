@@ -106,6 +106,7 @@ impl Runtime {
         let _ = runtime.mcp.vault.set(runtime.store.clone());
         *runtime.mcp.google_at.lock().unwrap() = runtime.platform.google_endpoints();
         *runtime.mcp.google_client.lock().unwrap() = runtime.platform.google_client();
+        *runtime.mcp.github_client.lock().unwrap() = runtime.platform.github_client();
         let me = runtime.me.clone();
         let _ = runtime.mcp.google_ask.set(std::sync::Arc::new(move |who, key, message, choices| {
             let me = me.clone();
@@ -366,6 +367,7 @@ impl Runtime {
                 "connectors": crate::catalog::CONNECTORS,
                 "shelf": crate::catalog::SHELF,
                 "runtimes": crate::catalog::runtimes(),
+                "githubReady": self.mcp.github_ready(),
             })),
             Action::AddConnector(c) => {
                 let server = crate::catalog::server(&c.id, &c.name, c.folder.as_deref())?;

@@ -412,8 +412,8 @@ export interface Actions {
   toggleModel: [{ id: string; enabled: boolean }, null];
   checkModels: [{ provider?: string; force?: boolean } | null, unknown];
   mcpServers: [null, McpOverview];
-  connectors: [null, { connectors: Connector[]; shelf: Shelf[]; runtimes: Record<string, boolean> }];
-  searchRegistry: [string, { results: RegistryHit[] }];
+  connectors: [null, { connectors: Connector[]; shelf: Shelf[]; runtimes: Record<string, boolean>; githubReady: boolean }];
+  searchRegistry: [string, { results: RegistryHit[]; hidden: number }];
   googleApps: [null, GoogleApps];
   addConnector: [{ id: string; name: string; folder?: string | null }, McpOverview];
   saveMcpServer: [{ server: McpServer; secrets?: [string, string | null][] | null; previous?: string | null }, McpOverview];
@@ -602,7 +602,7 @@ export interface Shelf {
   about: string;
   /** Its Simple Icons mark, or "" for none. */
   mark: string;
-  how: "google" | "oauth" | "open" | "token" | "local";
+  how: "google" | "oauth" | "open" | "local";
   url: string;
   connector: string;
   header: string;

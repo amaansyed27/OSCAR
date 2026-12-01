@@ -527,10 +527,9 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   mcpServers: () => mcp,
   connectors: () => ({ connectors: [
     { id: "filesystem", name: "Files", summary: "Read and change files in one folder you choose.", runtime: "node", command: "npx", args: [], needs_folder: true, license: "MIT" },
-    { id: "memory", name: "Knowledge graph", summary: "A separate notebook of entities and relations.", runtime: "node", command: "npx", args: [], needs_folder: false, license: "MIT" },
     { id: "fetch", name: "Fetch", summary: "Read a web page as text.", runtime: "python", command: "uvx", args: [], needs_folder: false, license: "MIT" },
-  ], shelf: [], runtimes: { node: true, python: false } }),
-  searchRegistry: () => ({ results: [] }),
+  ], shelf: [], runtimes: { node: true, python: false }, githubReady: false }),
+  searchRegistry: () => ({ results: [], hidden: 0 }),
   googleApps: () => ({ ready: googleClient, apps: [], accounts: [] }),
   setToolRule: (r) => ((mcp.rules = [...mcp.rules.filter((x) => x.scope !== r.scope), ...(r.rule ? [{ scope: r.scope, rule: r.rule as "allow" }] : [])]), mcp),
   toolCalls: () => [],
@@ -607,6 +606,9 @@ export function mock(): Bridge {
     },
     async download(name) {
       return `Downloads/${name}`;
+    },
+    async pickFolder() {
+      return "C:/Users/you/Notes";
     },
   };
 }

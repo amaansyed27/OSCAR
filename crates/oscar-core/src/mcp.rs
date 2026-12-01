@@ -194,6 +194,8 @@ pub struct Mcp {
     pub(crate) google_at: Mutex<Option<crate::accounts::google::Endpoints>>,
     /// The owner's Google OAuth client, from the loader.
     pub(crate) google_client: Mutex<Option<crate::accounts::google::Client>>,
+    /// The owner's GitHub OAuth app, from the loader.
+    pub(crate) github_client: Mutex<Option<crate::accounts::oauth::Preset>>,
     /// Shows Google's own approval questions in OSCAR's approval UI.
     pub(crate) google_ask: std::sync::OnceLock<crate::accounts::google::Asker>,
 }
@@ -487,6 +489,21 @@ impl Mcp {
 }
 
 impl Mcp {
+    /// The registered app a server's sign-in needs, if any. GitHub without one isn't set up here.
+    pub(crate) fn preset(&self, url: &str) -> Result<Option<crate::accounts::oauth::Preset>> {
+        if !crate::accounts::oauth::is_github(url) {
+            return Ok(None);
+        }
+        self.github_client
+            .lock()
+            .unwrap()
+            .clone()
+            .map(Some)
+            .ok_or_else(|| anyhow!("GitHub is not set up on this machine."))
+    }
+    pub(crate) fn github_ready(&self) -> bool {
+        self.github_client.lock().unwrap().is_some()
+    }
     fn vault(&self) -> Result<Arc<Mutex<crate::store::Store>>> {
         self.vault
             .get()
@@ -533,7 +550,8 @@ impl Mcp {
                     .redirect(reqwest::redirect::Policy::none())
                     .timeout(server.call_wait())
                     .build()?;
-                let auth = crate::accounts::oauth::client(self.vault()?, account, url, http).await?;
+                let preset = self.preset(url)?;
+                let auth = crate::accounts::oauth::client(self.vault()?, account, url, preset.as_ref(), http).await?;
                 let config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
                 let client = client_config()
                     .serve(StreamableHttpClientTransport::with_client(auth, config))
@@ -846,5 +864,25 @@ mod apps {
             meta(json!({"ui": {"visibility": ["model"]}})),
             (None, true, false)
         );
+    }
+}
+
+#[cfg(test)]
+mod github_sign_in {
+    use super::Mcp;
+    use crate::accounts::oauth::{github_scopes, Preset};
+
+    #[test]
+    fn github_needs_the_owners_app_and_nothing_else_does() {
+        let mcp = Mcp::default();
+        let github = "https://api.githubcopilot.com/mcp/";
+        assert!(!mcp.github_ready());
+        let missing = mcp.preset(github).unwrap_err().to_string();
+        assert_eq!(missing, "GitHub is not set up on this machine.");
+        assert!(mcp.preset("https://mcp.notion.com/mcp").unwrap().is_none());
+        *mcp.github_client.lock().unwrap() = Some(Preset { id: "id".into(), secret: "s".into(), scopes: github_scopes() });
+        assert!(mcp.github_ready());
+        let p = mcp.preset("https://api.githubcopilot.com/mcp").unwrap().unwrap();
+        assert_eq!(p.scopes, ["repo", "read:org", "read:user"]);
     }
 }

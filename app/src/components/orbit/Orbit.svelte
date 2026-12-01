@@ -1,15 +1,14 @@
 <!--
   Orbit: what OSCAR can reach (connectors) and the tricks it knows (skills).
-  Three layouts for the owner to pick from; Alt+1/2/3 switches while choosing (temporary).
+  Two views of the same data: the map (default) and the shelves list, which is also the
+  keyboard and screen-reader way through it.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import Shelves from "./Shelves.svelte";
   import Map from "./Map.svelte";
-  import Ledger from "./Ledger.svelte";
   import { orbit } from "./data.svelte";
 
-  let look = $state(localStorage.getItem("orbit.look") ?? "a");
   $effect(() => {
     void orbit.load().catch((e) => (orbit.problem = (e as Error).message));
     void orbit.loadGoogle();
@@ -20,17 +19,10 @@
   $effect(() => {
     if (app.signedIn) void orbit.load().then(() => orbit.loadGoogle()).catch(() => {});
   });
-  function key(e: KeyboardEvent) {
-    if (!e.altKey || !["1", "2", "3"].includes(e.key)) return;
-    look = "abc".charAt(+e.key - 1);
-    localStorage.setItem("orbit.look", look);
-  }
 </script>
 
-<svelte:window onkeydown={key} />
-
 <div class="orbit">
-  {#if look === "b"}<Map />{:else if look === "c"}<Ledger />{:else}<Shelves />{/if}
+  {#if orbit.view === "list"}<Shelves />{:else}<Map />{/if}
 </div>
 
 <style>

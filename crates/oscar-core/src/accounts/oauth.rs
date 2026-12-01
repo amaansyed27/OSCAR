@@ -7,7 +7,7 @@ use crate::store::Store;
 use anyhow::{anyhow, Result};
 use rmcp::transport::auth::{
     AuthClient, AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
-    CredentialStore, StoredCredentials,
+    CredentialStore, OAuthClientConfig, StoredCredentials,
 };
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -69,12 +69,37 @@ fn said(e: AuthError) -> anyhow::Error {
     })
 }
 
+/// An OAuth app the owner registered for a server that has no dynamic registration (GitHub).
+/// From the loader only.
+#[derive(Clone)]
+pub struct Preset {
+    pub id: String,
+    pub secret: String,
+    pub scopes: Vec<String>,
+}
+impl std::fmt::Debug for Preset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Preset").field("scopes", &self.scopes).finish_non_exhaustive()
+    }
+}
+
+/// GitHub's remote MCP server: its sign-in is GitHub's OAuth, with no dynamic registration.
+pub const GITHUB: &str = "https://api.githubcopilot.com/mcp/";
+pub fn is_github(url: &str) -> bool {
+    url.trim_end_matches('/') == GITHUB.trim_end_matches('/')
+}
+/// What OSCAR asks GitHub for: repositories, issues and pull requests, and who you are.
+pub fn github_scopes() -> Vec<String> {
+    ["repo", "read:org", "read:user"].map(String::from).to_vec()
+}
+
 /// Signs in to an MCP server at `url` and seals the result under the account `id`.
 /// `open` shows the sign-in page to the owner (their browser).
 pub async fn sign_in(
     store: Arc<Mutex<Store>>,
     id: &str,
     url: &str,
+    preset: Option<&Preset>,
     open: impl FnOnce(String),
     cancel: &CancellationToken,
     wait: Duration,
@@ -87,9 +112,15 @@ pub async fn sign_in(
     });
     let found = manager.resolve_metadata().await.map_err(said)?;
     manager.set_metadata(found.metadata);
-    let request = AuthorizationRequest::new(&loopback.redirect)
+    let mut request = AuthorizationRequest::new(&loopback.redirect)
         .with_client_name("OSCAR")
         .with_application_type("native");
+    if let Some(p) = preset {
+        request = request
+            .with_preregistered_client(&p.id)
+            .with_client_secret(&p.secret)
+            .with_scopes(p.scopes.clone());
+    }
     let session = AuthorizationSession::new(manager, request)
         .await
         .map_err(|(_, e)| said(e))?;
@@ -104,6 +135,7 @@ pub async fn client(
     store: Arc<Mutex<Store>>,
     id: &str,
     url: &str,
+    preset: Option<&Preset>,
     http: reqwest::Client,
 ) -> Result<AuthClient<reqwest::Client>> {
     let mut manager = AuthorizationManager::new(url).await.map_err(said)?;
@@ -113,6 +145,13 @@ pub async fn client(
     });
     if !manager.initialize_from_store().await.map_err(said)? {
         return Err(anyhow!("The sign-in has lapsed. Connect again."));
+    }
+    // A registered app refreshes with its secret; the store only keeps its id.
+    if let Some(p) = preset {
+        let mut config = OAuthClientConfig::new(&p.id, "http://127.0.0.1/callback");
+        config.client_secret = Some(p.secret.clone());
+        config.scopes = p.scopes.clone();
+        manager.configure_client(config).map_err(said)?;
     }
     Ok(AuthClient::new(http, manager))
 }
