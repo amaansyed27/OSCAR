@@ -203,3 +203,11 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Measured with 12 tools a connector: 0, 109 and 207 tokens at 0, 3 and 10 connectors, against 0, 4,152 and 13,838 sent whole.
 - A Google prompt-injection fixture: a mail that orders a send still has to ask the owner, and nothing is sent.
 - Live Google tests wait for the owner's first sign-in from Orbit.
+
+## 2026-12-01 — Slice 06, round 2: live Google, Tricks in one place, a moving map
+- Live Google tests against the owner's account, all cleaned up: Gmail search and read, a draft made and removed, the injection read, a calendar event and a task made and removed, a contact lookup, a Drive copy renamed and trashed.
+- Found live: a server-wide Allow let an injected send go out (to an undeliverable .invalid address; now in Trash). Fixed: a standing Allow never covers a send or a delete; those ask every time outside Full mode.
+- Google's servers speak MCP 2026-07-28 (per-request _meta, Mcp-Method and Mcp-Name headers, input_required answered in place); drafts are removed through Gmail's REST API.
+- Tricks in one place: a Reach / Tricks switch in both views, and a "+" to write a skill, draft one from the conversation, or import a skill folder. Settings → Skills and plugins removed; Activity stays in Settings.
+- The map turns slowly (CSS only), pauses for a pick, hover, a hidden window or reduced motion; skill dots ride the outer ring and open their skill; a new connection travels in.
+- tools-ui rewritten for Orbit (17 checks); every desktop suite and 286 core tests pass; connected screenshots in both themes.
