@@ -211,3 +211,9 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Tricks in one place: a Reach / Tricks switch in both views, and a "+" to write a skill, draft one from the conversation, or import a skill folder. Settings → Skills and plugins removed; Activity stays in Settings.
 - The map turns slowly (CSS only), pauses for a pick, hover, a hidden window or reduced motion; skill dots ride the outer ring and open their skill; a new connection travels in.
 - tools-ui rewritten for Orbit (17 checks); every desktop suite and 286 core tests pass; connected screenshots in both themes.
+
+## 2026-12-01 — Slice 06, owner follow-up: one web tool, Built in gone, no sample skill
+- Fetch is part of OSCAR Search: `search_web` opens one page by its address through Search's own page reader (public HTTPS, 600 KB, scripts dropped, untrusted, up to three checked redirects), even with no search engine. The Fetch connector is gone. Verified live: a chat read example.com through Search.
+- After untrusted text, Search opens only an address the owner wrote or Search returned, so a planted address can't carry data out.
+- Orbit's Built in group is gone; Files stays as an engine, hidden until Slice 08's "Add folder".
+- The meeting-notes sample skill no longer ships (data backed up first); tests make their own skills.

@@ -17,7 +17,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app or against the owne
 | **06** | **Connections & Automations, finished as Orbit** (Reach + Tricks) | **Done on `feat/slice-06`, live Google tests run; merge after owner review** |
 | 07 | Files & artifacts + Doc Wizard and Deck Wizard | |
 | 08 | Work mode | |
-| 09 | OSCAR Companion & personality | |
+| 09 | OSCAR Companion & personality: the Companion Orb (a small always-on window beside the full app), Orb animations and expressions (faces, moods, states like listening/thinking/working), OSCAR's personality, and always on in the system tray (start at sign-in, quick ask, notifications) | |
 | 10 | Growth: Orbit's third ring | |
 | 11a / 11b | Workers; computer use | |
 | 12 | Hardening | |
@@ -35,6 +35,22 @@ During the live Google tests, the injection test sent a mail it should not have.
 **Why it happened.** The test set a server-wide **Allow** rule on Gmail, and an Allow rule covered every tool, `send` included. The fixture version of this test passed only because the fixture flags its send in a way Google's server doesn't.
 
 **Fixed (`f114be8`).** A standing Allow now never covers a destructive call (send, delete, overwrite). Outside Full mode those ask every time. Google's own risk for each tool now drives both the record and the approval card. The live test keeps the server-wide Allow on purpose: it is the regression test for this fix, and it now raises a card, which the test denies.
+
+## Owner follow-up: one web tool, no Built in group, no sample skill
+
+- **Fetch is now part of OSCAR Search,** no longer a connector. `search_web` takes a `url` as well as a `query`, and reads the page through the same reader Search already used for result pages:
+  - public HTTPS only, with pinned public DNS and no credentials;
+  - HTML or plain text only, at most 600 KB read;
+  - scripts and page chrome dropped;
+  - marked untrusted;
+  - up to three redirects, each new address checked again.
+
+  With no search engine available, the tool still opens a page by its address. The Fetch entry is gone from `catalog.rs`, Orbit and the mock.
+- **A new guard for this path.** Fetch used to raise a card for a call made after untrusted text. Search runs without a card, so once a turn has read untrusted text, Search opens only an address the owner wrote, or one Search itself returned. An address planted in a page or mail is refused with a reason (`after_reading_a_page_search_opens_no_address_the_owner_did_not_give`).
+- **The "Built in" group is gone** from both the map and the list.
+- **Files is hidden, not removed.** Its catalog entry stays, Obsidian still runs on it, and an existing Files connection keeps working; it just isn't shown in Orbit. It comes back in Slice 08 (Work mode) as the composer's "Add folder" (in LATER).
+- **The meeting-notes skill is removed.** It shipped with the app (`src-tauri/skills/`), not in your skills folder: `%APPDATA%\oscar` has no `skills` folder, and OSCAR has no remove action for an app skill. So it no longer ships, and the bundle's `skills/` resource is dropped. `%APPDATA%\oscar` was backed up first, to `.oscar/backups/appdata-oscar-20261201-230347`. An old build had copied it into `target/debug/skills`; that stale copy was deleted too. tools-ui now checks that a fresh start has no sample skill; the skill checks use their own skills. With zero skills, Tricks shows one quiet line, the + and the skills.sh search, and the list's empty "Skills" heading is hidden.
+- **Your data had no Fetch or Files connection,** only the five Google apps, so nothing needed cleaning up there.
 
 ## Slice 06 round 2: what changed
 
@@ -87,6 +103,7 @@ During the live Google tests, the injection test sent a mail it should not have.
 - **Tasks:** a test task created, completed, read back, then deleted.
 - **Contacts:** a lookup.
 - **Drive:** recent files listed; one copied, renamed, then trashed; the copy reads back as trashed.
+- **Reading a page by its address through Search,** with your own free model on a copy of your data: "Read https://example.com/ …" ran `search_web` ("Read https://example.com/") and answered "Example Domain" (`live_search`).
 - **Connected screenshots** in the real app on a copy of the owner's data, 1280×720, dark and light. Google is in full colour on the inner ring, with its five apps and the account in the detail. Shots include:
   - map: Google, Obsidian, Tricks;
   - list: Reach, Google, Tricks;
@@ -95,12 +112,13 @@ During the live Google tests, the injection test sent a mail it should not have.
   Evidence is in `.oscar/evidence/slice06/final/`. The run log `.oscar/evidence/slice06/live-google/run.txt` holds personal data, so it stays out of this report.
 
 **FIXTURE-TESTED**
-- **Core: 286 passed, 0 failed** on the final run. It includes:
+- **Core: 288 passed, 0 failed** on the final run. It includes:
   - `an_allow_rule_never_covers_a_destructive_call`;
   - `a_skill_folder_on_this_computer_is_copied_in`;
+  - `search_reads_one_page_by_its_address` and `after_reading_a_page_search_opens_no_address_the_owner_did_not_give`;
   - every earlier Slice 06 test.
 
-  One run before it had 1 failure, most likely the known flaky MCP test (about 1 in 3).
+  One earlier run this round had 1 failure, most likely the known flaky MCP test (about 1 in 3).
 - **Desktop suites,** run one after another in the real app with the fixture model:
   - `desktop`: passed. Its Settings walk no longer expects "Skills and plugins".
   - `tools-ui`: **17 checks** passed:
@@ -113,7 +131,7 @@ During the live Google tests, the injection test sent a mail it should not have.
     - changed tool descriptions asking for trust again;
     - stop while asking;
     - remove (asks first);
-    - a skill marked "with OSCAR";
+    - no Built in group, no Files or Fetch, and no sample skill on a fresh start;
     - "+" write, "+" draft, "+" import;
     - a map dot opening Tricks, with exactly one switch;
     - the rings turning, and stopping under reduced motion;
@@ -136,6 +154,9 @@ During the live Google tests, the injection test sent a mail it should not have.
 - **No standing Allow for sends and deletes.** A rule the owner set once for reads should not quietly let a send through later. Full mode still runs them, because Full is an explicit, visible choice.
 - **The whole ring pauses for a pick,** not just the item. Pausing one item would let its neighbours drift into it.
 - **Activity stays in Settings.** It covers more than Orbit (built-ins, automations), so moving it into Orbit would hide half of it.
+- **One web tool, one parameter more.** Adding `url` to `search_web`, rather than a second tool, keeps one web capability and spends no extra tool tokens.
+- **Address guard instead of a card** for page reads after untrusted text. It is simple and stops the exfiltration route Fetch's card used to stop. A pasted address still works at once.
+- **Files hidden, not deleted.** Obsidian depends on it, and Slice 08 brings it back in a better place.
 - **Import copies the folder in** rather than linking to it, so a skill can't change under OSCAR after it was looked at.
 - **The test folder picker is debug-only,** because a stub through the webview didn't reach the native dialog, and a release build must never read a folder from an env file.
 
@@ -147,7 +168,7 @@ Carried over: map by default and list as the accessible path; paid Registry serv
 - **No plugin UI.** The Skills and plugins page was the only one. The core plugin actions remain, unused by the UI.
 - **Untrusted content across turns:** a mail read in one turn doesn't taint a send in the next. Covered for now because a send always asks outside Full mode.
 - **An idle local server has no tools until its first start,** so `@obsidian` loads nothing on its first turn. Parked: cache the last tool list.
-- **`tests/desktop-mcp.cjs`** still drives the retired Accounts page and Knowledge graph. Parked.
+- **`tests/desktop-mcp.cjs`** still drives the retired Accounts page, the Knowledge graph and Fetch. Parked. `tests/desktop-injection.cjs` (live, run by hand) now plants a `search_web` address instead of Fetch; not re-run this round.
 - Carried over:
   - one flaky MCP test;
   - spending is an estimate;
@@ -191,6 +212,10 @@ node tests/orbit-shots.cjs
 Live Google tests (your account, throttled, cleaned up; never sends). With OSCAR closed, copy `%APPDATA%\oscar\oscar.sqlite*` into a folder and point `OSCAR_LIVE_DATA` at it, then:
 ```powershell
 cargo test -p oscar-core --test live_google -- --ignored --nocapture --test-threads=1
+```
+Live page read through Search (same `OSCAR_LIVE_DATA` copy):
+```powershell
+cargo test -p oscar-core --test live_search -- --ignored --nocapture
 ```
 Desktop suites, one at a time (close OSCAR first, because of the single-instance lock):
 ```powershell
