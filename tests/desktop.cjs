@@ -116,11 +116,19 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.locator(".memories h1").waitFor();
     await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
     // Connections live in Settings now; Appearance last, for the theme step below.
-    for (const title of ["About you", "Style", "Memory and privacy", "Accounts", "Skills and plugins", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
+    for (const title of ["About you", "Style", "Memory and privacy", "Skills and plugins", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
       await page.locator(".sections button", { hasText: title }).first().click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }
     step("Memories and every Settings section open");
+
+    await page.getByRole("button", { name: /^Orbit/ }).first().click();
+    await page.locator("h1", { hasText: "Orbit" }).first().waitFor();
+    await page.getByRole("radio", { name: "List" }).click();
+    await page.getByRole("radio", { name: "Map" }).click();
+    step("Orbit opens, as a map or a list");
+    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+    await page.locator(".sections button", { hasText: "Appearance" }).first().click();
 
     await page.locator(".themes button", { hasText: "Dark" }).click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");

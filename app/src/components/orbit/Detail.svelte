@@ -158,7 +158,7 @@
   .compact .big { width: 38px; height: 38px; border-radius: 11px; }
   .who b { display: block; font-weight: 300; font-size: 24px; line-height: 1.2; }
   .compact .who b { font-size: 17px; font-weight: 400; }
-  .r { display: block; font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 13px; color: var(--ink-3); overflow: hidden; }
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: var(--ink-4); }
   .dot.on { background: var(--sage); }
   .dot.lapsed { background: var(--accent-fill); }

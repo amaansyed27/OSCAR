@@ -190,3 +190,16 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Kept working context small while retrieving matching older information. Resetting it keeps history and memory.
 - Verified restart continuity, preference changes, forgetting and recall across 3,000 intervening messages in the actual app. Owner review is pending.
 - Limits: keyword-based recall, fallible automatic memory, provider quota, local unencrypted storage and no installer or streamed replies. Forgetting keeps original chat history readable.
+
+## 2026-12-01 — Slice 06, Orbit finished
+
+- Orbit has two views of the same data: the map (default) and the shelves list, with a small switch that remembers the choice. The third layout and the Alt+1/2/3 keys are gone.
+- Connected things sit close to the Orb in full colour, the shelf further out and faded, skills as small terracotta dots. The list shelves read Connected, Shelf and Built in.
+- Real marks from Simple Icons (CC0), else a clean monogram. Knowledge graph is removed (one memory); Files is back beside Fetch.
+- Registry servers that charge per use or take payments are left out, with a count.
+- A folder picker replaces typed paths. Tool counts read "N ask first".
+- GitHub signs in with one button through the owner's own OAuth app (loader only); without it, "Not set up on this machine".
+- Connectors load lazily: one short line each, tools only when picked, named or picked in the last three turns; local programs start on first use; an unconnected sign-in connector shows the Connect card.
+- Measured with 12 tools a connector: 0, 109 and 207 tokens at 0, 3 and 10 connectors, against 0, 4,152 and 13,838 sent whole.
+- A Google prompt-injection fixture: a mail that orders a send still has to ask the owner, and nothing is sent.
+- Live Google tests wait for the owner's first sign-in from Orbit.

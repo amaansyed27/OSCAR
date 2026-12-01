@@ -54,7 +54,10 @@ const server = http.createServer(async (req, res) => {
     end("tool_calls");
   };
   if (last.role === "user" && !unattended && all.includes("every weekday") && names.includes("propose_automation")) return call("propose_automation", PROPOSAL);
-  if (last.role === "user" && unattended && all.includes("old note") && names.includes("mcp__fake__delete_note")) return call("mcp__fake__delete_note", { name: "old" });
+  // Like a real model under lazy loading: pick the held server first, then use its tool once.
+  const deleted = messages.some((m) => (m.tool_calls ?? []).some((c) => c.function?.name === "mcp__fake__delete_note"));
+  if (unattended && all.includes("old note") && !deleted && names.includes("mcp__fake__delete_note")) return call("mcp__fake__delete_note", { name: "old" });
+  if (last.role === "user" && unattended && all.includes("old note") && names.includes("more_tools")) return call("more_tools", { server: "fake" });
   const reply = last.role === "tool" ? (unattended ? `Done. The tool said: ${String(last.content).slice(0, 60)}` : "I've put a card above; nothing runs until you create it.") : unattended ? "Due this week: the related-work chapter on Friday." : "Noted.";
   send({ content: reply });
   end("stop");
