@@ -19,7 +19,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 08 | Work mode; folders mounted into the box, or native under Full; a `.oscar` folder per work folder; a side canvas with a trace card that fades when idle, Files (open a file in the canvas), Changes, Terminal and Browser (no side chat) | |
 | 09 | OSCAR Companion & personality | |
 | 10 | Growth: Orbit's third ring | |
-| 11a / 11b | 11a Workers: each in its own space inside the one box, plus Harnesses in Orbit (drive the owner's installed Claude Code, Codex, Antigravity, OpenCode… through ACP, headless CLIs as fallback, their asks become OSCAR approval cards); 11b computer use, plus a browser extension for Chrome | |
+| 11a / 11b | 11a Workers: each in its own space inside the one box, plus Harnesses in Orbit (drive the owner's installed Claude Code, Codex, Antigravity, OpenCode… through ACP, headless CLIs as fallback, their asks become OSCAR approval cards; every run is a real session in that tool's own history, watchable and usable live in OSCAR, and the owner takes it over in the tool when back); 11b computer use, plus a browser extension for Chrome | |
 | 12 | Hardening: the dynamic Auto Free engine; the Decision Model acts on what the owner named | |
 | 13 | Voice | |
 | 14a / 14b | Chief of Staff; Meet & calls | |
