@@ -465,8 +465,10 @@ impl Platform {
             if p.protocol == Protocol::Ollama && spec.context.is_none() {
                 spec.context = self.ollama_context(&p, &key, &spec.model).await;
             }
+            // The account ID stays with the loader, out of the stored evidence.
+            let shown = if p.account.is_empty() { url.clone() } else { url.replace(&p.account, "{account}") };
             spec.evidence = format!(
-                "{url}; provider API metadata {}",
+                "{shown}; provider API metadata {}",
                 chrono::Utc::now().to_rfc3339()
             );
             let chat = spec.kind.as_deref().is_none_or(|k| k == "chat");
@@ -570,9 +572,12 @@ pub fn describe(provider: &str, item: &Value) -> Option<Spec> {
 }
 
 fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Option<Spec> {
-    let model = ["id", "name", "model"]
+    // Cloudflare's id is a UUID; requests name the model ("@cf/…"), and its task says the kind.
+    let cloudflare = item["task"].is_object();
+    let fields: &[&str] = if cloudflare { &["name"] } else { &["id", "name", "model"] };
+    let model = fields
         .iter()
-        .find_map(|k| item[k].as_str())?
+        .find_map(|k| item[*k].as_str())?
         .trim_start_matches("models/");
     if model.is_empty() || item["active"] == false {
         return None;
@@ -597,6 +602,30 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
         .or(item["name"].as_str().filter(|n| !n.starts_with("models/")))
         .unwrap_or(model)
         .to_owned();
+    if cloudflare {
+        spec.name = model.rsplit('/').next().unwrap_or(model).to_owned();
+        spec.kind = Some(
+            match item["task"]["name"].as_str().unwrap_or_default() {
+                "Text Generation" => "chat",
+                "Text Embeddings" => "embedding",
+                "Text-to-Image" => "image",
+                "Automatic Speech Recognition" | "Text-to-Speech" => "audio",
+                _ => "other",
+            }
+            .into(),
+        );
+        let property = |id: &str| {
+            item["properties"].as_array().and_then(|a| {
+                a.iter().find(|p| p["property_id"] == id).map(|p| p["value"].clone())
+            })
+        };
+        let number = |v: Value| v.as_u64().or(v.as_str().and_then(|s| s.parse().ok()));
+        spec.context = property("context_window").and_then(number).map(|n| n as usize).or(spec.context);
+        if let Some(v) = property("function_calling") {
+            spec.tools = Some(v == true || v == "true");
+        }
+        spec.streaming = Some(true);
+    }
     spec.context = size(&item["context_window"])
         .or(size(&item["context_length"]))
         .or(size(&item["inputTokenLimit"]))

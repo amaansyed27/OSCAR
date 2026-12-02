@@ -11,17 +11,22 @@ async fn main() -> anyhow::Result<()> {
         .nth(2)
         .unwrap();
     // Kept between runs: a model verified within a week is not asked again.
+    // OSCAR_DB points the check at another database, such as the owner's own (backed up first).
+    let own = std::env::var_os("OSCAR_DB").map(std::path::PathBuf::from);
     let kept = repo.join(".oscar/model-check-db");
     std::fs::create_dir_all(&kept)?;
-    let rt = Runtime::open(repo, &kept.join("oscar.sqlite"), |_| {})?;
+    let rt = Runtime::open(repo, &own.clone().unwrap_or(kept.join("oscar.sqlite")), |_| {})?;
     let only: Vec<String> = std::env::args().skip(1).collect();
     // FORCE=1 asks again even for models checked within the week.
     let force = std::env::var("FORCE").is_ok_and(|v| v == "1");
     let free = json!({"id":"environment","free_account":true});
-    rt.act(Action::decode("credentialAction", free)?).await?;
+    if own.is_none() {
+        rt.act(Action::decode("credentialAction", free)?).await?;
+    }
     for provider in [
         "groq",
         "openrouter",
+        "cloudflare",
         "nvidia",
         "gemini",
         "zai",

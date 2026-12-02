@@ -224,7 +224,10 @@ pub const PROVEN_CONTEXT: usize = 8192;
 
 // Ollama Cloud left this list on 2026-11-27: its free plan is now pay-as-you-go with a $0
 // allowance, so only a known zero price counts as free there.
-const CANNOT_BILL_FREE_ACCOUNTS: [&str; 3] = ["groq", "gemini", "nvidia"];
+// Cloudflare joined on 2026-12-03: on the Workers Free plan, use past the daily neurons
+// "will fail with an error"; only Workers Paid is charged (workers-ai/platform/pricing,
+// dateModified 2026-11-18).
+const CANNOT_BILL_FREE_ACCOUNTS: [&str; 4] = ["groq", "gemini", "nvidia", "cloudflare"];
 
 pub fn bills_free_accounts(provider: &str) -> bool {
     !CANNOT_BILL_FREE_ACCOUNTS.contains(&provider)

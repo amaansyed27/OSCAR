@@ -103,15 +103,18 @@ pub fn classify_text(text: &str) -> Status {
         Status::Gone
     } else if any(&["non-empty 'tools'", "non-empty \"tools\"", "tools array"]) {
         Status::ToolOnly
-    } else if any(&["402", "billing", "payment", "insufficient balance", "insufficient credit", "add credits"]) {
+    } else if any(&["http 402", "billing", "payment", "insufficient balance", "insufficient credit", "add credits", "free plan", "paid plan"]) {
         Status::Billing
-    } else if any(&["401", "403", "check this credential"]) {
+    } else if any(&["not allowed to access", "model agreement"]) {
+        // The key works; this model is closed to the account (Cloudflare answers these with 403).
+        Status::Unsupported
+    } else if any(&["http 401", "http 403", "check this credential"]) {
         Status::AuthFailed
     } else if any(&["provider returned error", "http 500", "http 502", "http 503", "http 504", "http 529", "could not be reached", "dropped the stream", "before a word"]) {
         Status::ProviderDown
-    } else if any(&["404", "not found"]) {
+    } else if any(&["http 404", "not found"]) {
         Status::Gone
-    } else if any(&["400", "422", "not support", "invalid model"]) {
+    } else if any(&["http 400", "http 422", "not support", "invalid model"]) {
         Status::Unsupported
     } else {
         Status::Failed

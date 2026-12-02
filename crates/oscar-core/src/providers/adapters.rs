@@ -450,7 +450,8 @@ async fn request(
         .and_then(|s| s.to_str().ok())
         .and_then(|s| s.parse().ok())
         .unwrap_or(60);
-    if status != 429 {
+    // A 401 or 403 is recorded once its body says whether it is about the key or the model.
+    if status != 429 && status != 401 && status != 403 {
         platform.record_status(&cid, status, retry)?;
     }
     platform.record_quota(&cid, &target.spec.id, response.headers())?;
@@ -502,18 +503,30 @@ async fn request(
         .into());
     }
     if !(200..300).contains(&status) {
-        let reason = if status == 400 || status == 404 || status == 422 || status >= 500 {
-            let raw = network::bounded(response, 16000).await.unwrap_or_default();
-            let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
-            let fallback = if status >= 500 { "The request was not completed." } else { "The request was rejected." };
-            let message = clean(v["error"]["message"].as_str().unwrap_or(fallback), &key);
-            if target.private && target.spec.provider == "openrouter" && message.to_lowercase().contains("data policy") {
-                platform.note_private(&target.spec.id, &cid, false)?;
-            }
-            message
-        } else {
-            match status { 429=>format!("Rate limited; retry after {retry} seconds. No quota-evading key rotation was attempted."),401|403=>"Check this credential and its product access.".into(),_=>"The request was not completed.".into() }
+        let raw = network::bounded(response, 16000).await.unwrap_or_default();
+        let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        let fallback = match status {
+            401 | 403 => "Check this credential and its product access.",
+            s if s >= 500 => "The request was not completed.",
+            _ => "The request was rejected.",
         };
+        let said = error_message(&v).unwrap_or(fallback);
+        let mut message = clean(said, &key);
+        if !target.provider.account.is_empty() {
+            message = message.replace(&target.provider.account, "[account]");
+        }
+        if target.private && target.spec.provider == "openrouter" && message.to_lowercase().contains("data policy") {
+            platform.note_private(&target.spec.id, &cid, false)?;
+        }
+        if status == 401 || status == 403 {
+            if key_still_good(&target.spec.provider, status, &message) {
+                // The key works; this model is closed to it (a partner model, a paid-only model).
+                platform.record_limit(&cid, &target.spec.id, 86_400)?;
+            } else {
+                platform.record_status(&cid, status, retry)?;
+            }
+        }
+        let reason = message;
         let said = format!("{} returned HTTP {status}. {reason}", target.provider.name);
         return Err(if status >= 500 {
             Transient(said).into()
@@ -525,6 +538,20 @@ async fn request(
         platform.note_private(&target.spec.id, &cid, true)?;
     }
     Ok((response, cid, row))
+}
+/// The message in an error body: OpenAI-style `error.message`, or Cloudflare's `errors[0].message`.
+fn error_message(v: &Value) -> Option<&str> {
+    v["error"]["message"]
+        .as_str()
+        .or(v["errors"][0]["message"].as_str())
+        .or(v["error"].as_str())
+        .filter(|m| !m.trim().is_empty())
+}
+/// Whether a 401 or 403 leaves the key usable for other models. Cloudflare answers 403 for a
+/// model the account cannot use while the token itself is fine; its bad-token answer says
+/// "Authentication error". Every other provider's 401 or 403 is about the key.
+pub fn key_still_good(provider: &str, status: u16, message: &str) -> bool {
+    provider == "cloudflare" && status == 403 && !message.to_lowercase().contains("authentication")
 }
 /// A provider's message with any key in it masked, at most 400 characters.
 fn clean(message: &str, key: &str) -> String {

@@ -61,6 +61,12 @@ fn errors_are_named_from_their_own_words() {
         ("Z.ai returned HTTP 429, code 1310. Weekly limit. Quota used up.", Status::QuotaUsed),
         ("Z.ai returned HTTP 429, code 1302. High concurrency.", Status::RateLimited),
         ("Groq returned HTTP 503. Service unavailable", Status::ProviderDown),
+        // Cloudflare's own words, from the live check on 2026-12-03.
+        ("Cloudflare Workers AI returned HTTP 403. AiError: Model @cf/zai-org/glm-5.3 is not available on the Workers Free plan. Upgrade to a paid plan.", Status::Billing),
+        ("Cloudflare Workers AI returned HTTP 403. AiError: Ai: This account is not allowed to access @cf/swiss-ai/apertus-v1.5-8b.", Status::Unsupported),
+        ("Cloudflare Workers AI returned HTTP 403. AiError: Model Agreement: Prior to using this model, you must submit the prompt 'agree'.", Status::Unsupported),
+        // A request id that happens to contain "403" is not an auth failure.
+        ("Cloudflare Workers AI returned HTTP 400. AiError: Bad input (9ec05bce-e027-4039-9a6a-6c145f6baaf0)", Status::Unsupported),
     ];
     for (text, want) in cases {
         assert_eq!(classify_text(text), want, "{text}");
@@ -245,4 +251,31 @@ fn real_chat_outcomes_come_from_the_ledger_not_the_checks() {
         assert_eq!(m.failed_in_a_row, 2, "two failures today");
     }
     assert!(!o.contains_key("checked"), "check probes are not real use");
+}
+
+#[test]
+fn cloudflare_models_are_named_as_requests_name_them() {
+    let item = json!({
+        "id": "f8a7e29e-0000-0000-0000-000000000000",
+        "name": "@cf/openai/gpt-oss-20b",
+        "task": {"name": "Text Generation"},
+        "properties": [{"property_id": "context_window", "value": "128000"}, {"property_id": "function_calling", "value": "true"}]
+    });
+    let spec = oscar_core::providers::describe("cloudflare", &item).unwrap();
+    assert_eq!(spec.id, "cloudflare::@cf/openai/gpt-oss-20b");
+    assert_eq!(spec.name, "gpt-oss-20b");
+    assert_eq!(spec.kind.as_deref(), Some("chat"));
+    assert_eq!(spec.context, Some(128000));
+    assert_eq!(spec.tools, Some(true));
+    let embed = json!({"id": "x", "name": "@cf/baai/bge-m3", "task": {"name": "Text Embeddings"}});
+    assert_eq!(oscar_core::providers::describe("cloudflare", &embed).unwrap().kind.as_deref(), Some("embedding"));
+}
+
+#[test]
+fn a_cloudflare_model_refusal_does_not_rest_the_key() {
+    use oscar_core::providers::adapters::key_still_good;
+    assert!(key_still_good("cloudflare", 403, "AiError: Model @cf/x is not available on the Workers Free plan"));
+    assert!(!key_still_good("cloudflare", 403, "Authentication error"));
+    assert!(!key_still_good("cloudflare", 401, "anything"));
+    assert!(!key_still_good("groq", 403, "Forbidden"));
 }
