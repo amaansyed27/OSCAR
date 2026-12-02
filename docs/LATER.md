@@ -95,3 +95,7 @@ An OSCAR version, if we do it:
 - **Maths in Typst PDFs:** a document with LaTeX maths renders it as LaTeX only when tex is asked for. Its Typst PDF shows the maths as plain text. Translate simple `$..$` maths to Typst's, or send maths-heavy docs through LaTeX.
 - **Content checks for made things:** the wizards check layout, not what was asked. A "one-page" doc can be 2 pages, and an asked-for worked example can be missing. Report the page count against a stated length, and let the model see it as a problem to fix.
 - **Waterfall during live making runs:** a free model's quota can run out mid-run. Auto Free could move to the next free tool-capable model instead of waiting (Slice 12's engine).
+
+## A small polish model for made things (owner, 2026-12-02)
+- A small edge model (local or a cheap free one) whose only job is making decks, docs and sheets look better: it takes what the chat model wrote plus the rendered pages, and fixes layout, hierarchy, spacing, slide balance and wording density without changing the facts. The chat model decides *what*; the polish model decides *how it looks*.
+- Fits the Runner: one more pass after the wizard renders, before the card shows. Checks against the rendered previews, not just the source. Pick the model from live sources when it's scheduled (vision-capable small models, run locally or free). Unscheduled.
