@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-02 (after the planner review) · **Where:** Slice 07 (Files & artifacts), on `feat/slice-07`, not merged or pushed
+**Updated:** 2026-12-02 (after the box-move and arm64 follow-up) · **Where:** Slice 07 (Files & artifacts), on `feat/slice-07`, not merged or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or the owner's real data and accounts), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -95,6 +95,13 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
   Evidence: `.oscar/evidence/slice07/live-box-run1.txt` and `live/`.
 - **The box moved and came back:** C: → D: → C:, about 66 s each way, mostly spent waiting for WSL to release the disk. The box answered after each move. The version and the snapshot (543 MB) were unchanged. Evidence: `.oscar/evidence/slice07/box-move.txt`.
+- **The box moved from the UI, on the owner's real data** (`tests/desktop-box-move-real.cjs`, twice round). In Settings → Storage: Move… on the box, D:\OSCAR-box-test picked, the confirm ("Move the OSCAR Box (2.5 GB) to D:\OSCAR-box-test? 78 GB free there…"), Move, the progress bar, then the result showing the box under its own D: drive. Then back to `C:\Users\Amaan\.oscar\box` the same way.
+  - Each leg took 71–74 s.
+  - After each leg, a real `run_code` answered from the box at its new place (`box answers x86_64 42`), and the registry's BasePath showed the new folder.
+  - The version and the snapshot were unchanged, nothing was left behind, and D:\OSCAR-box-test is gone. `~/.oscar` was backed up first.
+  - **Found live and fixed:** the bar watched only the disk, so it stalled at 1.9 of 2.5 GB while the snapshot copied. It now watches the whole new place, and the C: leg's last tick read 2.5 of 2.5 GB. On D: the snapshot copies faster than one 700 ms tick, so the last tick there still read 1.9 GB before the result showed.
+
+  Screenshots (confirm, waiting, progress and result, in light and dark): `.oscar/evidence/slice07/box-move-ui/`, with the first pass in `first-pass/`. The `run_code` output is in `run-code-on-d.txt` and `run-code-back-on-c.txt`.
 - **Artifact panel** (`tests/desktop-made.cjs`, 8/8, the real box with the fixture model):
   - a card;
   - the sheet at full width with 5 thumbnails;
@@ -128,10 +135,24 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
   tools-ui failed once on its fresh-start check, which expected "No skills yet". The app now ships Doc Wizard and Deck Wizard, so the check now expects exactly those two and no sample skill. It passed after that.
 - **Type check:** 0 errors, 0 warnings.
+- **The arm64 box, under emulation** (FIXTURE-TESTED, emulated). `box/build.ps1 -Arch arm64` built it through Docker Desktop's own qemu/binfmt (`docker buildx ls` lists linux/arm64), with nothing installed and no setting changed.
+  - **The output:** `oscar-box-arm64.tar.gz`, 506 MB (530,735,622 B; amd64 is 543 MB).
+  - **Build time from cold:** about 36 minutes. The apt step took 31 min of that: about 8 min to download 325 MB from the snapshot mirror, the rest installing 659 packages under qemu. The remaining steps took 228 s on a rerun from the cache: typst, `npm ci`, export and gzip.
+    - The first run was cut off when the laptop slept.
+    - Two reruns then failed on GitHub downloads inside the container while the network came back.
+  - **Smoke test:** the tarball was imported as a linux/arm64 image and `smoke.sh` was run inside it with no network, 13 s in all. Results:
+    - `uname -m` aarch64;
+    - `/etc/oscar-box` reads `oscar-box arm64 typst=v0.15.1 snapshot=20261201T000000Z`;
+    - python 3.13.5 imports pptx 1.0.2, docx and openpyxl 3.1.5;
+    - node v20.19.2 arm64 loads pptxgenjs and docx;
+    - typst 0.15.1 compiles a page;
+    - pdflatex builds a PDF;
+    - `soffice --headless --convert-to pdf` turns a .docx into a 1-page PDF ("LibreOffice 26.8.3.1 (AARCH64)").
+
+  Evidence: `.oscar/evidence/slice07/arm64/` (`smoke.sh`, `smoke.txt`, the build logs). The test image was removed afterwards, and Docker was quit again.
 
 **NOT VERIFIED**
-- **The arm64 box.** It builds from the same script (`-Arch arm64`), but it was never built or run.
-- **Moving the box from the UI.** Only the core round-trip was run live; the UI path to it is the same action, with the progress bar seen only on a folder move.
+- **The arm64 box on a real Windows-on-ARM machine** (the WSL import, the box's setup and the app driving it). It is built and smoke-tested only under emulation (see FIXTURE-TESTED).
 - **Reset of the real box from the UI** (only the confirm and Cancel were checked, on the owner's real data).
 - **The quality of what a free model writes.** The wizards check layout and a stated page limit, not content: on `gpt-oss-20b` (before the page limit) the "one-page" doc ran to 2 pages, the LaTeX note left out the worked example (the reply said so), and the slide-3 quote reused the old title. `gpt-oss-120b` fixed its page count itself through revise_artifact.
 
@@ -197,12 +218,29 @@ Type check:
 ```powershell
 npm run ui:check
 ```
+The arm64 box under emulation (Docker Desktop's qemu; about 36 min from cold), then its smoke test:
+```powershell
+powershell -File box/build.ps1 -Arch arm64
+```
+```powershell
+docker import --platform linux/arm64 box/out/oscar-box-arm64.tar.gz oscar-box-arm64:smoke; docker run --rm --platform linux/arm64 --network none -v "${PWD}/box:/b:ro" oscar-box-arm64:smoke sh /b/smoke.sh
+```
 Build the box image (needs Docker), then set it up and run the live box checks:
 ```powershell
 powershell -File box/build.ps1
 ```
 ```powershell
 cargo test -p oscar-core --test live_box -- --ignored --nocapture --test-threads=1 --skip the_box_moves_and_comes_back
+```
+Live box move from the UI, on the owner's real data, one leg per run (back up `~/.oscar` first; leave other WSL distros and Docker stopped). Then check that the box answers where it is:
+```powershell
+$env:BOX_TO='D:\OSCAR-box-test'; $env:THEME='light'; node tests/desktop-box-move-real.cjs
+```
+```powershell
+$env:BOX_TO="$HOME\.oscar\box"; $env:THEME='dark'; node tests/desktop-box-move-real.cjs
+```
+```powershell
+cargo test -p oscar-core --test live_box run_code_answers_where_the_box_is -- --ignored --nocapture
 ```
 Live box move, C: → D: → C: (about 2 minutes; leave other WSL distros stopped):
 ```powershell

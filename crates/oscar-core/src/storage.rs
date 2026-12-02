@@ -218,8 +218,9 @@ impl Runtime {
             let t = to.clone();
             tokio::task::spawn_blocking(move || room_for(&t, need)).await??;
         }
-        // WSL's own move says nothing as it goes: the new disk's size is the progress.
-        let (watch, stop) = (to.join("disk"), tokio_util::sync::CancellationToken::new());
+        // WSL's own move says nothing as it goes: the size of the new place (disk, then the
+        // snapshot copied after it) is the progress.
+        let (watch, stop) = (to.clone(), tokio_util::sync::CancellationToken::new());
         let ticker = {
             let (stop, me) = (stop.clone(), self.emitter.clone());
             tokio::spawn(async move {

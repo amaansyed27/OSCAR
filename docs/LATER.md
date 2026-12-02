@@ -88,10 +88,10 @@ An OSCAR version, if we do it:
 ## Slice 07 leftovers (2026-12-02)
 - **Making tools in automations:** `make_deck`, `make_document` and `run_code` are offered in chat only. An automation that makes a weekly report needs them, plus a rule for where its versions show.
 - **A user per run inside the box:** every run uses the same unprivileged user. A fresh user per run would keep runs from seeing each other's leftovers by design rather than by cleanup.
-- **The arm64 box:** `box/build.ps1 -Arch arm64` exists but has never been built or run. Build it once there is an arm64 Windows machine, or under emulation.
+- **The arm64 box on real hardware:** it builds (506 MB, about 36 min from cold under emulation) and its tools pass a smoke test under qemu. The WSL import and the app driving it on a Windows-on-ARM machine are still untried. Do that once one is at hand (Slice 17b's setup is the natural place).
 - **`oscar-run`'s timeout exit code:** a timeout is read from the group kill today. A distinct exit code from `oscar-run` would be plainer.
 - **A card under a revising reply:** "Change slide 2" makes v2, but the card only updates under the reply that first made the deck. A small "v2" card under the revising reply would show where the change happened.
-- **Box move from the UI, live:** moved only from the core test so far. Run it once from Settings → Storage on the owner's machine.
+- **Box move progress on a fast drive:** the bar can end a tick short (1.9 of 2.5 GB) when the snapshot copies faster than one 700 ms tick. A last tick at the end of the move would show it full before the result.
 - **Maths in Typst PDFs:** a document with LaTeX maths renders it as LaTeX only when tex is asked for. Its Typst PDF shows the maths as plain text. Translate simple `$..$` maths to Typst's, or send maths-heavy docs through LaTeX.
 - **Content checks for made things:** the wizards check layout, not what was asked. A "one-page" doc can be 2 pages, and an asked-for worked example can be missing. Report the page count against a stated length, and let the model see it as a problem to fix.
 - **Waterfall during live making runs:** a free model's quota can run out mid-run. Auto Free could move to the next free tool-capable model instead of waiting (Slice 12's engine).

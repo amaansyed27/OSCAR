@@ -161,6 +161,33 @@ async fn makes_a_real_deck_and_doc() {
     assert_eq!(v["problems"], json!([]), "the paper theme compiles in LaTeX");
 }
 
+/// run_code through the turn answers from wherever the box now lives (after a move from the UI).
+/// Prints where the box is registered, then the code's output.
+#[tokio::test]
+#[ignore]
+async fn run_code_answers_where_the_box_is() {
+    let at = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "(Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss | Get-ItemProperty | ? DistributionName -eq 'oscar-box').BasePath"])
+        .output()
+        .unwrap();
+    println!("oscar-box is at {}", String::from_utf8_lossy(&at.stdout).trim());
+    let fixture = Fixture::new(|request| {
+        if request["stream"] != true {
+            return "{}".into();
+        }
+        match tools_answered(request) {
+            0 => call("run_code", json!({"language": "python", "code": "import platform, pptx, docx, openpyxl\nprint('box answers', platform.machine(), 6 * 7)"})),
+            _ => "Ran it.".into(),
+        }
+    });
+    let rt = fixture.runtime();
+    rt.send(SendMessage { text: "run python to work out 6 times 7".into(), ..Default::default() }).await.unwrap();
+    let last = fixture.requests.lock().unwrap().iter().filter(|r| r["stream"] == true).last().cloned().unwrap();
+    let tool = last["messages"].as_array().unwrap().iter().find(|m| m["role"] == "tool").unwrap()["content"].as_str().unwrap().to_owned();
+    println!("TOOL: {tool}");
+    assert!(tool.contains("box answers x86_64 42"), "{tool}");
+}
+
 /// A page limit: a little over one page is tightened onto one; far too much says so plainly.
 #[tokio::test]
 #[ignore]

@@ -244,3 +244,8 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - A made thing's reply is a line or two of facts (pages, files, problems), never the content again; the tool result tells the model the card shows it.
 - Doc Wizard takes a page limit: the PDF is tightened to fit, or a problem says how many pages it is against the ask.
 - Live on `gpt-oss-20b`, the "one-page doc as PDF and DOCX" ask: a 34-word reply, 1 page on the card, both formats. The real box tightened a 2-page doc onto 1.
+
+## 2026-12-02: Slice 07, box move from the UI and the arm64 box
+- Live on the owner's real data: the box moved from Settings → Storage to D: and back to C:, about 72 s each way. A real `run_code` answered from each new place. Screenshots of the confirm, progress and result in both themes.
+- Fixed live: the move's progress bar now counts the whole new place, so it no longer stalls at the disk's 1.9 of 2.5 GB.
+- The arm64 box built under Docker Desktop's qemu (506 MB, about 36 min from cold). Its tools pass `box/smoke.sh` emulated: python with pptx, docx and openpyxl; node; typst; pdflatex; and a soffice convert. A real Windows-on-ARM import is still untried.
