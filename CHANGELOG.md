@@ -239,3 +239,8 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
   - Placeholder bylines and a doubly escaped `\n` are cleaned.
 - Storage: OSCAR's part is a readable sliver, not an 84 px blob. Orbit's global `.seg` style no longer leaks into it. Shot on the owner's real data in both themes, where Move… and Reset reach their confirm and Cancel changes nothing.
 - The artifact panel's Open, Show in folder and Save as are clicked in tests: PowerPoint and Explorer open on the made file. Core 303.
+
+## 2026-12-02: Slice 07, honest replies about made things
+- A made thing's reply is a line or two of facts (pages, files, problems), never the content again; the tool result tells the model the card shows it.
+- Doc Wizard takes a page limit: the PDF is tightened to fit, or a problem says how many pages it is against the ask.
+- Live on `gpt-oss-20b`, the "one-page doc as PDF and DOCX" ask: a 34-word reply, 1 page on the card, both formats. The real box tightened a 2-page doc onto 1.

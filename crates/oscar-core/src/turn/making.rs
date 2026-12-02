@@ -60,6 +60,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                 "title": {"type": "string"}, "subtitle": {"type": "string"}, "author": {"type": "string", "description": "only a name the owner gave; leave it out rather than write a placeholder"}, "date": {"type": "string"},
                 "theme": theme,
                 "formats": {"type": "array", "items": {"type": "string", "enum": ["pdf", "docx", "md", "tex"]}, "description": "every format the owner asked for, default pdf. tex is LaTeX source compiled to its PDF: include tex whenever the owner says LaTeX or TeX; the PDF is then LaTeX's own build"},
+                "pages": {"type": "integer", "description": "the most pages the owner asked for (\"one-page\" is 1); the PDF is tightened to fit, and a problem says if it still doesn't"},
                 "sections": {"type": "array", "items": section}
             }, "required": ["title", "sections"]}),
         },

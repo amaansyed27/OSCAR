@@ -421,6 +421,8 @@ impl Runtime {
             "artifact": id, "version": n, "kind": kind.as_str(), "title": title,
             "files": main, "pages": pages, "problems": problems,
             "checked": if problems.is_empty() { "rendered and checked: no overflow, overlap or empty pages" } else { "rendered and checked: fix the problems listed" },
+            // The card under the reply shows the thing itself; the reply only reports these facts.
+            "reply": "The owner sees this as a card under your reply. Say what was made in a sentence or two, using only the facts here (pages, files, problems), and say plainly if it misses what was asked. Never repeat its content in the reply.",
         }))
     }
 

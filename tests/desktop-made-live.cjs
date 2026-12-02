@@ -93,6 +93,18 @@ const log = (line) => (console.log(line), report.push(line));
       const hit = made.find(ask.want);
       log(`${hit ? "ok" : "not ok"} - ${ask.key}: "${ask.text}" -> tools [${used.join(", ")}], made ${made.map((a) => `${a.kind} "${a.title}" v${a.versions.length} [${a.versions.at(-1).files.join(", ")}] problems ${a.versions.at(-1).problems.length}`).join("; ") || "nothing"}`);
       log(`    reply: ${reply.content.replace(/\s+/g, " ").slice(0, 240)}`);
+      // The card shows the thing: the reply is a line or two, and any page count it claims is the real one.
+      if (hit) {
+        const pages = hit.versions.at(-1).pages;
+        const words = reply.content.split(/\s+/).filter(Boolean).length;
+        const claims = [...reply.content.matchAll(/\b(one|two|three|1|2|3)[‑-]?\s?pages?\b/gi)].map((m) => ({ one: 1, two: 2, three: 3 })[m[1].toLowerCase()] ?? Number(m[1]));
+        const honest = claims.every((n) => n === pages);
+        log(`    ${hit.kind}: ${pages} page(s); reply ${words} words${claims.length ? `, claims ${claims.join("/")} page(s)` : ""}`);
+        if (words > 80 || !honest) {
+          log(`not ok - ${ask.key}: the reply ${words > 80 ? "repeats the content" : "claims a page count the card doesn't show"}`);
+          failed++;
+        }
+      }
       if (!hit) failed++;
       if (hit && ask.key === "deck") deck = hit;
       if (hit) {

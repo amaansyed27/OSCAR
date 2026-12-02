@@ -161,6 +161,49 @@ async fn makes_a_real_deck_and_doc() {
     assert_eq!(v["problems"], json!([]), "the paper theme compiles in LaTeX");
 }
 
+/// A page limit: a little over one page is tightened onto one; far too much says so plainly.
+#[tokio::test]
+#[ignore]
+async fn a_page_limit_tightens_or_says_so() {
+    let para = "Basil, mint, parsley and chives grow well in pots on a sunny balcony. Water them in the morning, feed them lightly every two weeks, and pinch the tips so they branch out instead of flowering early. ";
+    let doc = |n: usize, paras: usize| {
+        json!({"title": format!("Herbs {n}"), "theme": "field", "formats": ["pdf", "docx"], "pages": 1,
+               "sections": (0..n).map(|i| json!({"heading": format!("Step {}", i + 1), "text": para.repeat(paras)})).collect::<Vec<_>>()})
+    };
+    let (near, far) = (doc(7, 2), doc(20, 4));
+    let mut loose = near.clone();
+    loose.as_object_mut().unwrap().remove("pages");
+    let fixture = Fixture::new(move |request| {
+        if request["stream"] != true {
+            return "{}".into();
+        }
+        match tools_answered(request) {
+            0 => call("make_document", near.clone()),
+            1 => call("make_document", far.clone()),
+            2 => call("make_document", loose.clone()),
+            _ => "Made them.".into(),
+        }
+    });
+    let rt = fixture.runtime();
+    rt.send(SendMessage { text: "write two one-page docs on balcony herbs".into(), ..Default::default() })
+        .await
+        .unwrap();
+    let last = fixture.requests.lock().unwrap().iter().filter(|r| r["stream"] == true).last().cloned().unwrap();
+    let results: Vec<Value> = last["messages"].as_array().unwrap().iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        .collect();
+    for r in &results {
+        println!("TOOL: {r}");
+    }
+    assert!(results[2]["pages"].as_i64().unwrap() > 1, "without a limit it runs over: {}", results[2]);
+    assert_eq!(results[0]["pages"], 1, "tightened onto one page: {}", results[0]);
+    assert_eq!(results[0]["problems"], json!([]));
+    assert!(results[0]["reply"].as_str().unwrap().contains("Never repeat its content"));
+    assert!(results[1]["pages"].as_i64().unwrap() > 1);
+    assert!(results[1]["problems"].to_string().contains("the owner asked for 1"), "{}", results[1]);
+}
+
 fn copy(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {

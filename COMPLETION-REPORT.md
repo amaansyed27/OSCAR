@@ -83,7 +83,8 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
   | "write a short LaTeX note … compiled to PDF" | ok: make_document with tex, LaTeX's PDF, 0 problems | ok in run 3 (second try) and run 4 (first try, after the font fix) |
   | "make slide 3 a quote" | ok: revise_artifact, deck v2 → v3, "Changed slide 3" | ok (run 3) |
 
-  Screenshots of the replies and the panel, light and dark: `.oscar/evidence/slice07/made-live/` is the latest failed 120b attempt (quota). The passing runs are `made-live-run8-20b-pass/` (final build) and `made-live-earlier/` (120b run 3). Each run's `run.txt` has the tools used and the start of each reply. I read the screenshots in both themes.
+  Screenshots of the replies and the panel, light and dark: `made-live-run8-20b-pass/` (all four, final build before the reply fix) and `made-live-earlier/` (120b run 3). Each run's `run.txt` has the tools used and the start of each reply. I read the screenshots in both themes.
+- **Replies report only the facts; the card shows the thing** (planner review, `made-live/`, 20b, the doc ask rerun on the final build): the reply is 34 words. It names the files, says "one-page" and "no problems", and the card says 1 page, so the claim is true. No content is pasted. The live test now fails a reply over 80 words, or one that claims a page count the card doesn't show. The draft itself is thin (two sections, half a page): that is the model's content, honestly reported.
   - **Why 20b for the final run:** Groq's free 120b quota ran out. Its later waits grew to 21 minutes each time, so I stopped spending requests on it. The final build's only change after run 8 is the `\n` cleanup, covered by the real-box test.
   - **On the build before run 8, 20b failed two asks.** It asked which theme instead of making the deck, and its LaTeX lacked amsmath. Both were fixed (see below) before run 8.
 - **The migration** (a copy of the owner's data, after the move to `~/.oscar`): the data opens (17 history rows, 2 automations, 0 memories, the same as before). Gmail answered a real `search_threads` through OSCAR's turn and approval card. Evidence: `.oscar/evidence/slice07/read-after-move.txt`.
@@ -132,7 +133,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 - **The arm64 box.** It builds from the same script (`-Arch arm64`), but it was never built or run.
 - **Moving the box from the UI.** Only the core round-trip was run live; the UI path to it is the same action, with the progress bar seen only on a folder move.
 - **Reset of the real box from the UI** (only the confirm and Cancel were checked, on the owner's real data).
-- **The quality of what a free model writes.** The wizards check layout, not content: on `gpt-oss-20b` the "one-page" doc ran to 2 pages, the LaTeX note left out the worked example (the reply said so), and the slide-3 quote reused the old title. `gpt-oss-120b` fixed its page count itself through revise_artifact.
+- **The quality of what a free model writes.** The wizards check layout and a stated page limit, not content: on `gpt-oss-20b` (before the page limit) the "one-page" doc ran to 2 pages, the LaTeX note left out the worked example (the reply said so), and the slide-3 quote reused the old title. `gpt-oss-120b` fixed its page count itself through revise_artifact.
 
 ## Decisions (and why)
 

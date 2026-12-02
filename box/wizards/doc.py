@@ -3,7 +3,7 @@
 
     python3 doc.py spec.json out/
 
-Spec: {title, subtitle?, author?, date?, theme?, formats?: [pdf, docx, md, tex],
+Spec: {title, subtitle?, author?, date?, theme?, formats?: [pdf, docx, md, tex], pages?,
        sections: [{heading, text, table?: {head: [...], rows: [[...]]}}]}
 Section text is light Markdown: paragraphs, "- " bullets, "1. " numbers, "> " quotes,
 "### " subheadings, **bold**, *italic*, `code`.
@@ -100,8 +100,11 @@ def ty_inline(text):
     return "[#(" + (" + ".join(parts) if parts else '""') + ")]"
 
 
-def typst(spec, t):
+def typst(spec, t, fit=0):
+    """fit 0..3 tightens type, margins and spacing step by step, to meet a page limit."""
     dark = t["dark"]
+    size, mx, my = 10.5 - 0.5 * fit, 2.3 - 0.25 * fit, 2.4 - 0.35 * fit
+    space, above, title = 1.15 - 0.1 * fit, 1.9 - 0.35 * fit, 30 - 3 * fit
     # Documents are read on paper: a dark theme keeps its accents on a light page.
     bg = "FFFFFF" if dark else t["bg"]
     ink = "1D1F22" if dark else t["ink"]
@@ -109,13 +112,13 @@ def typst(spec, t):
     accent = "1F7A70" if dark else t["accent"]
     L = []
     L.append('#set document(title: %s)' % ty_str(spec.get("title", "")))
-    L.append('#set page(paper: "a4", margin: (x: 2.3cm, top: 2.4cm, bottom: 2.4cm), fill: rgb("#%s"), '
+    L.append('#set page(paper: "a4", margin: (x: %.2fcm, top: %.2fcm, bottom: %.2fcm), fill: rgb("#%s"), '
              'footer: context [#set text(size: 8pt, fill: rgb("#%s"), font: "%s"); #h(1fr) #counter(page).display()])'
-             % (bg, muted, t["mono"]))
-    L.append('#set text(font: "%s", size: 10.5pt, fill: rgb("#%s"), lang: "en")' % (t["body"], ink))
-    L.append('#set par(leading: 0.72em, spacing: 1.15em, justify: false)')
-    L.append('#show heading.where(level: 1): it => block(above: 1.9em, below: 0.9em)[#set text(font: "%s", size: 17pt, weight: "bold", fill: rgb("#%s")); #it.body]'
-             % (t["display"], accent))
+             % (mx, my, my, bg, muted, t["mono"]))
+    L.append('#set text(font: "%s", size: %.1fpt, fill: rgb("#%s"), lang: "en")' % (t["body"], size, ink))
+    L.append('#set par(leading: 0.72em, spacing: %.2fem, justify: false)' % space)
+    L.append('#show heading.where(level: 1): it => block(above: %.2fem, below: 0.9em)[#set text(font: "%s", size: 17pt, weight: "bold", fill: rgb("#%s")); #it.body]'
+             % (above, t["display"], accent))
     L.append('#show heading.where(level: 2): it => block(above: 1.4em, below: 0.6em)[#set text(font: "%s", size: 12.5pt, weight: "bold"); #it.body]'
              % t["display"])
     L.append('#show quote: it => block(inset: (left: 14pt, y: 4pt), stroke: (left: 2.5pt + rgb("#%s")))[#set text(style: "italic", fill: rgb("#%s")); #it.body]'
@@ -125,8 +128,8 @@ def typst(spec, t):
     L.append('#set table(stroke: none, inset: (x: 8pt, y: 6pt), fill: (_, y) => if y == 0 { rgb("#%s") })'
              % ("ECEEF0" if dark else t["surface"]))
     # Title block.
-    L.append('#block(below: 2.2em)[')
-    L.append('  #text(font: "%s", size: 30pt, weight: "bold", fill: rgb("#%s"))%s' % (t["display"], ink, ty_inline(spec.get("title", ""))))
+    L.append('#block(below: %.2fem)[' % (2.2 - 0.4 * fit))
+    L.append('  #text(font: "%s", size: %dpt, weight: "bold", fill: rgb("#%s"))%s' % (t["display"], title, ink, ty_inline(spec.get("title", ""))))
     if spec.get("subtitle"):
         L.append('  #v(-4pt)\n  #text(size: 13pt, fill: rgb("#%s"))%s' % (muted, ty_inline(spec["subtitle"])))
     L.append('  #v(8pt)\n  #box(width: 36pt, height: 3pt, fill: rgb("#%s"))' % accent)
@@ -362,6 +365,12 @@ def latex(spec, t):
     return "\n".join(L).replace("·", r"\textperiodcentered{}") + "\n"
 
 
+def page_count(pdf):
+    info = subprocess.run(["pdfinfo", pdf], capture_output=True, text=True, timeout=60).stdout
+    m = re.search(r"^Pages:\s+(\d+)", info, re.M)
+    return int(m.group(1)) if m else 0
+
+
 def main(spec_path, out):
     spec = json.load(open(spec_path, encoding="utf-8"))
     # A model may fill author with a placeholder; the byline shows only a real name.
@@ -377,6 +386,7 @@ def main(spec_path, out):
     name = house.slug(spec.get("title"))
     wanted = [f for f in (spec.get("formats") or ["pdf"]) if f in FORMATS] or ["pdf"]
     report = {"kind": "doc", "files": [], "problems": [], "preview": []}
+    limit = max(int(spec.get("pages") or 0), 0)
     if not spec.get("sections"):
         report["problems"].append("the document has no sections")
     main_pdf = None
@@ -384,10 +394,14 @@ def main(spec_path, out):
     if "pdf" in wanted and "tex" not in wanted:
         src = os.path.join(out, ".build", name + ".typ")
         os.makedirs(os.path.dirname(src), exist_ok=True)
-        open(src, "w", encoding="utf-8").write(typst(spec, t))
         pdf = os.path.join(out, name + ".pdf")
-        r = subprocess.run(["typst", "compile", "--font-path", "/usr/share/fonts", "--font-path", "/usr/local/share/fonts",
-                            src, pdf], capture_output=True, text=True, timeout=180)
+        # A page limit tightens the layout a step at a time until it fits (or the steps run out).
+        for fit in range(4 if limit else 1):
+            open(src, "w", encoding="utf-8").write(typst(spec, t, fit))
+            r = subprocess.run(["typst", "compile", "--font-path", "/usr/share/fonts", "--font-path", "/usr/local/share/fonts",
+                                src, pdf], capture_output=True, text=True, timeout=180)
+            if r.returncode != 0 or page_count(pdf) <= limit:
+                break
         if r.returncode != 0:
             report["problems"].append("Typst could not build the PDF: " + r.stderr.strip()[:600])
         else:
@@ -427,6 +441,9 @@ def main(spec_path, out):
         count, problems = check.inspect(main_pdf, pages)
         report["pages"] = count
         report["problems"] += problems
+        if limit and count > limit:
+            report["problems"].append(
+                "it is %d pages but the owner asked for %d: shorten the text with revise_artifact until it fits" % (count, limit))
         report["preview"] = ["preview/" + os.path.basename(p) for p in pages]
     json.dump(report, open(os.path.join(out, "report.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(json.dumps(report, ensure_ascii=False))
