@@ -16,10 +16,10 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
 | 06 | Connections & Automations, finished as Orbit (Reach + Tricks) | Merged to main |
 | **07** | **Files & artifacts: OSCAR's homes (`~/.oscar` + the OSCAR folder), the OSCAR Box sandbox (WSL2) and runner, files in, the artifact panel, Doc Wizard and Deck Wizard, Storage in Settings** | **Done on `feat/slice-07`; merge after owner review** |
-| 08 | Work mode; folders mounted into the box, or native under Full; a `.oscar` folder per work folder; a side canvas with a trace card that fades when idle, Files (open a file in the canvas), Changes, Terminal and Browser (no side chat) | |
+| 08 | Sidebar redesign (2–3 clickable directions on real data first; grouped Talk / Things / Help / Reach with live readings) and Projects (focused chat groups sharing the one memory, tying chats, Made, work folder, Moons and automations together); Work mode; folders mounted into the box, or native under Full; a `.oscar` folder per work folder; a side canvas with a trace card that fades when idle, Files (open a file in the canvas), Changes, Terminal and Browser (no side chat) | |
 | 09 | OSCAR Companion & personality | |
 | 10 | Growth: Orbit's third ring | |
-| 11a / 11b | 11a Workers: each in its own space inside the one box, plus Harnesses in Orbit (drive the owner's installed Claude Code, Codex, Antigravity, OpenCode… through ACP, headless CLIs as fallback, their asks become OSCAR approval cards; every run is a real session in that tool's own history, watchable and usable live in OSCAR, and the owner takes it over in the tool when back); 11b computer use, plus a browser extension for Chrome | |
+| 11a / 11b | 11a Moons (Workers), orchestrated from the main chat, which starts them and relays messages to their chats: each in its own space inside the one box, plus Harnesses in Orbit (drive the owner's installed Claude Code, Codex, Antigravity, OpenCode… through ACP, headless CLIs as fallback, their asks become OSCAR approval cards; every run is a real session in that tool's own history, watchable and usable live in OSCAR, and the owner takes it over in the tool when back); 11b computer use, plus a browser extension for Chrome | |
 | 12 | Hardening: the dynamic Auto Free engine; the Decision Model acts on what the owner named | |
 | 13 | Voice | |
 | 14a / 14b | Chief of Staff; Meet & calls | |
