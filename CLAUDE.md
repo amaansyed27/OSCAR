@@ -38,6 +38,7 @@
   - **Before a long build or test run:** check free space on the drive. Below 50 GB free, stop and clean first.
   - **At the end of every run:** report the size of each `target` you used, worktrees included. Over 40 GB, delete `target/debug/incremental`.
   - **Never** leave runaway background builds or test loops running.
+  - **Build only inside the checkout you work in** (its own `target`). No `CARGO_TARGET_DIR` elsewhere, never on C:.
 - **No version tags or bumps until Slice 17,** which adds versioning, the installer and the updater. OSCAR is a personal Dawnlight experiment, not a released product.
 - **Commit at checkpoints.** Never push or merge without the owner's OK. No AI attribution in commits.
 
