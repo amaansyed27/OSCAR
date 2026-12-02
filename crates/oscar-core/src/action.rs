@@ -69,6 +69,29 @@ pub enum Action {
     SearxngRemove,
     Diagnostics,
 
+    // Storage and the OSCAR Box
+    /// The insides, the box and the OSCAR folder, measured now.
+    Storage,
+    /// Imports the OSCAR Box from its image (slow).
+    SetUpBox,
+    /// Throws the box away and imports its clean snapshot again.
+    ResetBox,
+    MoveBox(String),
+    MoveOscarFolder(String),
+    /// Free and total bytes on the drive a folder is on, before a move.
+    DriveSpace(String),
+
+    // Artifacts
+    Artifact(i64),
+    /// The artifacts a reply made.
+    ArtifactsOf(i64),
+    /// One file of one version, as base64, for the panel.
+    ArtifactFile(ArtifactFile),
+    /// Every made thing, newest first, for the Made page.
+    Made,
+    /// A made thing's new name: its files and its folder in Creations follow.
+    RenameArtifact(RenameArtifact),
+
     // Attachments
     ImportAttachment(ImportAttachment),
     AttachmentInfo(String),
@@ -536,4 +559,17 @@ mod tests {
 pub struct CheckModels {
     pub provider: Option<String>,
     pub force: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RenameArtifact {
+    pub artifact: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArtifactFile {
+    pub artifact: i64,
+    pub version: i64,
+    pub file: String,
 }

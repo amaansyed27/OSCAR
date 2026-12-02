@@ -6,7 +6,9 @@
   import Settings from "./components/Settings.svelte";
   import Automations from "./components/Automations.svelte";
   import Canvas from "./components/Canvas.svelte";
+  import Sheet from "./components/Sheet.svelte";
   import Orbit from "./components/orbit/Orbit.svelte";
+  import Library from "./components/Library.svelte";
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
@@ -17,7 +19,10 @@
   <Rail />
   {#if app.page === "conversation"}
     <Conversation />
-    {#if app.canvas}<Canvas />{/if}
+    {#if app.canvas}<Canvas />{:else if app.sheet}<Sheet />{/if}
+  {:else if app.page === "made"}
+    <Library />
+    {#if app.sheet}<Sheet />{/if}
   {:else if app.page === "memories"}
     <Memories />
   {:else if app.page === "automations"}

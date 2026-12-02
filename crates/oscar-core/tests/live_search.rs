@@ -1,5 +1,5 @@
 //! Live: a chat asks OSCAR to read one page by its address, and OSCAR Search reads it, with the
-//! owner's own free model. Copy %APPDATA%\oscar\oscar.sqlite* into OSCAR_LIVE_DATA first
+//! owner's own free model. Copy ~\.oscar\oscar.sqlite* into OSCAR_LIVE_DATA first
 //! (OSCAR closed), then run:
 //! cargo test -p oscar-core --test live_search -- --ignored --nocapture
 use oscar_core::{

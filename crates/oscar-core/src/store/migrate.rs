@@ -33,6 +33,9 @@ impl Store {
         // v6: an item OSCAR posted on its own (an automation run) says so.
         self.add_column("messages", "origin", "TEXT")?;
         self.add_column("superseded", "kind", "TEXT NOT NULL DEFAULT 'edit'")?;
+        // Slice 07: a made thing's own name (empty until it is filed) and its project (Slice 08).
+        self.add_column("artifacts", "name", "TEXT")?;
+        self.add_column("artifacts", "project", "TEXT")?;
         self.fold_fallbacks()?;
         if version < VERSION {
             self.transaction(|| {

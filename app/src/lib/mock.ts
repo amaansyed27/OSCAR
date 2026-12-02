@@ -207,7 +207,7 @@ let settings: Settings = {
   background_daily_tokens: 60000,
   search_mode: "auto", search_paid_credits: "0", search_provider: "", oscar_sources: "duckduckgo,brave,wikipedia,marginalia,hn,arxiv", searxng_url: "", rich_ui: true, theme: "system", learn: true,
   background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
-  recall: { model: "potion-base-8M@bf8b056", folder: String.raw`%APPDATA%\oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
+  recall: { model: "potion-base-8M@bf8b056", folder: String.raw`~\.oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
 };
 
@@ -508,6 +508,9 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   branch: () => ({ setAside: 0 }),
   restoreSuperseded: () => ({ restored: 0 }),
   exportMarkdown: () => "# OSCAR conversation\n",
+  artifactsOf: () => [],
+  made: () => [],
+  renameArtifact: (a) => { throw new Error(`No made thing ${a.artifact} in the preview`); },
   canvasOpen: (a) => ({ id: 1, reply: a.reply, title: a.title, lang: a.lang, versions: [{ id: 1, content: a.content, note: "From the reply", at: new Date().toISOString() }] }),
   canvasSave: (a) => ({ id: a.canvas, reply: 0, title: "draft", lang: "", versions: [{ id: 2, content: a.content, note: a.note, at: new Date().toISOString() }] }),
   source: (id) => messages.find((m) => m.id === id) ?? null,
@@ -610,5 +613,9 @@ export function mock(): Bridge {
     async pickFolder() {
       return "C:/Users/you/Notes";
     },
+    async artifactFile(_a, _v, file) {
+      return `Creations/${file}`;
+    },
+    async openPlace() {},
   };
 }

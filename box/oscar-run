@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs one job in the OSCAR Box. Called as root by OSCAR (wsl -d oscar-box -u root --exec):
+#   oscar-run <job-dir> <timeout-s> <memory-mb> <net:0|1> -- <program> [args...]
+# The job runs as the unprivileged user "box" inside <job-dir>, with a CPU-time and memory
+# limit and a wall-clock timeout. With net=0 it runs in its own network namespace that has
+# only loopback, so it cannot reach any network. "box" cannot mount drives or leave the
+# namespace: it has no capabilities.
+set -eu
+job="$1"; wall="$2"; mem="$3"; net="$4"; shift 4
+[ "$1" = "--" ] && shift
+case "$job" in /exchange/*) ;; *) echo "oscar-run: job must be under /exchange" >&2; exit 64;; esac
+[ -d "$job" ] || { echo "oscar-run: no job folder" >&2; exit 64; }
+chown -R box:box "$job"
+cd "$job/work"
+drop="setpriv --reuid=box --regid=box --init-groups --inh-caps=-all --bounding-set=-all --no-new-privs"
+limits="prlimit --as=$((mem * 1024 * 1024)) --cpu=$wall --nproc=256 --fsize=$((512 * 1024 * 1024))"
+export HOME=/home/box PATH=/usr/local/bin:/usr/bin:/bin NODE_PATH=/opt/oscar/node/node_modules MPLBACKEND=Agg
+if [ "$net" = "1" ]; then
+  exec timeout -s KILL "$wall" $drop $limits "$@"
+else
+  exec timeout -s KILL "$wall" unshare --net sh -c 'ip link set lo up 2>/dev/null || true; exec "$@"' oscar-run $drop $limits "$@"
+fi

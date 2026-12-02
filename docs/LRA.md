@@ -4,7 +4,7 @@ LRA is how OSCAR keeps one continuing conversation: it never loses what the owne
 
 ## The record
 
-Everything lives in one SQLite file, `%APPDATA%\oscar\oscar.sqlite` (or `OSCAR_DATA_DIR`), with WAL and FTS5. Schema: [schema.sql](../crates/oscar-core/src/schema.sql). Upgrades are in [migrate.rs](../crates/oscar-core/src/store/migrate.rs) (version 6); each one first copies the file to `oscar.before-v<N>.sqlite` beside it.
+Everything lives in one SQLite file, `~\.oscar\oscar.sqlite` (or `OSCAR_DATA_DIR`), with WAL and FTS5. Schema: [schema.sql](../crates/oscar-core/src/schema.sql). Upgrades are in [migrate.rs](../crates/oscar-core/src/store/migrate.rs) (version 6); each one first copies the file to `oscar.before-v<N>.sqlite` beside it.
 
 | Table | Holds |
 | --- | --- |

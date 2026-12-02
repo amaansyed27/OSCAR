@@ -90,7 +90,12 @@ impl Runtime {
         let web = self.web_reach().await;
         let mut offered = harness::offered(&intake, &plan, &gathered, web);
         offered
-            .retain(|t| t.name != "change_memory" && t.name != crate::automations::propose::TOOL);
+            .retain(|t| {
+                t.name != "change_memory"
+                    && t.name != crate::automations::propose::TOOL
+                    // Making and running code wait for the owner; automations don't (yet).
+                    && !super::making::NAMES.contains(&t.name.as_str())
+            });
         let mcp = self.mcp_offer(&d.instructions, false).await;
         let mut held = mcp.held;
         offered.extend(mcp.specs);

@@ -84,3 +84,23 @@ An OSCAR version, if we do it:
 ## Slice 08: local folders as "Add folder"
 - Files (the filesystem MCP server, `filesystem` in `catalog.rs`) stays as an engine but is hidden from Orbit since 2026-12-01. Obsidian still runs on it, and an automation or connection that already uses it keeps working.
 - Work mode brings local folders back in the composer as "Add folder" (the pattern Claude, Cowork and Codex use): pick a folder for this work, not a connector in a list.
+
+## Slice 07 leftovers (2026-12-02)
+- **Making tools in automations:** `make_deck`, `make_document` and `run_code` are offered in chat only. An automation that makes a weekly report needs them, plus a rule for where its versions show.
+- **A user per run inside the box:** every run uses the same unprivileged user. A fresh user per run would keep runs from seeing each other's leftovers by design rather than by cleanup.
+- **The arm64 box on real hardware:** it builds (506 MB, about 36 min from cold under emulation) and its tools pass a smoke test under qemu. The WSL import and the app driving it on a Windows-on-ARM machine are still untried. Do that once one is at hand (Slice 17b's setup is the natural place).
+- **`oscar-run`'s timeout exit code:** a timeout is read from the group kill today. A distinct exit code from `oscar-run` would be plainer.
+- **A card under a revising reply:** "Change slide 2" makes v2, but the card only updates under the reply that first made the deck. A small "v2" card under the revising reply would show where the change happened.
+- **Box move progress on a fast drive:** the bar can end a tick short (1.9 of 2.5 GB) when the snapshot copies faster than one 700 ms tick. A last tick at the end of the move would show it full before the result.
+- **Maths in Typst PDFs:** a document with LaTeX maths renders it as LaTeX only when tex is asked for. Its Typst PDF shows the maths as plain text. Translate simple `$..$` maths to Typst's, or send maths-heavy docs through LaTeX.
+- **Content checks for made things:** the wizards check layout, not what was asked. A "one-page" doc can be 2 pages, and an asked-for worked example can be missing. Report the page count against a stated length, and let the model see it as a problem to fix.
+- **Waterfall during live making runs:** a free model's quota can run out mid-run. Auto Free could move to the next free tool-capable model instead of waiting (Slice 12's engine).
+
+## Made library follow-ups (2026-12-02)
+- **Topic folders in Made** wait for Slice 08 Projects: the `project` field on each made thing is there and empty.
+- **Old LaTeX notes have no PDF** (early runs kept only the `.tex`). A one-off "render the missing PDF" in the box would give them real covers.
+- **Runs that made no image or text** would show an empty page; give them a file-type cover if that ever happens.
+
+## A small polish model for made things (owner, 2026-12-02)
+- A small edge model (local or a cheap free one) whose only job is making decks, docs and sheets look better: it takes what the chat model wrote plus the rendered pages, and fixes layout, hierarchy, spacing, slide balance and wording density without changing the facts. The chat model decides *what*; the polish model decides *how it looks*.
+- Fits the Runner: one more pass after the wizard renders, before the card shows. Checks against the rendered previews, not just the source. Pick the model from live sources when it's scheduled (vision-capable small models, run locally or free). Unscheduled.

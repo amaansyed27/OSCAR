@@ -221,3 +221,36 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 ## 2026-12-02: Slice 06, empty Tricks column
 - With no skills, Orbit's list view drops its empty left column: the head runs across the top and Tricks takes the width.
 - Live: with the owner's yes, one "OSCAR test" mail went to the owner's test inbox through the approval card. The owner's reply was then found and read, read only, with no action taken.
+
+## 2026-12-02: Slice 07, files and artifacts
+- OSCAR's homes: the insides moved to `~/.oscar` (backed up first); the OSCAR folder holds Creations and Received. Checked live: the moved data opens and Gmail still answers.
+- The OSCAR Box: a sealed WSL2 Debian built from a pinned script; code runs as an unprivileged user with no network unless asked. `run_code`, Doc Wizard and Deck Wizard make files there. Everything made is kept as read-only versions.
+- Artifact panel (option A): a card under the reply, and a sheet with the page at full width, a filmstrip, "Change slide N", versions, and Open, Show in folder, Save as.
+- Storage (option A): drives to scale, with OSCAR's part readable. The box and the OSCAR folder move after a confirm showing the free space; a copy is checked before the old one goes. Found live: WSL holds a stopped box's disk until its VM idles out, so a box move now waits for it.
+- Live: the box moved C: → D: → C:, a dropped PDF was read by a free model, and every suite passes (core 302).
+
+## 2026-12-02: Slice 07, planner review gaps
+- Live, in the app: free models choose Deck Wizard and Doc Wizard from plain words. A 5-slide deck, a doc as PDF and DOCX, a LaTeX note compiled to PDF, then "make slide 3 a quote" as a new version. All four passed on `gpt-oss-20b` (final build) and on `gpt-oss-120b` (earlier build; its free quota then ran out).
+- What made them pick the tools: the newest made things in the evidence, with their numbers; revise guidance; the LaTeX hint on the formats field; "pick a theme yourself, never ask first". No model names are hard-coded.
+- Fixed from the live runs:
+  - LaTeX in the box: a missing font, escaped maths, a narrow no-break space, and no amsmath.
+  - A LaTeX ask showed only one PDF.
+  - A same-turn remake became a version.
+  - Placeholder bylines and a doubly escaped `\n` are cleaned.
+- Storage: OSCAR's part is a readable sliver, not an 84 px blob. Orbit's global `.seg` style no longer leaks into it. Shot on the owner's real data in both themes, where Move… and Reset reach their confirm and Cancel changes nothing.
+- The artifact panel's Open, Show in folder and Save as are clicked in tests: PowerPoint and Explorer open on the made file. Core 303.
+
+## 2026-12-02: Slice 07, honest replies about made things
+- A made thing's reply is a line or two of facts (pages, files, problems), never the content again; the tool result tells the model the card shows it.
+- Doc Wizard takes a page limit: the PDF is tightened to fit, or a problem says how many pages it is against the ask.
+- Live on `gpt-oss-20b`, the "one-page doc as PDF and DOCX" ask: a 34-word reply, 1 page on the card, both formats. The real box tightened a 2-page doc onto 1.
+
+## 2026-12-02: Slice 07, box move from the UI and the arm64 box
+- Live on the owner's real data: the box moved from Settings → Storage to D: and back to C:, about 72 s each way. A real `run_code` answered from each new place. Screenshots of the confirm, progress and result in both themes.
+- Fixed live: the move's progress bar now counts the whole new place, so it no longer stalls at the disk's 1.9 of 2.5 GB.
+- The arm64 box built under Docker Desktop's qemu (506 MB, about 36 min from cold). Its tools pass `box/smoke.sh` emulated: python with pptx, docx and openpyxl; node; typst; pdflatex; and a soffice convert. A real Windows-on-ARM import is still untried.
+
+## 2026-12-02: Slice 07, the Made library
+- Made things get human names from their content; a clash gets the subtitle or the day, not a number. Files carry the name.
+- Creations is filed by kind (Decks, Documents, From code), the newest files with earlier versions beside them. The old layout is migrated on first open, deleting only proven copies. Rename from the sheet moves everything and keeps versions linked.
+- Made in the Rail (option A, the contact sheet): real covers on shelves by kind, version stacks with a v-count, dates that say the day, fold-away find. Old LaTeX notes with no PDF show their first lines. Desktop test 4/4 on things live runs really made, both themes.

@@ -8,6 +8,7 @@
   import Thought from "./Thought.svelte";
   import McpApp from "./McpApp.svelte";
   import Reply from "./Reply.svelte";
+  import Made from "./Made.svelte";
   import Approval from "./Approval.svelte";
   import ProposalCard from "./Proposal.svelte";
   import Selection from "./Selection.svelte";
@@ -119,6 +120,7 @@
       <Trail {details} />
       <Thought {details} />
       <Reply id={reply.id} text={reply.content} {details} />
+      <Made reply={reply.id} />
       {#each details?.apps ?? [] as view, i (i)}
         {#if details?.visuals === "off"}
           <p class="app-off">{view.tool} from {view.server} has a page; visuals are off in Settings, so it isn't shown.</p>

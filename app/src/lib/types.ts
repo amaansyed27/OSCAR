@@ -81,6 +81,8 @@ export type OscarEvent =
   | { type: "memory" }
   | { type: "maintenance-error"; message: string }
   | { type: "checking"; message: string }
+  | { type: "moving"; what: "box" | "folder"; done: number; total: number }
+  | { type: "artifact"; id: number }
   | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number; automation?: string }
   | { type: "approval-end"; id: string; answer: string }
   | { type: "waiting"; id: number; provider: string; seconds: number }
@@ -361,7 +363,36 @@ export interface Memory {
   occurred: string | null;
 }
 
-/** Every action the core accepts, with its argument and result. */
+/** One of OSCAR's places, measured: its size and the drive it is on. */
+export interface StoragePlace {
+  path: string;
+  bytes: number;
+  drive: string;
+  free: number;
+  total: number;
+}
+export interface Storage {
+  insides: StoragePlace;
+  box: StoragePlace & { status?: { registered: boolean; location: string; disk_bytes: number; snapshot_bytes: number; version: string; image: string | null } };
+  folder: StoragePlace & { creations?: number; received?: number };
+}
+
+/** Something OSCAR made (a deck, a document, a run's files), with every kept version. */
+export interface Artifact {
+  id: number;
+  kind: "deck" | "doc" | "run";
+  /** The title its content gave it. */
+  title: string;
+  /** Its own name: its files and its folder in Creations carry it. */
+  name: string;
+  /** The project it is filed under (Slice 08); none yet. */
+  project: string | null;
+  turn: number | null;
+  created: string;
+  /** Oldest first. */
+  versions: { n: number; note: string; folder: string; files: string[]; problems: string[]; pages: number; preview: string[]; at: string }[];
+}
+
 export interface Canvas {
   id: number;
   reply: number;
@@ -371,12 +402,24 @@ export interface Canvas {
   versions: { id: number; content: string; note: string; at: string }[];
 }
 
+/** Every action the core accepts, with its argument and result. */
 export interface Actions {
   status: [null, Status];
   send: [{ text: string; retryId?: number; attachments?: string[]; edits?: number; model?: string; aside?: number; automation?: number }, { user: Message; assistant: Message }];
   branch: [number, { setAside: number }];
   restoreSuperseded: [number, { restored: number }];
   exportMarkdown: [null, string];
+  storage: [null, Storage];
+  setUpBox: [null, Storage];
+  resetBox: [null, Storage];
+  moveBox: [string, Storage];
+  moveOscarFolder: [string, Storage];
+  driveSpace: [string, { path: string; free: number; total: number }];
+  artifact: [number, Artifact];
+  artifactsOf: [number, Artifact[]];
+  made: [null, Artifact[]];
+  renameArtifact: [{ artifact: number; name: string }, Artifact];
+  artifactFile: [{ artifact: number; version: number; file: string }, { name: string; bytes: number; base64: string }];
   canvasOpen: [{ reply: number; title: string; lang: string; content: string }, Canvas];
   canvasSave: [{ canvas: number; content: string; note: string }, Canvas];
   appPage: [{ server: string; uri: string }, string];

@@ -1,8 +1,8 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Artifact, Storage, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
-export type Page = "conversation" | "memories" | "automations" | "orbit" | "settings";
+export type Page = "conversation" | "made" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
 
 export interface LiveStep {
@@ -151,6 +151,30 @@ class App {
     void this.loadTools();
     void this.loadAutomations();
     void this.loadPool();
+    void this.loadMade();
+  }
+  /** Everything OSCAR made, newest first (the Made page). */
+  made = $state<Artifact[]>([]);
+  /** The newest made thing the owner has seen on the Made page. */
+  madeSeen = $state(Number(localStorage.getItem("oscar.madeSeen") ?? 0));
+  async loadMade() {
+    this.made = await this.call("made", null).catch(() => this.made);
+  }
+  seeMade() {
+    this.madeSeen = Math.max(0, ...this.made.map((a) => a.id));
+    localStorage.setItem("oscar.madeSeen", String(this.madeSeen));
+  }
+  /** What the Made rail item says: how many are new since the owner last looked, else how many. */
+  get madeReading(): string {
+    const fresh = this.made.filter((a) => a.id > this.madeSeen).length;
+    if (fresh && this.madeSeen) return `${fresh} new`;
+    return this.made.length ? `${this.made.length}` : "";
+  }
+  async renameMade(id: number, name: string) {
+    const a = await this.call("renameArtifact", { artifact: id, name });
+    if (this.sheet?.id === id) this.sheet = a;
+    await this.loadMade();
+    return a;
   }
   async loadAutomations() {
     const a = await this.call("automations", null).catch(() => null);
@@ -209,6 +233,47 @@ class App {
   async openCanvas(reply: number, title: string, lang: string, content: string) {
     if (this.canvasFlush && !(await this.canvasFlush())) return;
     this.canvas = await this.#api.call("canvasOpen", { reply, title, lang, content });
+    this.sheet = null;
+  }
+  /** OSCAR's three places, measured; null until Storage is first opened. */
+  storage = $state<Storage | null>(null);
+  /** A move under way, from the core's progress events. */
+  moving = $state<{ what: "box" | "folder"; done: number; total: number } | null>(null);
+  async loadStorage() {
+    this.storage = await this.#api.call("storage", null).catch(() => this.storage);
+  }
+  async storageAction(action: "setUpBox" | "resetBox" | "moveBox" | "moveOscarFolder", arg: string | null) {
+    this.moving = null;
+    try {
+      this.storage = await this.#api.call(action, arg as never);
+    } finally {
+      this.moving = null;
+    }
+  }
+  async openPlace(which: "folder" | "box" | "insides") {
+    return (await bridge).openPlace(which);
+  }
+  /** Something OSCAR made, open in the sheet beside the conversation. */
+  sheet = $state<Artifact | null>(null);
+  async openSheet(id: number) {
+    if (this.canvasFlush && !(await this.canvasFlush())) return;
+    this.canvas = null;
+    this.sheet = await this.#api.call("artifact", id);
+  }
+  #pages = new Map<string, Promise<string>>();
+  /** A kept page image as a data URL, read once. */
+  pageImage(artifact: number, version: number, file: string): Promise<string> {
+    const key = `${artifact}/${version}/${file}`;
+    let p = this.#pages.get(key);
+    if (!p) {
+      p = this.#api.call("artifactFile", { artifact, version, file }).then((f) => `data:image/png;base64,${f.base64}`);
+      p.catch(() => this.#pages.delete(key));
+      this.#pages.set(key, p);
+    }
+    return p;
+  }
+  async artifactFile(artifact: number, version: number, file: string, how: "open" | "reveal" | "save") {
+    return (await bridge).artifactFile(artifact, version, file, how);
   }
   /** Text a page or tool offered for the composer; the composer takes it and clears it. */
   prefill = $state("");
@@ -412,6 +477,12 @@ class App {
         break;
       case "notify":
         break;
+      case "artifact":
+        void this.loadMade();
+        break;
+      case "moving":
+        this.moving = { what: e.what, done: e.done, total: e.total };
+        break;
       case "approval-end":
         this.approvals = this.approvals.filter((a) => a.id !== e.id);
         break;
@@ -448,4 +519,13 @@ export const app = new App();
 /** SQLite writes times in UTC without saying so. */
 export function utc(stamp: string): Date {
   return new Date(/[zZ+]/.test(stamp.slice(10)) ? stamp : `${stamp.replace(" ", "T")}Z`);
+}
+/** When something was made, as a person says it: "Today 04:50", "Yesterday 21:10", "2 Dec". */
+export function madeWhen(stamp: string, now = new Date()): string {
+  const d = utc(stamp);
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 864e5);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }

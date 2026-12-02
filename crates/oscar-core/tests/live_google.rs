@@ -2,7 +2,7 @@
 //! of the owner's data. A scripted model makes each call through OSCAR's real turn (offer,
 //! gate, approval card, Google's own confirmations); Google's real servers answer. Nothing is
 //! ever sent; everything made is removed again. Credentials come only through OSCAR's loader.
-//! Copy %APPDATA%\oscar\oscar.sqlite* into OSCAR_LIVE_DATA first (OSCAR closed), then run:
+//! Copy ~\.oscar\oscar.sqlite* into OSCAR_LIVE_DATA first (OSCAR closed), then run:
 //! cargo test -p oscar-core --test live_google -- --ignored --nocapture --test-threads=1
 mod common;
 use oscar_core::{
@@ -405,4 +405,34 @@ async fn google_live_read_the_reply() {
         "only reads: {tools:?}"
     );
     assert!(cards.iter().all(|c| reads.contains(&c.as_str())), "no other action asked: {cards:?}");
+}
+
+/// After the move to ~/.oscar: a copy of the moved data opens with its memory, history and
+/// automations, and Google answers a real read through the tokens OSCAR unseals. Prints counts
+/// only, never content.
+#[tokio::test]
+#[ignore]
+async fn google_live_read_after_move() {
+    let l = live().await;
+    let count = |v: &Value| v.as_array().map(|a| a.len()).or_else(|| v.as_object().map(|o| o.len())).unwrap_or(0);
+    let memories = count(&act(&l.rt, "memories", Value::Null).await);
+    let history = count(&act(&l.rt, "history", Value::Null).await);
+    let automations = count(&act(&l.rt, "automations", Value::Null).await);
+    // Through OSCAR's real turn: the tokens unseal, the gate and card run, Google answers.
+    let found = l.call("mcp__gmail__search_threads", json!({"query": "newer_than:30d", "pageSize": 3})).await;
+    let thread = find(&found, "id").or_else(|| find(&found, "threadId"));
+    let line = format!(
+        "memories {memories}
+history {history}
+automations {automations}
+gmail search_threads: {} bytes, a thread id found: {}
+",
+        found.len(),
+        thread.is_some()
+    );
+    print!("{line}");
+    let p = root().join(".oscar/evidence/slice07");
+    std::fs::create_dir_all(&p).unwrap();
+    std::fs::write(p.join("read-after-move.txt"), line).unwrap();
+    assert!(thread.is_some(), "Gmail answered with threads");
 }

@@ -47,6 +47,13 @@ impl Runtime {
         });
         let web = self.web_reach().await;
         let mut offered = harness::offered(intake, plan, gathered, web);
+        // The wizards are Tricks: switched off in Orbit, their tools go too.
+        let off: Vec<String> = self.read(|s| Ok(s.json("skills_disabled"))).await.unwrap_or_default();
+        offered.retain(|t| match t.name.as_str() {
+            "make_document" => !off.iter().any(|n| n == "doc-wizard"),
+            "make_deck" => !off.iter().any(|n| n == "deck-wizard"),
+            _ => true,
+        });
         offered.extend(self.skill_specs().await);
         let mcp = self.mcp_offer(&intake.text, true).await;
         self.mcp.tick();

@@ -135,6 +135,84 @@ fn save_download(name: String, content: String, app: AppHandle) -> Result<String
     Ok(path.display().to_string())
 }
 
+/// A file OSCAR made: open it in its app, show it in Explorer, or save a copy elsewhere.
+/// Only files of a version OSCAR recorded; the version itself is never changed.
+#[tauri::command]
+async fn artifact_file(
+    artifact: i64,
+    version: i64,
+    file: String,
+    how: String,
+    app: AppHandle,
+    runtime: tauri::State<'_, Arc<Runtime>>,
+) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = runtime
+        .artifact_file(artifact, version, &file)
+        .await
+        .map_err(|e| e.to_string())?;
+    match how.as_str() {
+        "open" => app
+            .opener()
+            .open_path(path.display().to_string(), None::<&str>)
+            .map(|_| path.display().to_string())
+            .map_err(|_| "Windows has no app to open this file.".into()),
+        "reveal" => {
+            // The owner's copy in Creations when there is one, else the kept version.
+            let copy = runtime.creation_of(artifact, &file).await.filter(|p| p.is_file());
+            let shown = copy.unwrap_or(path);
+            app.opener()
+                .reveal_item_in_dir(&shown)
+                .map(|_| shown.display().to_string())
+                .map_err(|_| "Could not show it in Explorer.".into())
+        }
+        "save" => {
+            use tauri_plugin_dialog::DialogExt;
+            #[cfg(debug_assertions)]
+            let chosen = std::env::var("OSCAR_TEST_SAVE_AS_FILE")
+                .ok()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .map(|f| PathBuf::from(f.trim()));
+            #[cfg(not(debug_assertions))]
+            let chosen: Option<PathBuf> = None;
+            let chosen = match chosen {
+                Some(c) => Some(c),
+                None => {
+                    let name = file.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        app.dialog().file().set_file_name(&name).blocking_save_file()
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|p| p.into_path().ok())
+                }
+            };
+            let Some(to) = chosen else { return Ok(String::new()) };
+            std::fs::copy(&path, &to).map_err(|e| format!("Could not save: {e}"))?;
+            Ok(to.display().to_string())
+        }
+        _ => Err("Open, show or save.".into()),
+    }
+}
+
+/// One of OSCAR's places (the OSCAR folder, the box, the insides), opened in Explorer.
+#[tauri::command]
+fn open_place(which: String, app: AppHandle, runtime: tauri::State<'_, Arc<Runtime>>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let homes = runtime.homes();
+    let path = match which.as_str() {
+        "folder" => homes.folder,
+        "box" => homes.r#box,
+        "insides" => homes.insides,
+        _ => return Err("There is no such place.".into()),
+    };
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|_| "Could not open it in Explorer.".into())
+}
+
 /// Launch at login: read it, or set it. Off unless the owner turns it on.
 #[tauri::command]
 fn autostart(enabled: Option<bool>, app: AppHandle) -> Result<bool, String> {
@@ -240,14 +318,6 @@ fn configuration_root() -> PathBuf {
     beside.parent().map_or(cwd, Into::into)
 }
 
-/// The same location since the first release. There is only ever one memory.
-fn data_root() -> PathBuf {
-    std::env::var_os("OSCAR_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("oscar")
-        })
-}
 
 /// What an MCP App page may do: run its own inline code and styles, show inline images.
 /// Nothing reaches the network, and no other page may frame it but OSCAR's window.
@@ -347,7 +417,10 @@ fn main() {
         ))
         .setup(|app| {
             let handle = app.handle().clone();
-            let file = data_root().join("oscar.sqlite");
+            // OSCAR's insides live in ~/.oscar; the first run of this build moves them out of
+            // %APPDATA%\oscar once, after a full backup.
+            let (homes, _moved) = oscar_core::home::settle()?;
+            let file = homes.database();
             let runtime = Runtime::open(&configuration_root(), &file, move |event| {
                 if let Event::Notify {
                     title,
@@ -368,7 +441,7 @@ fn main() {
                 }
             }
             // Recall by meaning, from the model kept beside the data; words alone without it.
-            let model = data_root().join("models").join("potion-base-8M");
+            let model = homes.models().join("potion-base-8M");
             let loading = runtime.clone();
             tauri::async_runtime::spawn(async move { loading.load_local_model(model).await });
             // Skills shipped with the app, if a build includes any.
@@ -396,7 +469,9 @@ fn main() {
             open_link,
             autostart,
             save_download,
-            pick_folder
+            pick_folder,
+            artifact_file,
+            open_place
         ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")
