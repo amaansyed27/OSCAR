@@ -42,3 +42,12 @@ button { background: none; border: 0; cursor: pointer; padding: 0; }
 .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .icon { display: block; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+
+/* Sidebar places, shared by every sidebar direction (and the usage meter inside them). */
+.rail .item { display: grid; grid-template-columns: 20px auto 1fr; align-items: center; gap: 14px; height: 38px; padding: 0 10px; border-radius: 10px; color: var(--ink-2); text-align: left; white-space: nowrap; }
+.rail .item:hover { background: var(--hover); color: var(--ink); }
+.rail .item[aria-current="page"] { background: var(--sunk); color: var(--ink); }
+.rail .item .reading { justify-self: end; font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+.rail .item.later { color: var(--ink-4); cursor: default; }
+.rail .item.later:hover { background: none; color: var(--ink-4); }
+.rail .item.later .reading { font-family: "DM Mono", monospace; font-size: 10.5px; color: var(--ink-4); border: 1px dashed var(--rule-2); border-radius: 6px; padding: 0 5px; }

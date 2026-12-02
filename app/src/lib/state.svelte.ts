@@ -47,6 +47,16 @@ class App {
   notice = $state<Notice | null>(null);
   systemDark = $state(matchMedia("(prefers-color-scheme: dark)").matches);
   railPinned = $state(localRead("oscar.rail") === "pinned");
+  /** Slice 08 options stop: which sidebar direction shows (a, b or c). Dropped after the pick. */
+  railDirection = $state<"a" | "b" | "c">((new URLSearchParams(location.search).get("rail") ?? localRead("oscar.railDirection") ?? "a") as "a" | "b" | "c");
+  /** Projects arrive in Slice 08 step 2. Until then only `?projects=sample` fills this, for the options screenshots. */
+  projects = $state<{ id: number; name: string; chats: number; color: string }[]>(
+    new URLSearchParams(location.search).get("projects") === "sample"
+      ? [{ id: 1, name: "Thesis", chats: 6, color: "var(--p1)" }, { id: 2, name: "Dawnlight site", chats: 3, color: "var(--p4)" }, { id: 3, name: "Trip to Goa", chats: 2, color: "var(--p2)" }]
+      : [],
+  );
+  /** The project the conversation is focused on; null is the main chat (home). */
+  project = $state<number | null>(null);
   ready = $state(false);
   /** The model check's latest progress line, while it runs. */
   checking = $state<string | null>(null);
