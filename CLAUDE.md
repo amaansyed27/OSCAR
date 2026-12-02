@@ -34,6 +34,10 @@
 - **Label everything** VERIFIED-IN-APP, FIXTURE-TESTED or NOT VERIFIED.
 - **Work in small, testable increments.** No speculative infrastructure.
 - **Run desktop tests serially.** The single-instance lock means the owner's OSCAR must be closed first.
+- **Watch the disk.** A 299 GB `target` once filled D: and crashed the owner's laptop (2026-12-03).
+  - **Before a long build or test run:** check free space on the drive. Below 50 GB free, stop and clean first.
+  - **At the end of every run:** report the size of each `target` you used, worktrees included. Over 40 GB, delete `target/debug/incremental`.
+  - **Never** leave runaway background builds or test loops running.
 - **No version tags or bumps until Slice 17,** which adds versioning, the installer and the updater. OSCAR is a personal Dawnlight experiment, not a released product.
 - **Commit at checkpoints.** Never push or merge without the owner's OK. No AI attribution in commits.
 
