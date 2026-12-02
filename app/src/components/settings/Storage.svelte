@@ -1,7 +1,7 @@
 <!--
   Storage: OSCAR's three places on the drives they sit on, drawn to scale. OSCAR's share is
-  usually a sliver of a drive, so it gets a minimum width and its places hang below it,
-  tied to it by a bracket. The box and the OSCAR folder move; a move asks first with the
+  usually a sliver of a drive, so it is drawn to scale with only a small floor (a few pixels
+  per place, so each colour shows), named beside its bracket, with its places hanging below. The box and the OSCAR folder move; a move asks first with the
   destination drive's free space, shows progress, and is checked before the old copy goes.
 -->
 <script lang="ts">
@@ -77,16 +77,16 @@
   {#each drives as d (d.drive)}
     {@const mine = d.here.reduce((n, p) => n + p.bytes, 0)}
     {@const others = Math.max(0, d.total - d.free - mine)}
-    <section class="drive">
+    <section class="drive" style:--mine="max({d.here.length * 4 - 1}px, {pct(mine, d.total)})">
       <div class="head"><span>{d.drive} drive</span><span class="quiet">{fmt(d.free)} free of {fmt(d.total)}</span></div>
-      <!-- OSCAR's part keeps a readable width; the rest of the bar stays to scale. -->
+      <!-- To scale; OSCAR's part only keeps a few pixels per place so each colour shows. -->
       <div class="bar" role="img" aria-label="{d.drive}: OSCAR {fmt(mine)}, other files {fmt(others)}, free {fmt(d.free)}">
-        <span class="mine" style:flex-basis="max(84px, {pct(mine, d.total)})">
-          {#each d.here as p (p.key)}<span class="seg {p.key}" style:flex-grow={Math.max(p.bytes, mine * 0.06)}></span>{/each}
+        <span class="mine">
+          {#each d.here as p (p.key)}<span class="piece {p.key}" style:flex-grow={p.bytes / Math.max(mine, 1)}></span>{/each}
         </span>
         <span class="other" style:flex-basis={pct(others, d.total)}></span>
       </div>
-      <div class="bracket" aria-hidden="true"></div>
+      <div class="tie"><span class="bracket" aria-hidden="true"></span><span class="label mono">OSCAR {fmt(mine)}</span></div>
       <ul class="places">
         {#each d.here as p (p.key)}
           <li>
@@ -160,16 +160,19 @@
   :global(:root[data-theme="dark"]) .drive { --c-insides: #e0997a; --c-box: #8faa92; --c-folder: #a8daf9; }
   .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 14px; color: var(--ink-2); }
   .bar { display: flex; height: 30px; border-radius: 8px; overflow: hidden; background: var(--sunk); }
-  .mine { display: flex; flex-shrink: 0; gap: 2px; }
-  .seg { flex-basis: 0; min-width: 6px; }
-  .seg.insides, .sw.insides { background: var(--c-insides); }
-  .seg.box, .sw.box { background: var(--c-box); }
-  .seg.folder, .sw.folder { background: var(--c-folder); }
+  .mine { display: flex; flex: 0 0 var(--mine); gap: 1px; }
+  /* Not .seg: Orbit styles a global .seg. */
+  .piece { flex-basis: 0; min-width: 3px; }
+  .piece.insides, .sw.insides { background: var(--c-insides); }
+  .piece.box, .sw.box { background: var(--c-box); }
+  .piece.folder, .sw.folder { background: var(--c-folder); }
   .other { flex-shrink: 1; min-width: 0; background: repeating-linear-gradient(135deg, var(--rule-2) 0 1px, transparent 1px 7px); }
   /* The bracket ties the places below to OSCAR's part of the bar. */
-  .bracket { width: 84px; height: 10px; margin-left: 0; border: 1px solid var(--ink-4); border-top: 0; border-radius: 0 0 4px 4px; }
-  .places { list-style: none; margin: 0; padding: 0 0 0 41px; border-left: 1px solid transparent; position: relative; }
-  .places::before { content: ""; position: absolute; left: 41px; top: 0; bottom: 18px; width: 1px; background: var(--ink-4); }
+  .tie { display: flex; align-items: flex-start; gap: 8px; }
+  .bracket { flex: 0 0 var(--mine); height: 10px; border: 1px solid var(--ink-4); border-top: 0; border-radius: 0 0 3px 3px; }
+  .label { margin-top: 2px; font-size: 11.5px; color: var(--ink-3); }
+  .places { --mid: min(calc(var(--mine) / 2), 41px); list-style: none; margin: 0; padding: 0 0 0 var(--mid); position: relative; }
+  .places::before { content: ""; position: absolute; left: var(--mid); top: 0; bottom: 18px; width: 1px; background: var(--ink-4); }
   li { position: relative; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 14px 0 12px 18px; }
   li::before { content: ""; position: absolute; left: 0; top: 21px; width: 12px; height: 1px; background: var(--ink-4); }
   .sw { width: 10px; height: 10px; margin-top: 5px; border-radius: 3px; }

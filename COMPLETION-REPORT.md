@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-02 · **Where:** Slice 07 (Files & artifacts), on `feat/slice-07`, not merged or pushed
+**Updated:** 2026-12-02 (after the planner review) · **Where:** Slice 07 (Files & artifacts), on `feat/slice-07`, not merged or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or the owner's real data and accounts), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -59,7 +59,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 - Opening the sheet closes the canvas, and the other way round.
 
 **Storage in Settings, option A** (`ad7bca5`)
-- A big total, then each drive drawn to scale. OSCAR's part keeps at least 84 px so it can be read; a bracket ties its three places below it: OSCAR's own files, OSCAR Box, and OSCAR folder. The nav reads the total live.
+- A big total, then each drive drawn to scale. A small OSCAR part is a readable sliver (3 px a piece, about 11 px for 2.6 GB on a 551 GB drive) with its size as a label, never a blob that over-claims. A bracket ties its three places below it: OSCAR's own files, OSCAR Box, and OSCAR folder. The nav reads the total live.
 - **Box:** Move… and Reset. **OSCAR folder:** Move… and Open.
 - **A move asks first,** showing the size, the destination, and the free space on that drive. Move is disabled if there isn't room (256 MB is kept spare).
 - **Progress:** a bar fed by `moving` events.
@@ -74,6 +74,18 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 ## Verified vs not
 
 **VERIFIED-IN-APP**
+- **A free model picks the wizards on its own, from plain words** (`tests/desktop-made-live.cjs`; real box, isolated data folder, 20 s between asks, no tool named in any ask):
+
+  | Ask | `gpt-oss-20b`, final build (run 8) | `gpt-oss-120b` |
+  |---|---|---|
+  | "make me a 5-slide deck on how to sleep better during exam season" | ok: make_deck, PPTX + PDF, 0 problems | ok (runs 3 and 5) |
+  | "write a one-page doc on starting a small balcony herb garden, as PDF and DOCX" | ok: make_document, PDF + DOCX in one call | ok (runs 3 and 5); in run 5 it fixed the page count itself with revise_artifact |
+  | "write a short LaTeX note … compiled to PDF" | ok: make_document with tex, LaTeX's PDF, 0 problems | ok in run 3 (second try) and run 4 (first try, after the font fix) |
+  | "make slide 3 a quote" | ok: revise_artifact, deck v2 → v3, "Changed slide 3" | ok (run 3) |
+
+  Screenshots of the replies and the panel, light and dark: `.oscar/evidence/slice07/made-live/` is the latest failed 120b attempt (quota). The passing runs are `made-live-run8-20b-pass/` (final build) and `made-live-earlier/` (120b run 3). Each run's `run.txt` has the tools used and the start of each reply. I read the screenshots in both themes.
+  - **Why 20b for the final run:** Groq's free 120b quota ran out. Its later waits grew to 21 minutes each time, so I stopped spending requests on it. The final build's only change after run 8 is the `\n` cleanup, covered by the real-box test.
+  - **On the build before run 8, 20b failed two asks.** It asked which theme instead of making the deck, and its LaTeX lacked amsmath. Both were fixed (see below) before run 8.
 - **The migration** (a copy of the owner's data, after the move to `~/.oscar`): the data opens (17 history rows, 2 automations, 0 memories, the same as before). Gmail answered a real `search_threads` through OSCAR's turn and approval card. Evidence: `.oscar/evidence/slice07/read-after-move.txt`.
 - **The real OSCAR Box:**
   - A deck (7 pages) and a document were made and checked, with no problems found. The deck was revised to v2.
@@ -82,7 +94,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
   Evidence: `.oscar/evidence/slice07/live-box-run1.txt` and `live/`.
 - **The box moved and came back:** C: → D: → C:, about 66 s each way, mostly spent waiting for WSL to release the disk. The box answered after each move. The version and the snapshot (543 MB) were unchanged. Evidence: `.oscar/evidence/slice07/box-move.txt`.
-- **Artifact panel** (`tests/desktop-made.cjs`, 7/7, the real box with the fixture model):
+- **Artifact panel** (`tests/desktop-made.cjs`, 8/8, the real box with the fixture model):
   - a card;
   - the sheet at full width with 5 thumbnails;
   - a filmstrip click, the arrow keys, and Change slide N into the composer;
@@ -92,8 +104,10 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
   - the dark theme.
 
   I read the screenshots at 1280×720 in both themes: `.oscar/evidence/slice07/made/`.
+- **Open, Show in folder and Save as, clicked** (`tests/desktop-made.cjs`, 8/8): Open started PowerPoint on the deck, Show in folder opened Explorer at its file in Creations, Save as copied it where the picker said. The test closed both windows again. Screenshot: `made/open-clicked-light.png`.
+- **Storage on the owner's real data** (`tests/desktop-storage-real.cjs`, both themes): insides 112 MB, box 2.5 GB, OSCAR folder empty, on C: (182 GB free of 551 GB). OSCAR's part is 11 px with "OSCAR 2.6 GB" below it. Move… and Reset on the real box and Move… on the OSCAR folder each reached their confirm, and Cancel left every path unchanged. Screenshots: `.oscar/evidence/slice07/storage-real/`.
 - **Storage** (`tests/desktop-storage.cjs`, 4/4, on an isolated data folder):
-  - the drive bars and the readable OSCAR part;
+  - the drive bars and the OSCAR sliver;
   - Reset asks first and does nothing on Cancel;
   - **a real move of the OSCAR folder from D: to C:**: the confirm showed the free space on C:, the files arrived intact, the old folder was gone, and the core reports the new path;
   - the dark theme.
@@ -102,13 +116,13 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 - **Files in, live:** `project.pdf` landed in `Received/` byte for byte. The owner's free `gpt-oss-120b` answered "Juniper launch is 18 December." with a citation to the file. Three free requests in all; the first two failed only on my test's matching (bold markdown, then a narrow no-break space). Evidence: `.oscar/evidence/slice07/files-in.txt`.
 
 **FIXTURE-TESTED**
-- **Core: 302 passed, 0 failed.** It includes the making tests (fake runner), `code_may_not_reach_the_network_after_reading_a_page`, and both storage move tests (`a_copied_move_checks_every_file_before_the_old_one_goes`).
+- **Core: 303 passed, 0 failed** (one MCP test flaked once in a full run under load and passed alone; it is the known flaky one). It includes the making tests (fake runner), `code_may_not_reach_the_network_after_reading_a_page`, and both storage move tests (`a_copied_move_checks_every_file_before_the_old_one_goes`).
 - **Desktop suites,** one after another, all passing:
   - `desktop`;
   - `tools-ui` (17);
   - `automations-ui` (10);
   - `rich-ui` (10);
-  - `made` (7);
+  - `made` (8, now clicking Open and Show in folder);
   - `storage` (4).
 
   tools-ui failed once on its fresh-start check, which expected "No skills yet". The app now ships Doc Wizard and Deck Wizard, so the check now expects exactly those two and no sample skill. It passed after that.
@@ -117,22 +131,36 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 **NOT VERIFIED**
 - **The arm64 box.** It builds from the same script (`-Arch arm64`), but it was never built or run.
 - **Moving the box from the UI.** Only the core round-trip was run live; the UI path to it is the same action, with the progress bar seen only on a folder move.
-- **Reset of the real box from the UI** (only the confirm and Cancel were checked).
-- **Open and Show in folder** are not clicked in tests, because they start Windows apps on the owner's desktop.
-- **A live free model calling `make_deck` / `make_document` on its own.** The tests script the tool calls.
+- **Reset of the real box from the UI** (only the confirm and Cancel were checked, on the owner's real data).
+- **The quality of what a free model writes.** The wizards check layout, not content: on `gpt-oss-20b` the "one-page" doc ran to 2 pages, the LaTeX note left out the worked example (the reply said so), and the slide-3 quote reused the old title. `gpt-oss-120b` fixed its page count itself through revise_artifact.
 
 ## Decisions (and why)
 
 - **Panel A and Storage A** are the planner's picks at the options stop. Each is its own commit (`823be67`, `ad7bca5`), so the owner can swap in B or C cleanly. The B and C screenshots are kept in `.oscar/evidence/slice07/options/`.
 - **A deck's filmstrip is a contact sheet,** not a single row. A 16:9 slide at full width left an empty band below it; the grid uses that space and shows every slide at once. Documents keep a tall scrolling page with a single row.
-- **The OSCAR part of the bar has a minimum width.** At true scale, 19 MB on a 473 GB drive is invisible; the rest of the bar stays to scale.
+- **The OSCAR part of the bar is a sliver, not a blob** (planner review). At true scale a small part is invisible, but 84 px over-claimed it. Each piece now keeps 3 px and the label carries the size. Orbit's global `.seg` style had been leaking into the bar and drawing equal pills; the pieces are now `.piece`.
+- **What made free models pick the wizards** (planner review):
+  - `made` in the evidence: the newest things OSCAR made, with artifact numbers and parts, sent when a request looks like making. Without it, "make slide 3 a quote" had no number to revise.
+  - revise_artifact says to use it for any change to something made, never make it again, and that the newest is meant when none is named.
+  - The LaTeX hint sits on the `formats` field itself ("include tex whenever the owner says LaTeX"). In the tool's main description alone, the model ignored it.
+  - The theme field says to pick one and never ask first. Without it, `gpt-oss-20b` asked which theme instead of making the deck.
+  - No model names are hard-coded anywhere.
 - **Wait, don't fight WSL.** `wsl --shutdown` would free the disk at once, but it stops the owner's Ubuntu and Docker, which OSCAR must never touch.
 - **The files-in check runs in the app, not in `cargo test`.** The document parser re-runs OSCAR's own program in a locked-down child process, which a test harness can't stand in for.
 - **Box network is enforced inside the box.** Hyper-V firewall rules can't single out one WSL distro, so `unshare --net` is the real boundary.
 
 Carried over: `rotate_keys` off; the per-key proxy stays the owner's; Search opens only owner-given or Search-returned addresses after untrusted text; a standing Allow never covers a send or delete.
 
+**Found in the live runs and fixed** (each now in `live_box::makes_a_real_deck_and_doc` against the real box):
+- LaTeX never compiled in the box: the paper theme asked for `tgpagella`, which the box's TeX lacks. It now uses `mathpazo`.
+- Model maths was escaped as text, and a narrow no-break space (U+202F) broke pdflatex. Maths now passes through, and the special spaces map to TeX's.
+- `\boxed` and `\text` failed: the preamble now loads `amsmath` and `amssymb`.
+- A LaTeX ask also made a Typst PDF, so the panel showed "PDF TEX PDF". Now only LaTeX's own PDF is made.
+- A doc made twice in one reply became two artifacts; a same-title remake in one turn is now a new version.
+- A placeholder author ("Owner") printed as a byline, and a doubly escaped `\n` printed as text. Both are now cleaned before rendering.
+
 ## Known issues and risks
+- **A free provider's quota runs out in long live runs.** Groq's free `gpt-oss-120b` ran out after about three full runs (four asks each), and the wait grew from 21 to 29 minutes. Groq limits each model separately, so `gpt-oss-20b` stood in. The app's own Retry and the "Free quota comes back in N s" message worked as designed.
 
 - **In a test with its own data folder, Storage shows the box at that folder, as "empty".** The box is registered once per Windows user, so a test can't have its own. It is a test artifact; the owner's real data shows the real box.
 - **A revising reply has no card under it;** the new version shows on the first reply's card (to LATER).
@@ -198,5 +226,13 @@ node tests/desktop-storage.cjs
 Live files-in (one free request):
 ```powershell
 node tests/desktop-files-live.cjs
+```
+Live making, a free model picking the wizards (about 8 free requests; OSCAR_MODEL picks the model, ONLY=deck,doc,latex,revise narrows it):
+```powershell
+node tests/desktop-made-live.cjs
+```
+Storage on the owner's real data (reaches each confirm, cancels, moves nothing):
+```powershell
+node tests/desktop-storage-real.cjs
 ```
 Evidence (screenshots, test output) goes in `.oscar/evidence/`, which is gitignored.

@@ -228,3 +228,14 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Artifact panel (option A): a card under the reply, and a sheet with the page at full width, a filmstrip, "Change slide N", versions, and Open, Show in folder, Save as.
 - Storage (option A): drives to scale, with OSCAR's part readable. The box and the OSCAR folder move after a confirm showing the free space; a copy is checked before the old one goes. Found live: WSL holds a stopped box's disk until its VM idles out, so a box move now waits for it.
 - Live: the box moved C: → D: → C:, a dropped PDF was read by a free model, and every suite passes (core 302).
+
+## 2026-12-02: Slice 07, planner review gaps
+- Live, in the app: free models choose Deck Wizard and Doc Wizard from plain words. A 5-slide deck, a doc as PDF and DOCX, a LaTeX note compiled to PDF, then "make slide 3 a quote" as a new version. All four passed on `gpt-oss-20b` (final build) and on `gpt-oss-120b` (earlier build; its free quota then ran out).
+- What made them pick the tools: the newest made things in the evidence, with their numbers; revise guidance; the LaTeX hint on the formats field; "pick a theme yourself, never ask first". No model names are hard-coded.
+- Fixed from the live runs:
+  - LaTeX in the box: a missing font, escaped maths, a narrow no-break space, and no amsmath.
+  - A LaTeX ask showed only one PDF.
+  - A same-turn remake became a version.
+  - Placeholder bylines and a doubly escaped `\n` are cleaned.
+- Storage: OSCAR's part is a readable sliver, not an 84 px blob. Orbit's global `.seg` style no longer leaks into it. Shot on the owner's real data in both themes, where Move… and Reset reach their confirm and Cancel changes nothing.
+- The artifact panel's Open, Show in folder and Save as are clicked in tests: PowerPoint and Explorer open on the made file. Core 303.

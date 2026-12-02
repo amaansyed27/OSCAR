@@ -17,7 +17,8 @@ exports.launch = async ({ env, executablePath, args = [] }) => {
       env: {
         ...env,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`,
-        WEBVIEW2_USER_DATA_FOLDER: path.join(env.OSCAR_DATA_DIR, "webview"),
+        // On the real data (no OSCAR_DATA_DIR) the test still gets a throwaway WebView profile.
+        WEBVIEW2_USER_DATA_FOLDER: path.join(env.OSCAR_DATA_DIR || path.join(__dirname, "..", ".oscar", "real-data-webview"), "webview"),
       },
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],

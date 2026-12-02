@@ -3,12 +3,14 @@
 // beside the conversation (page at full width, filmstrip, "Change slide N" into the composer,
 // the version trail, Save as) are driven by clicks. Screenshots in both themes go to
 // .oscar/evidence/slice07/made/. Needs the box (box/build.ps1, then live_box set_up).
-// Open and Show in folder are not clicked: they start Windows apps on the owner's desktop.
+// Open and Show in folder are clicked too: the deck opens in PowerPoint and its file is shown in
+// Explorer; both are checked from Windows' side, then exactly those windows are closed again.
 // Usage: npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-made.cjs
 const desktop = require("./desktop-driver.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
+const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
@@ -73,6 +75,10 @@ const check = async (name, run) => {
   results.push(name);
   console.log(`ok - ${name}`);
 };
+const ps = (script) => execFileSync("powershell", ["-NoProfile", "-Command", `${script}; exit 0`], { encoding: "utf8" }).trim();
+// Explorer windows showing a folder, by path; PowerPoint's window titles.
+const explorerAt = () => ps("(New-Object -ComObject Shell.Application).Windows() | % { $_.Document.Folder.Self.Path }").split(/\s*\n/).filter(Boolean);
+const powerpoint = () => ps("Get-Process POWERPNT -ErrorAction SilentlyContinue | % { $_.MainWindowTitle }");
 const shot = async (page, name) => {
   await page.mouse.move(640, 700);
   await page.waitForTimeout(350);
@@ -154,6 +160,23 @@ const shot = async (page, name) => {
       await sheet().getByRole("button", { name: "Save as…" }).click();
       await until("the copy", async () => fs.existsSync(savedTo) && fs.statSync(savedTo).size > 1000);
       await sheet().locator(".status", { hasText: "Saved to" }).waitFor();
+    });
+
+    await check("Open starts PowerPoint on the deck; Show in folder shows its file in Explorer", async () => {
+      assert.equal(powerpoint(), "", "PowerPoint is not already open, so closing it later closes only this");
+      const before = explorerAt();
+      await sheet().getByRole("radio", { name: "PPTX" }).click();
+      await sheet().getByRole("button", { name: "Open" }).click();
+      await until("PowerPoint with the deck", async () => /OSCAR/.test(powerpoint()), 60000);
+      await page.waitForTimeout(1500);
+      await shot(page, "open-clicked-light");
+      ps("Get-Process POWERPNT | Stop-Process -Force");
+      await sheet().getByRole("button", { name: "Show in folder" }).click();
+      let shown = [];
+      await until("an Explorer window on the deck's folder", async () => (shown = explorerAt().filter((f) => !before.includes(f))).length > 0, 20000);
+      assert.ok(shown.some((f) => f.startsWith(data)), `Explorer shows ${shown}`);
+      for (const f of shown) ps(`(New-Object -ComObject Shell.Application).Windows() | ? { $_.Document.Folder.Self.Path -eq '${f.replaceAll("'", "''")}' } | % { $_.Quit() }`);
+      console.log(`    PowerPoint opened the deck; Explorer showed ${shown.join(", ")} (both closed again)`);
     });
 
     await check("a changed slide is a new version: the card says v2, the trail shows both, v1 stays read-only", async () => {

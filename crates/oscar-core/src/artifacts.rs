@@ -163,6 +163,45 @@ impl Store {
         let ids = q.query_map([turn], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(ids)
     }
+    /// The latest things made, newest first, with their parts, so a later turn can name one
+    /// to change ("make slide 3 a quote") without the owner knowing its number.
+    pub fn artifacts_recent(&self, limit: usize) -> Result<Vec<Value>> {
+        let mut q = self.db.prepare(
+            "SELECT a.id,a.kind,a.title,v.n,v.spec FROM artifacts a JOIN artifact_versions v ON v.artifact=a.id AND v.n=(SELECT MAX(n) FROM artifact_versions WHERE artifact=a.id) ORDER BY a.id DESC LIMIT ?",
+        )?;
+        let rows = q
+            .query_map([limit as i64], |r| {
+                let spec: String = r.get(4)?;
+                let spec: Value = serde_json::from_str(&spec).unwrap_or(Value::Null);
+                let part = |key: &str, name: &str| -> Vec<String> {
+                    spec[key].as_array().into_iter().flatten().enumerate()
+                        .map(|(i, p)| {
+                            let words = [name, "title", "quote", "text"].iter().find_map(|k| p[*k].as_str()).unwrap_or("");
+                            let layout = p["layout"].as_str().map(|l| format!(" ({l})")).unwrap_or_default();
+                            format!("{} {}: {words}{layout}", if key == "slides" { "slide" } else { "section" }, i + 1)
+                        })
+                        .collect()
+                };
+                let mut parts = part("slides", "title");
+                parts.extend(part("sections", "heading"));
+                Ok(json!({"artifact": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?, "version": r.get::<_, i64>(3)?, "parts": parts}))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+    /// The same kind and title already made in this reply, if any.
+    pub fn artifact_in_turn(&self, kind: Kind, title: &str, turn: Option<i64>) -> Result<Option<i64>> {
+        use rusqlite::OptionalExtension;
+        let Some(turn) = turn else { return Ok(None) };
+        Ok(self
+            .db
+            .query_row(
+                "SELECT id FROM artifacts WHERE turn=? AND kind=? AND lower(title)=lower(?) ORDER BY id DESC LIMIT 1",
+                params![turn, kind.as_str(), title.trim()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
     /// The newest artifact of a kind with this title, for "change slide 3".
     pub fn artifact_named(&self, title: &str) -> Result<Option<i64>> {
         use rusqlite::OptionalExtension;
@@ -294,10 +333,19 @@ impl Runtime {
             memory_mb: 3072,
             ..Default::default()
         };
-        let id = match into {
-            Some(id) => id,
-            None => self.db(move |s| s.artifact_new(kind, &title, turn)).await?,
+        // Made again in the same reply (a model fixing what the check found) is a new version
+        // of the same thing, not a second card.
+        let (id, again) = match into {
+            Some(id) => (id, false),
+            None => {
+                self.db(move |s| match s.artifact_in_turn(kind, &title, turn)? {
+                    Some(id) => Ok((id, true)),
+                    None => Ok((s.artifact_new(kind, &title, turn)?, false)),
+                })
+                .await?
+            }
         };
+        let note = if again { "Made again" } else { note };
         let n = self.read(move |s| s.artifact_next(id)).await?;
         let scratch = self.artifact_dir(id, n).with_extension("run");
         let _ = std::fs::remove_dir_all(&scratch);
@@ -504,6 +552,30 @@ mod tests {
         revise(Kind::Doc, &mut doc, "section 2", json!({"heading": "B"})).unwrap();
         assert_eq!(doc["sections"][1]["heading"], "B");
         assert_eq!(doc["sections"][0]["heading"], "a");
+    }
+
+    #[test]
+    fn the_latest_made_things_list_their_newest_parts() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("oscar.sqlite")).unwrap();
+        let deck = s.artifact_new(Kind::Deck, "Sleep", None).unwrap();
+        let v1 = json!({"slides": [{"layout": "title", "title": "Sleep"}, {"layout": "points", "title": "Habits"}]});
+        s.artifact_add(deck, 1, &v1.to_string(), "", "f", &[], &[], 2, &BTreeMap::new()).unwrap();
+        let v2 = json!({"slides": [{"layout": "title", "title": "Sleep"}, {"layout": "quote", "quote": "Rest"}, {"layout": "closing", "title": "Thanks"}]});
+        s.artifact_add(deck, 2, &v2.to_string(), "", "f", &[], &[], 3, &BTreeMap::new()).unwrap();
+        let doc = s.artifact_new(Kind::Doc, "Herbs", None).unwrap();
+        s.artifact_add(doc, 1, &json!({"sections": [{"heading": "Pots"}]}).to_string(), "", "f", &[], &[], 1, &BTreeMap::new()).unwrap();
+        let made = s.artifacts_recent(5).unwrap();
+        assert_eq!(made[0]["artifact"], doc);
+        assert_eq!(made[0]["parts"], json!(["section 1: Pots"]));
+        assert_eq!(made[1]["version"], 2);
+        assert_eq!(made[1]["parts"], json!(["slide 1: Sleep (title)", "slide 2: Rest (quote)", "slide 3: Thanks (closing)"]));
+        // Made again in the same reply finds the first; another reply or kind does not.
+        let t = s.artifact_new(Kind::Doc, "Herb Guide", Some(7)).unwrap();
+        assert_eq!(s.artifact_in_turn(Kind::Doc, "herb guide ", Some(7)).unwrap(), Some(t));
+        assert_eq!(s.artifact_in_turn(Kind::Doc, "Herb Guide", Some(8)).unwrap(), None);
+        assert_eq!(s.artifact_in_turn(Kind::Deck, "Herb Guide", Some(7)).unwrap(), None);
+        assert_eq!(s.artifact_in_turn(Kind::Doc, "Herb Guide", None).unwrap(), None);
     }
 
     #[test]

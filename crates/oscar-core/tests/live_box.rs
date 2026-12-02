@@ -109,12 +109,16 @@ async fn makes_a_real_deck_and_doc() {
         ]
     });
     let doc = json!({
-        "title": "The OSCAR Box", "subtitle": "How making things stays safe", "theme": "paper", "author": "OSCAR",
-        "formats": ["pdf", "docx", "md"],
+        "title": "The OSCAR Box", "subtitle": "How making things stays safe", "theme": "paper", "author": "Owner",
+        "formats": ["pdf", "docx", "md", "tex"],
         "sections": [
             {"heading": "Why a box", "text": "OSCAR writes and runs code to make documents, decks and charts. That code runs in a **sealed** Debian system, not on Windows.\n\n- No Windows drives inside\n- No network unless you allow it\n- An unprivileged user with no capabilities"},
             {"heading": "What it holds", "text": "Python with *pandas* and *matplotlib*, Node with `pptxgenjs` and `docx`, Typst, LaTeX and LibreOffice.", "table": {"head": ["Tool", "Use"], "rows": [["Typst", "PDF documents"], ["python-pptx", "Decks"], ["LibreOffice", "Office to PDF"]]}},
-            {"heading": "Versions", "text": "Every change makes a new version. Old versions are kept read-only, and the newest is copied to your OSCAR folder.\n\n> Edits change only the part you name."}
+            {"heading": "Versions", "text": "Every change makes a new version. Old versions are kept read-only, and the newest is copied to your OSCAR folder.\n\n> Edits change only the part you name."},
+            // What a free model wrote in a live LaTeX ask: math, a narrow no-break space, a price.
+            {"heading": "Math", "text": "Legs \\(a = 3\\)\u{202f}cm and $b = 4$ cm give $$c^2 = 3^2 + 4^2 = 25$$ so \\(c = \\sqrt{25}\\). Paper costs $5 and $10."},
+            // A smaller free model wrote amsmath (\boxed, \text): the preamble must carry it.
+            {"heading": "Boxed", "text": "Always\\n\\[\\boxed{a^{2}+b^{2}=c^{2}}\\] for every \\(a \\neq 0\\) and \\[c=\\sqrt{25}=5\\,\\text{cm}.\\]"}
         ]
     });
     let (d1, d2) = (deck.clone(), doc.clone());
@@ -149,6 +153,12 @@ async fn makes_a_real_deck_and_doc() {
             copy(&folder, &to);
         }
     }
+    // The LaTeX path compiles with only the fonts the box has (a missing tgpagella once broke it).
+    let doc = rt.act(Action::decode("artifact", json!(2)).unwrap()).await.unwrap();
+    let v = &doc["versions"][0];
+    let files: Vec<&str> = v["files"].as_array().unwrap().iter().filter_map(|f| f.as_str()).collect();
+    assert!(files.iter().any(|f| f.ends_with(".tex")) && files.iter().any(|f| f.ends_with(".pdf")), "{files:?}");
+    assert_eq!(v["problems"], json!([]), "the paper theme compiles in LaTeX");
 }
 
 fn copy(from: &std::path::Path, to: &std::path::Path) {

@@ -38,7 +38,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         "chart": {"type": "object", "properties": {"type": {"type": "string", "enum": ["bar", "line"]}, "labels": {"type": "array", "items": {"type": "string"}}, "series": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "values": {"type": "array", "items": {"type": "number"}}}}}}},
         "notes": {"type": "string", "description": "speaker notes"}
     }});
-    let theme = json!({"type": "string", "enum": ["paper", "graphite", "field", "dawnlight"], "description": "paper: warm serif, reports and essays; graphite: dark, pitches; field: clean white, plans and handouts; dawnlight: Dawnlight's colours"});
+    let theme = json!({"type": "string", "enum": ["paper", "graphite", "field", "dawnlight"], "description": "pick one yourself to suit the topic; never ask the owner before making. paper: warm serif, reports and essays; graphite: dark, pitches; field: clean white, plans and handouts; dawnlight: Dawnlight's colours"});
     vec![
         ToolSpec {
             name: "run_code".into(),
@@ -55,11 +55,11 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "make_document".into(),
-            description: "Doc Wizard: make a real document (PDF typeset with Typst, Word DOCX, Markdown, or LaTeX .tex with its PDF) in a house theme. It is rendered and checked; fix any problems it reports. Write it fully, with real content in short sections, not placeholders. After a first draft, ask the owner what to change.".into(),
+            description: "Doc Wizard: make a real document (PDF typeset with Typst, Word DOCX, Markdown, or LaTeX .tex with its PDF) in a house theme. One call makes every format asked for: list them all in formats (\"tex\" whenever the owner asks for LaTeX; its PDF comes with it) and call it once. It is rendered and checked; fix any problems it reports. Write it fully, with real content in short sections, not placeholders. After a first draft, ask the owner what to change.".into(),
             parameters: json!({"type": "object", "properties": {
-                "title": {"type": "string"}, "subtitle": {"type": "string"}, "author": {"type": "string"}, "date": {"type": "string"},
+                "title": {"type": "string"}, "subtitle": {"type": "string"}, "author": {"type": "string", "description": "only a name the owner gave; leave it out rather than write a placeholder"}, "date": {"type": "string"},
                 "theme": theme,
-                "formats": {"type": "array", "items": {"type": "string", "enum": ["pdf", "docx", "md", "tex"]}, "description": "default pdf"},
+                "formats": {"type": "array", "items": {"type": "string", "enum": ["pdf", "docx", "md", "tex"]}, "description": "every format the owner asked for, default pdf. tex is LaTeX source compiled to its PDF: include tex whenever the owner says LaTeX or TeX; the PDF is then LaTeX's own build"},
                 "sections": {"type": "array", "items": section}
             }, "required": ["title", "sections"]}),
         },
@@ -67,16 +67,16 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
             name: "make_deck".into(),
             description: "Deck Wizard: make a slide deck (PowerPoint PPTX and its PDF) in a house theme. Start with a title slide and end with a closing one. Vary layouts; at most 4 points a slide, short phrases not sentences; use numbers, quotes, columns and charts where they fit. It is rendered and checked; fix any problems it reports. After a first draft, ask the owner what to change.".into(),
             parameters: json!({"type": "object", "properties": {
-                "title": {"type": "string"}, "subtitle": {"type": "string"}, "author": {"type": "string"},
+                "title": {"type": "string"}, "subtitle": {"type": "string"}, "author": {"type": "string", "description": "only a name the owner gave; leave it out rather than write a placeholder"},
                 "theme": theme,
                 "slides": {"type": "array", "items": slide}
             }, "required": ["title", "slides"]}),
         },
         ToolSpec {
             name: "revise_artifact".into(),
-            description: "Change one part of a document or deck OSCAR made, keeping everything else exactly as it was; it becomes a new version. Parts: title, subtitle, theme, slide N, section N, new slide N, new section N. Give the whole new part; null removes it.".into(),
+            description: "Change one part of a document or deck OSCAR made, keeping everything else exactly as it was; it becomes a new version. Use it for any change to something already made (\"make slide 3 a quote\"), never make it again. Its artifact number is under made in the evidence; when the owner does not say which, it is the newest. Parts: title, subtitle, theme, slide N, section N, new slide N, new section N. Give the whole new part; null removes it.".into(),
             parameters: json!({"type": "object", "properties": {
-                "artifact": {"type": "integer", "description": "the artifact number a make tool returned"},
+                "artifact": {"type": "integer", "description": "the artifact number from made in the evidence, or that a make tool returned"},
                 "part": {"type": "string"},
                 "replacement": {"description": "the new slide or section object, or a string for title, subtitle or theme"}
             }, "required": ["artifact", "part", "replacement"]}),

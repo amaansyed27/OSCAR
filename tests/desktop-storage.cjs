@@ -72,7 +72,9 @@ const shot = async (page, name) => {
       const reading = await page.locator(".sections button", { hasText: "Storage" }).locator("small").innerText();
       assert.match(reading, /MB|GB/, `the nav reads the size: ${reading}`);
       const mine = await page.locator(".bar .mine").first().evaluate((e) => e.getBoundingClientRect().width);
-      assert.ok(mine >= 84, `OSCAR's part is readable (${mine}px)`);
+      // A small part is a readable sliver (3 px a piece), never a blob that over-claims.
+      assert.ok(mine >= 3 && mine <= 16, `OSCAR's part is a sliver, not a blob (${mine}px)`);
+      assert.match(await page.locator(".tie .label").first().innerText(), /^OSCAR .*(B|KB|MB|GB)$/);
       for (const name of ["OSCAR's own files", "OSCAR Box", "OSCAR folder"]) await place(name).waitFor();
       assert.ok(await place("OSCAR folder").getByRole("button", { name: "Move…" }).isVisible());
       assert.ok(await place("OSCAR folder").getByRole("button", { name: "Open" }).isVisible());

@@ -272,7 +272,12 @@ def markdown(spec):
 # ---- LaTeX ----
 TEX_ESC = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
            "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
-           "<": r"\textless{}", ">": r"\textgreater{}", "—": "---", "–": "--"}
+           "<": r"\textless{}", ">": r"\textgreater{}", "—": "---", "–": "--",
+           # Spaces and hyphens models write that pdflatex has no glyph set up for.
+           " ": r"\,", " ": r"\,", " ": "~", "‐": "-", "‑": "-"}
+# Math the model wrote stays math: $$..$$, \[..\], \(..\), and $..$ with no space inside its edges
+# (so "$5 and $10" stays text).
+TEX_MATH = re.compile(r"\$\$.+?\$\$|\\\[.+?\\\]|\\\(.+?\\\)|\$(?=\S)[^$\n]+?(?<=\S)\$(?!\d)", re.S)
 
 
 def tex_esc(s):
@@ -280,6 +285,17 @@ def tex_esc(s):
 
 
 def tex_inline(text):
+    out, at = [], 0
+    for m in TEX_MATH.finditer(text):
+        out.append(tex_runs(text[at:m.start()]))
+        math = m.group(0)
+        out.append(r"\[%s\]" % math[2:-2] if math.startswith("$$") else math)
+        at = m.end()
+    out.append(tex_runs(text[at:]))
+    return "".join(out)
+
+
+def tex_runs(text):
     out = []
     for t, st in runs(text):
         e = tex_esc(t)
@@ -291,13 +307,16 @@ def latex(spec, t):
     dark = t["dark"]
     accent = "1F7A70" if dark else t["accent"]
     muted = "5C6168" if dark else t["muted"]
-    fonts = {"paper": r"\usepackage{tgpagella}" + "\n" + r"\usepackage[scaled=0.92]{helvet}",
+    # Only fonts the box's TeX has (texlive-fonts-recommended): Palatino via mathpazo.
+    fonts = {"paper": r"\usepackage{mathpazo}" + "\n" + r"\usepackage[scaled=0.92]{helvet}",
              "graphite": r"\usepackage[scaled=0.95]{helvet}" + "\n" + r"\renewcommand{\familydefault}{\sfdefault}",
              "field": r"\usepackage[scaled=0.95]{helvet}" + "\n" + r"\renewcommand{\familydefault}{\sfdefault}",
              "dawnlight": r"\usepackage[scaled=0.95]{helvet}" + "\n" + r"\renewcommand{\familydefault}{\sfdefault}"}
     name = (spec.get("theme") or "paper").lower()
     L = [r"\documentclass[11pt,a4paper]{article}",
-         r"\usepackage[T1]{fontenc}", r"\usepackage[utf8]{inputenc}", r"\usepackage{lmodern}",
+         r"\usepackage[T1]{fontenc}", r"\usepackage[utf8]{inputenc}",
+         # Models write \boxed, \text and align: amsmath, loaded before the font packages.
+         r"\usepackage{amsmath,amssymb}", r"\usepackage{lmodern}",
          fonts.get(name, fonts["paper"]),
          r"\usepackage[margin=2.3cm]{geometry}", r"\usepackage[table]{xcolor}", r"\usepackage{booktabs}",
          r"\usepackage{parskip}", r"\usepackage[hidelinks]{hyperref}",
@@ -345,6 +364,14 @@ def latex(spec, t):
 
 def main(spec_path, out):
     spec = json.load(open(spec_path, encoding="utf-8"))
+    # A model may fill author with a placeholder; the byline shows only a real name.
+    if str(spec.get("author", "")).strip().lower() in {"owner", "the owner", "author", "your name", "name", "user", "you"}:
+        spec.pop("author")
+    # A model may escape a line break twice ("is\\n\\["): a backslash-n not starting a
+    # command (\nabla, \neq) is a line break.
+    for sec in spec.get("sections", []):
+        if isinstance(sec.get("text"), str):
+            sec["text"] = re.sub(r"\\n(?![A-Za-z])", "\n", sec["text"])
     t = house.theme(spec.get("theme"))
     os.makedirs(out, exist_ok=True)
     name = house.slug(spec.get("title"))
@@ -353,7 +380,8 @@ def main(spec_path, out):
     if not spec.get("sections"):
         report["problems"].append("the document has no sections")
     main_pdf = None
-    if "pdf" in wanted:
+    # Asked for LaTeX, the PDF is LaTeX's own build; Typst makes it otherwise.
+    if "pdf" in wanted and "tex" not in wanted:
         src = os.path.join(out, ".build", name + ".typ")
         os.makedirs(os.path.dirname(src), exist_ok=True)
         open(src, "w", encoding="utf-8").write(typst(spec, t))
@@ -387,10 +415,10 @@ def main(spec_path, out):
                                capture_output=True, text=True, timeout=180)
         made = os.path.join(build, name + ".pdf")
         if r.returncode == 0 and os.path.exists(made):
-            target = os.path.join(out, name + (".latex.pdf" if "pdf" in wanted else ".pdf"))
+            target = os.path.join(out, name + ".pdf")
             os.replace(made, target)
             report["files"].append(os.path.basename(target))
-            main_pdf = main_pdf or target
+            main_pdf = target
         else:
             log = (r.stdout or "")[-800:]
             report["problems"].append("LaTeX did not compile: " + log.strip())
