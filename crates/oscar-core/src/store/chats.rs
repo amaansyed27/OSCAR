@@ -31,6 +31,8 @@ pub struct Chat {
     pub archived: bool,
     pub last: Option<String>,
     pub count: i64,
+    /// The owner's first words in it, for a chat without a title.
+    pub first: Option<String>,
 }
 
 /// A per-chat setting: home keeps the old key, so Clear and Reset survive the upgrade.
@@ -58,7 +60,7 @@ impl Store {
     }
     pub fn chat_row(&self, id: i64) -> Result<Chat> {
         self.row(
-            &format!("SELECT c.id,c.project,c.title,c.folder,c.archived,{LAST},(SELECT COUNT(*) FROM messages m WHERE m.chat=c.id) FROM chats c WHERE c.id=?"),
+            &format!("SELECT c.id,c.project,c.title,c.folder,c.archived,{LAST},(SELECT COUNT(*) FROM messages m WHERE m.chat=c.id),(SELECT substr(m.content,1,80) FROM messages m WHERE m.chat=c.id AND m.role='user' ORDER BY m.id LIMIT 1) FROM chats c WHERE c.id=?"),
             [id],
             chat,
         )?
@@ -67,7 +69,7 @@ impl Store {
     /// A project's chats (or the loose ones, with None), newest talk first.
     pub fn chats(&self, project: Option<i64>, archived: bool) -> Result<Vec<Chat>> {
         self.rows(
-            &format!("SELECT c.id,c.project,c.title,c.folder,c.archived,{LAST},(SELECT COUNT(*) FROM messages m WHERE m.chat=c.id) FROM chats c WHERE c.project IS ? AND c.archived=? ORDER BY COALESCE({LAST},c.created) DESC"),
+            &format!("SELECT c.id,c.project,c.title,c.folder,c.archived,{LAST},(SELECT COUNT(*) FROM messages m WHERE m.chat=c.id),(SELECT substr(m.content,1,80) FROM messages m WHERE m.chat=c.id AND m.role='user' ORDER BY m.id LIMIT 1) FROM chats c WHERE c.project IS ? AND c.archived=? ORDER BY COALESCE({LAST},c.created) DESC"),
             params![project, archived],
             chat,
         )
@@ -217,5 +219,6 @@ fn chat(r: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
         archived: r.get(4)?,
         last: r.get(5)?,
         count: r.get(6)?,
+        first: r.get(7)?,
     })
 }

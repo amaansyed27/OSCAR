@@ -165,6 +165,11 @@ async fn a_change_with_no_number_finds_the_thing_meant() {
     let view = rt.act(Action::decode("createProject", json!("Goa")).unwrap()).await.unwrap();
     let goa_chat = view["chat"].as_i64().unwrap();
     rt.send(say("Make a deck called Trip")).await.unwrap();
+    // Made in a project, it is filed under the project, in the library and on disk.
+    let trip = rt.act(Action::decode("artifact", json!(2)).unwrap()).await.unwrap();
+    assert_eq!(trip["project"], "Goa");
+    assert!(rt.homes().folder.join("Creations/Goa/Decks").read_dir().unwrap().next().is_some());
+    assert!(rt.homes().folder.join("Creations/Decks/Plan").is_dir());
     // Back home, "make slide 2 a quote" changes Plan, made here, not the newer Trip.
     rt.send(SendMessage { chat: Some(0), ..say("make slide 2 a quote") }).await.unwrap();
     assert_eq!(quote(&rt, 1), "Less is more");

@@ -2,7 +2,7 @@
 // into any state with ?scene= so every state can be seen and screenshotted.
 // The people, places and numbers are fictional fixtures, not the owner's data.
 import type { Bridge } from "./bridge";
-import type { Actions, Automation, CatalogModel, Connection, DayMark, Draft, PoolUsage, Proposal, Run, McpOverview, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
+import type { Actions, Chat, Project, ProjectsView, Automation, CatalogModel, Connection, DayMark, Draft, PoolUsage, Proposal, Run, McpOverview, Memory, Message, OscarEvent, Provider, ReplyDetails, Settings, Task } from "./types";
 
 const scene = new URLSearchParams(location.search).get("scene") ?? "chat";
 const day = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString();
@@ -409,11 +409,26 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let stopped = false;
 let launchAtLogin = false;
 
+// Projects, kept in the preview's memory only.
+let chatOpen = 0;
+const mockProjects: Project[] = [];
+const mockChats: Chat[] = [];
+const view = (): ProjectsView => {
+  const project = mockChats.find((c) => c.id === chatOpen)?.project ?? null;
+  return { projects: mockProjects.filter((p) => !p.archived), archived: mockProjects.filter((p) => p.archived).length, chat: chatOpen, project, chats: mockChats.filter((c) => project !== null && c.project === project && !c.archived) };
+};
+const mockNewChat = (project: number | null) => {
+  const c: Chat = { id: mockChats.length + 1, project, title: "", folder: "", archived: false, last: null, count: 0, first: null };
+  mockChats.unshift(c);
+  chatOpen = c.id;
+  return view();
+};
+
 async function reply(user: Message): Promise<Message> {
   stopped = false;
   emit({ type: "submitted", user });
   const id = nextId++;
-  emit({ type: "stream-start", id, user: user.id });
+  emit({ type: "stream-start", id, user: user.id, chat: chatOpen });
   await wait(350);
   emit({ type: "activity", id, tool: "recall", label: null, ok: null });
   await wait(700);
@@ -510,6 +525,21 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   exportMarkdown: () => "# OSCAR conversation\n",
   artifactsOf: () => [],
   made: () => [],
+  projects: () => view(),
+  archivedProjects: () => mockProjects.filter((p) => p.archived),
+  createProject: (name) => {
+    mockProjects.unshift({ id: mockProjects.length + 1, name, color: (mockProjects.length % 6) + 1, folder: "", archived: false, chats: 1, last: null, unread: false });
+    return mockNewChat(mockProjects[0]!.id);
+  },
+  renameProject: (a) => (Object.assign(mockProjects.find((p) => p.id === a.id) ?? {}, { name: a.name }), view()),
+  archiveProject: (a) => (Object.assign(mockProjects.find((p) => p.id === a.id) ?? {}, { archived: a.archived ?? true }), view()),
+  chats: (project) => mockChats.filter((c) => c.project === project && !c.archived),
+  openChat: (id) => ((chatOpen = id), view()),
+  newChat: (project) => mockNewChat(project),
+  renameChat: (a) => (Object.assign(mockChats.find((c) => c.id === a.id) ?? {}, { title: a.name }), view()),
+  archiveChat: (a) => (Object.assign(mockChats.find((c) => c.id === a.id) ?? {}, { archived: a.archived ?? true }), (chatOpen = 0), view()),
+  moveChat: (a) => (Object.assign(mockChats.find((c) => c.id === a.chat) ?? {}, { project: a.project }), view()),
+  moveHomeTail: (a) => mockNewChat(a.project),
   renameArtifact: (a) => { throw new Error(`No made thing ${a.artifact} in the preview`); },
   canvasOpen: (a) => ({ id: 1, reply: a.reply, title: a.title, lang: a.lang, versions: [{ id: 1, content: a.content, note: "From the reply", at: new Date().toISOString() }] }),
   canvasSave: (a) => ({ id: a.canvas, reply: 0, title: "draft", lang: "", versions: [{ id: 2, content: a.content, note: a.note, at: new Date().toISOString() }] }),

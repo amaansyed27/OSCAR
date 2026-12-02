@@ -100,9 +100,18 @@ impl Store {
     pub fn artifact_new_named(&self, kind: Kind, title: &str, name: &str, hint: Option<&str>, turn: Option<i64>) -> Result<i64> {
         let title: String = title.trim().chars().take(120).collect();
         let name = crate::filing::distinct(name, hint, chrono::Local::now().naive_local(), |t| self.artifact_name_taken(kind, t, 0));
+        // Made in a project's chat, it is filed under that project (by the name it had then).
+        let project: Option<String> = match turn {
+            Some(t) => self.row(
+                "SELECT p.name FROM messages m JOIN chats c ON c.id=m.chat JOIN projects p ON p.id=c.project WHERE m.id=?",
+                [t],
+                |r| r.get(0),
+            )?,
+            None => None,
+        };
         self.db.execute(
-            "INSERT INTO artifacts(kind,title,turn,name) VALUES(?,?,?,?)",
-            params![kind.as_str(), if title.is_empty() { "Untitled" } else { &title }, turn, name],
+            "INSERT INTO artifacts(kind,title,turn,name,project) VALUES(?,?,?,?,?)",
+            params![kind.as_str(), if title.is_empty() { "Untitled" } else { &title }, turn, name, project],
         )?;
         Ok(self.db.last_insert_rowid())
     }
@@ -550,7 +559,8 @@ impl Runtime {
                 let _ = std::fs::set_permissions(&p, perms);
             }
         }
-        let place = self.made_folder(kind, &name)?;
+        let project = self.read(move |s| s.artifact(id)).await?.project;
+        let place = self.made_folder(kind, project.as_deref(), &name)?;
         let (v, m, p) = (folder.clone(), main.clone(), place.clone());
         let written = tokio::task::spawn_blocking(move || publish(&v, &m, &p, n, &before)).await??;
         let (spec, note, folder_s) = (spec.to_owned(), note.to_owned(), folder.display().to_string());
@@ -637,16 +647,21 @@ impl Runtime {
         Ok(result)
     }
 
-    /// Where a made thing lives in the OSCAR folder: `Creations/<shelf>/<name>`.
-    pub fn made_folder(&self, kind: Kind, name: &str) -> Result<PathBuf> {
-        Ok(self.homes().creations()?.join(crate::filing::shelf(kind)).join(name))
+    /// Where a made thing lives in the OSCAR folder: `Creations/<shelf>/<name>`, or
+    /// `Creations/<project>/<shelf>/<name>` when it was made in a project.
+    pub fn made_folder(&self, kind: Kind, project: Option<&str>, name: &str) -> Result<PathBuf> {
+        let mut at = self.homes().creations()?;
+        if let Some(p) = project.filter(|p| !p.trim().is_empty()) {
+            at = at.join(crate::home::safe_name(p));
+        }
+        Ok(at.join(crate::filing::shelf(kind)).join(name))
     }
 
     /// The owner's copy of a file in Creations.
     pub async fn creation_of(&self, id: i64, name: &str) -> Option<PathBuf> {
         let a = self.read(move |s| s.artifact(id)).await.ok()?;
         let (_, written) = self.read(move |s| s.artifact_latest(id)).await.ok()?;
-        let folder = self.made_folder(a.kind, &a.name).ok()?;
+        let folder = self.made_folder(a.kind, a.project.as_deref(), &a.name).ok()?;
         written.contains_key(name).then(|| folder.join(name))
     }
 
@@ -680,7 +695,7 @@ impl Runtime {
                 match kind { Kind::Deck => "deck", Kind::Doc => "document", Kind::Run => "made thing" }
             ));
         }
-        let (from, to) = (self.made_folder(kind, &a.name)?, self.made_folder(kind, &new)?);
+        let (from, to) = (self.made_folder(kind, a.project.as_deref(), &a.name)?, self.made_folder(kind, a.project.as_deref(), &new)?);
         let old = a.name.clone();
         let (o, nn) = (old.clone(), new.clone());
         let versions = tokio::task::spawn_blocking(move || -> Result<Vec<(i64, Vec<String>)>> {
@@ -760,7 +775,7 @@ impl Runtime {
                     Ok(name)
                 })
                 .await?;
-            let place = self.made_folder(kind, &name)?;
+            let place = self.made_folder(kind, a.project.as_deref(), &name)?;
             let old_folder = creations.join(crate::home::safe_name(&a.title));
             let versions = a.versions;
             let last = versions.last().map(|v| v.n).unwrap_or(0);

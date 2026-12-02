@@ -1,6 +1,6 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge } from "./bridge";
-import type { Artifact, Storage, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Actions, Chat, Project, ProjectsView, Artifact, Storage, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "made" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -47,16 +47,19 @@ class App {
   notice = $state<Notice | null>(null);
   systemDark = $state(matchMedia("(prefers-color-scheme: dark)").matches);
   railPinned = $state(localRead("oscar.rail") === "pinned");
-  /** Slice 08 options stop: which sidebar direction shows (a, b or c). Dropped after the pick. */
-  railDirection = $state<"a" | "b" | "c">((new URLSearchParams(location.search).get("rail") ?? localRead("oscar.railDirection") ?? "a") as "a" | "b" | "c");
-  /** Projects arrive in Slice 08 step 2. Until then only `?projects=sample` fills this, for the options screenshots. */
-  projects = $state<{ id: number; name: string; chats: number; color: string }[]>(
-    new URLSearchParams(location.search).get("projects") === "sample"
-      ? [{ id: 1, name: "Thesis", chats: 6, color: "var(--p1)" }, { id: 2, name: "Dawnlight site", chats: 3, color: "var(--p4)" }, { id: 3, name: "Trip to Goa", chats: 2, color: "var(--p2)" }]
-      : [],
-  );
-  /** The project the conversation is focused on; null is the main chat (home). */
+  /** Live projects, most recently used first. */
+  projects = $state<Project[]>([]);
+  archivedProjects = $state(0);
+  /** The open chat: 0 is home (the main chat). */
+  chat = $state(0);
+  /** The open chat's project; null is home. */
   project = $state<number | null>(null);
+  /** The open project's chats, newest talk first. */
+  chats = $state<Chat[]>([]);
+  /** The chat a reply is streaming into, which may not be the open one. */
+  streamChat = $state<number | null>(null);
+  /** The project that reply belongs to (its moon pulses), if any. */
+  streamProject = $state<number | null>(null);
   ready = $state(false);
   /** The model check's latest progress line, while it runs. */
   checking = $state<string | null>(null);
@@ -162,6 +165,31 @@ class App {
     void this.loadAutomations();
     void this.loadPool();
     void this.loadMade();
+    void this.loadProjects();
+  }
+  #view(v: ProjectsView) {
+    const moved = v.chat !== this.chat;
+    Object.assign(this, { projects: v.projects, archivedProjects: v.archived, chat: v.chat, project: v.project, chats: v.chats });
+    return moved;
+  }
+  async loadProjects() {
+    this.#view(await this.#api.call("projects", null));
+  }
+  /** Changes projects or chats; a change of chat brings its conversation. */
+  async projectsDo<A extends "createProject" | "renameProject" | "archiveProject" | "openChat" | "newChat" | "renameChat" | "archiveChat" | "moveChat" | "moveHomeTail">(action: A, arg: Actions[A][0]) {
+    const v = (await this.#api.call(action, arg as never)) as ProjectsView;
+    if (this.#view(v) || action === "moveHomeTail") await this.reloadRows();
+    if (this.page !== "conversation" && action !== "renameProject" && action !== "renameChat") this.page = "conversation";
+    return v;
+  }
+  openChat(id: number) {
+    if (id === this.chat) return void (this.page = "conversation");
+    void this.projectsDo("openChat", id);
+  }
+  /** A project's most recent chat, else a new one. */
+  openProject(id: number) {
+    if (this.project === id && this.page === "conversation") return;
+    void this.#api.call("chats", id).then((list) => (list[0] ? this.openChat(list[0].id) : this.projectsDo("newChat", id)));
   }
   /** Everything OSCAR made, newest first (the Made page). */
   made = $state<Artifact[]>([]);
@@ -221,7 +249,7 @@ class App {
   async send(text: string, attachments: string[] = [], retryId?: number, more: { edits?: number; model?: string; aside?: number } = {}) {
     this.notice = null;
     try {
-      await this.#api.call("send", { text, attachments, retryId, ...more });
+      await this.#api.call("send", { text, attachments, retryId, chat: this.chat, openArtifact: this.sheet?.id, ...more });
       // An edit or a regeneration set earlier turns aside: show them folded.
       if (more.edits) await this.reloadRows();
     } catch (e) {
@@ -397,10 +425,16 @@ class App {
   #on(e: OscarEvent) {
     switch (e.type) {
       case "submitted":
-        this.rows = [...this.rows.filter((r) => r.id !== e.user.id), e.user];
+        if ((e.user.chat ?? 0) === this.chat) this.rows = [...this.rows.filter((r) => r.id !== e.user.id), e.user];
         break;
       case "stream-start":
         this.streaming = { id: e.id, user: e.user, text: "", steps: [] };
+        this.streamChat = e.chat;
+        // Replies start in the open chat, so its project is the one working.
+        this.streamProject = e.chat === this.chat ? this.project : null;
+        break;
+      case "projects":
+        void this.loadProjects();
         break;
       case "delta":
         if (this.streaming?.id === e.id) {
@@ -431,8 +465,11 @@ class App {
       }
       case "complete":
         this.#endWait();
-        this.rows = [...this.rows.filter((r) => r.id !== e.user.id && r.id !== e.assistant.id), e.user, e.assistant];
+        // A reply that finished in another chat waits there; its moon says so.
+        if ((e.assistant.chat ?? 0) === this.chat) this.rows = [...this.rows.filter((r) => r.id !== e.user.id && r.id !== e.assistant.id), e.user, e.assistant];
+        else void this.loadProjects();
         this.streaming = null;
+        this.streamChat = this.streamProject = null;
         void this.loadDetails(e.assistant.id);
         void this.#api.call("tasks", null).then((t) => (this.tasks = t)).catch(() => {});
         void this.loadUsage();

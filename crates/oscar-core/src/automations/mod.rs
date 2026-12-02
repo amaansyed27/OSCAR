@@ -122,6 +122,8 @@ pub struct Automation {
     pub next_run: Option<String>,
     pub last_run: Option<Run>,
     pub created: String,
+    /// The project it was set up in, if any.
+    pub project: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize)]

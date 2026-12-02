@@ -46,7 +46,7 @@ impl Store {
     }
     pub fn automation(&self, id: i64) -> Result<Automation> {
         let found = self.row(
-            "SELECT id,draft,state,reason,failures,next_run,created FROM automations WHERE id=?",
+            "SELECT id,draft,state,reason,failures,next_run,created,project FROM automations WHERE id=?",
             [id],
             |r| {
                 Ok((
@@ -57,10 +57,11 @@ impl Store {
                     r.get::<_, i64>(4)?,
                     r.get::<_, Option<String>>(5)?,
                     r.get::<_, String>(6)?,
+                    r.get::<_, Option<i64>>(7)?,
                 ))
             },
         )?;
-        let (id, draft, state, reason, failures, next_run, created) =
+        let (id, draft, state, reason, failures, next_run, created, project) =
             found.ok_or_else(|| anyhow!("There is no automation {id}."))?;
         Ok(Automation {
             id,
@@ -71,12 +72,15 @@ impl Store {
             next_run,
             last_run: self.runs(id, 1)?.into_iter().next(),
             created,
+            project,
         })
     }
     pub fn add_automation(&self, draft: &Draft, next_run: Option<&str>) -> Result<i64> {
+        // Set up from a project's chat, it belongs to that project.
+        let project = self.chat_project(self.chat())?;
         self.db.execute(
-            "INSERT INTO automations(draft,next_run) VALUES(?,?)",
-            params![serde_json::to_string(draft)?, next_run],
+            "INSERT INTO automations(draft,next_run,project) VALUES(?,?,?)",
+            params![serde_json::to_string(draft)?, next_run, project],
         )?;
         Ok(self.db.last_insert_rowid())
     }

@@ -24,6 +24,38 @@ export interface Message {
   /** Set aside (by an edit, a regeneration or a branch): kept, out of context, restorable. */
   superseded_by?: number;
   superseded_kind?: "edit" | "branch";
+  /** The chat it belongs to: 0 is home. */
+  chat?: number;
+}
+
+/** A focused group of chats. Memory and identity stay one. */
+export interface Project {
+  id: number;
+  name: string;
+  /** 1–6: the palette slot, --p1 … --p6. */
+  color: number;
+  folder: string;
+  archived: boolean;
+  chats: number;
+  last: string | null;
+  unread: boolean;
+}
+export interface Chat {
+  id: number;
+  project: number | null;
+  title: string;
+  folder: string;
+  archived: boolean;
+  last: string | null;
+  count: number;
+  first: string | null;
+}
+export interface ProjectsView {
+  projects: Project[];
+  archived: number;
+  chat: number;
+  project: number | null;
+  chats: Chat[];
 }
 
 export interface Activity {
@@ -73,7 +105,8 @@ export interface AppView {
 
 export type OscarEvent =
   | { type: "submitted"; user: Message }
-  | { type: "stream-start"; id: number; user: number }
+  | { type: "stream-start"; id: number; user: number; chat: number }
+  | { type: "projects" }
   | { type: "delta"; id: number; chunk: string }
   | { type: "revise"; id: number }
   | { type: "activity"; id: number; tool: string; label: string | null; ok: boolean | null }
@@ -405,7 +438,19 @@ export interface Canvas {
 /** Every action the core accepts, with its argument and result. */
 export interface Actions {
   status: [null, Status];
-  send: [{ text: string; retryId?: number; attachments?: string[]; edits?: number; model?: string; aside?: number; automation?: number }, { user: Message; assistant: Message }];
+  send: [{ text: string; retryId?: number; attachments?: string[]; edits?: number; model?: string; aside?: number; automation?: number; chat?: number; openArtifact?: number }, { user: Message; assistant: Message }];
+  projects: [null, ProjectsView];
+  archivedProjects: [null, Project[]];
+  createProject: [string, ProjectsView];
+  renameProject: [{ id: number; name: string }, ProjectsView];
+  archiveProject: [{ id: number; archived?: boolean }, ProjectsView];
+  chats: [number | null, Chat[]];
+  openChat: [number, ProjectsView];
+  newChat: [number | null, ProjectsView];
+  renameChat: [{ id: number; name: string }, ProjectsView];
+  archiveChat: [{ id: number; archived?: boolean }, ProjectsView];
+  moveChat: [{ chat: number; project: number | null }, ProjectsView];
+  moveHomeTail: [{ from: number; project: number }, ProjectsView];
   branch: [number, { setAside: number }];
   restoreSuperseded: [number, { restored: number }];
   exportMarkdown: [null, string];
@@ -427,7 +472,7 @@ export interface Actions {
   appCall: [{ reply: number; server: string; tool: string; arguments: Record<string, unknown> }, unknown];
   cancel: [null, null];
   clearChat: [null, { boundary: number }];
-  history: [{ visible?: boolean; before?: number; after?: number; search?: string; sort?: string; from?: string; to?: string } | null, Message[]];
+  history: [{ visible?: boolean; chat?: number; before?: number; after?: number; search?: string; sort?: string; from?: string; to?: string } | null, Message[]];
   around: [number, Message[]];
   source: [number, Message | null];
   responseDetails: [number, ReplyDetails | null];

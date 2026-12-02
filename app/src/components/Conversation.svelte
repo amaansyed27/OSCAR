@@ -16,6 +16,7 @@
   import Initiated from "./Initiated.svelte";
   import SetAside from "./SetAside.svelte";
   import ConnectCard from "./ConnectCard.svelte";
+  import ChatBar from "./ChatBar.svelte";
 
   let text = $state("");
   let picking = $state(false);
@@ -72,8 +73,8 @@
     }
     return by;
   });
-  const empty = $derived(!days.length && !app.streaming);
   const liveUser = $derived(app.streaming ? app.rows.find((r) => r.id === app.streaming!.user) : undefined);
+  const empty = $derived(!days.length && !liveUser);
   /** A select-to-explain question being answered streams under its reply. */
   const liveAbout = $derived(liveUser?.origin?.startsWith("aside:") ? Number(liveUser.origin.slice(6)) : 0);
   let exported = $state("");
@@ -128,7 +129,7 @@
 
 <main class="conversation" class:lane={panel} bind:clientWidth={width}>
   <header>
-    <span class="day">{days.at(-1)?.label ?? "Conversation"}</span>
+    <ChatBar day={days.at(-1)?.label ?? "Conversation"} />
     {#if !empty}
       <div class="right">
         {#if confirmClear}
@@ -196,7 +197,6 @@
 <style>
   .conversation { position: relative; flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
   header { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 20px 0 28px; }
-  .day { font-size: 13px; color: var(--ink-3); }
   .right { margin-left: auto; display: flex; gap: 2px; align-items: center; }
   .ask { font-size: 13px; color: var(--ink-2); margin-right: 6px; }
   .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-3); }
