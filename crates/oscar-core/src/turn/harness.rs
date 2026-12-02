@@ -23,6 +23,9 @@ use tokio_util::sync::CancellationToken;
 pub const MAX_STEPS: usize = 4;
 /// Most tool calls in one turn.
 pub const MAX_CALLS: usize = 8;
+/// The same in a chat with a work folder.
+pub const WORK_STEPS: usize = 12;
+pub const WORK_CALLS: usize = 24;
 /// Most tokens one tool result may add to the conversation.
 const RESULT_TOKENS: usize = 1800;
 
@@ -134,6 +137,9 @@ pub(crate) fn offered(
     }
     if super::making::wants_making(&intake.text) {
         tools.extend(super::making::specs());
+    }
+    if intake.work.is_some() {
+        tools.extend(crate::work::specs());
     }
     tools
 }
@@ -302,6 +308,13 @@ impl Runtime {
                 Ok((label, value)) => finish(call, label, Ok(value)),
                 Err(e) => finish(call, "Used a skill".into(), Err(e)),
             };
+        }
+        if let Some(root) = intake.work.as_deref().filter(|_| crate::work::NAMES.contains(&call.name.as_str())) {
+            // The work tools gate and log themselves.
+            let (label, outcome) = self
+                .work_call(&call.name, &call.arguments, root, intake.chat, found.turn, &mut found.tainted, cancel)
+                .await;
+            return finish(call, label, outcome);
         }
         let (label, outcome) = match call.name.as_str() {
             "recall" => match serde_json::from_str::<Recall>(&call.arguments) {

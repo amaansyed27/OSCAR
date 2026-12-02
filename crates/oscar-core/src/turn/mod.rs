@@ -43,6 +43,8 @@ pub(crate) struct Intake {
     pub open_artifact: Option<i64>,
     /// The chat it was sent in (0 is home).
     pub chat: i64,
+    /// The chat's work folder, when it has one: the work tools are offered.
+    pub work: Option<std::path::PathBuf>,
 }
 
 /// What kind of work this is and which models may do it.

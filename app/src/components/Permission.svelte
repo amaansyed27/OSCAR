@@ -76,5 +76,5 @@
   .pop button.full, .pop button.full b { color: var(--accent); }
   .tick { display: grid; place-items: center; height: 20px; color: var(--sage); }
   @keyframes up { from { opacity: 0; transform: translateY(4px); } }
-  @media (max-width: 700px) { .lbl { display: none; } }
+  @container (max-width: 700px) { .lbl { display: none; } }
 </style>

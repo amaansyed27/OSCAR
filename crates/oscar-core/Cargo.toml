@@ -31,6 +31,7 @@ pdf-extract = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 calamine = "0.31"
 tempfile = "3"
+similar = "3.2.1"
 tar = { version = "0.4", default-features = false }
 sqlite-vec = "0.1.9"
 model2vec-rs = { version = "0.5.1", default-features = false, features = ["fancy-regex"] }

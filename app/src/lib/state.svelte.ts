@@ -60,6 +60,34 @@ class App {
   streamChat = $state<number | null>(null);
   /** The project that reply belongs to (its moon pulses), if any. */
   streamProject = $state<number | null>(null);
+  /** The side canvas for the open chat's work folder, and which of its views is up. */
+  workOpen = $state(localRead("oscar.work") !== "closed");
+  workTab = $state<"files" | "changes" | "terminal" | "browser">("changes");
+  /** Bumps when the work folder changed or a command ran: the side canvas reads again. */
+  workTick = $state(0);
+  /** The open chat's work folder: its own, else its project's. */
+  get workFolder() {
+    const chat = this.chats.find((c) => c.id === this.chat);
+    return chat?.folder || this.projects.find((p) => p.id === this.project)?.folder || "";
+  }
+  showWork(open: boolean) {
+    this.workOpen = open;
+    try { localStorage.setItem("oscar.work", open ? "open" : "closed"); } catch {}
+    if (open) (this.canvas = null), (this.sheet = null);
+  }
+  /** Picks a folder to work in: the open project's, or at home a new project named after it. */
+  async addFolder() {
+    const folder = await this.pickFolder();
+    if (!folder) return;
+    try {
+      const v = await this.#api.call("useFolder", folder);
+      if (this.#view(v)) await this.reloadRows();
+      this.page = "conversation";
+      this.showWork(true);
+    } catch (e) {
+      this.notice = { kind: "info", text: (e as Error).message };
+    }
+  }
   ready = $state(false);
   /** The model check's latest progress line, while it runs. */
   checking = $state<string | null>(null);
@@ -435,6 +463,9 @@ class App {
         break;
       case "projects":
         void this.loadProjects();
+        break;
+      case "work":
+        if (e.chat === this.chat) this.workTick++;
         break;
       case "delta":
         if (this.streaming?.id === e.id) {

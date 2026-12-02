@@ -254,7 +254,7 @@ struct RunScript {
 
 impl Runtime {
     /// Where skills are found: the owner's folder, enabled plugins, then the app's own.
-    fn skill_roots(&self, plugins: &[crate::plugins::PluginRecord]) -> Vec<(PathBuf, String)> {
+    fn skill_roots(&self, plugins: &[crate::plugins::PluginRecord], work: Option<PathBuf>) -> Vec<(PathBuf, String)> {
         let mut roots = vec![(self.data_dir().join("skills"), "user".to_owned())];
         for p in plugins.iter().filter(|p| p.enabled) {
             roots.push((
@@ -265,6 +265,10 @@ impl Runtime {
         if let Some(app) = self.app_skills.lock().unwrap().clone() {
             roots.push((app, "app".into()));
         }
+        // The open chat's work folder may bring its own.
+        if let Some(folder) = work {
+            roots.push((folder.join(".oscar").join("skills"), "folder".into()));
+        }
         roots
     }
     /// The folder of skills shipped with the app.
@@ -272,17 +276,18 @@ impl Runtime {
         *self.app_skills.lock().unwrap() = Some(folder);
     }
     pub(crate) async fn skills(&self) -> Vec<Skill> {
-        let (disabled, plugins) = self
+        let (disabled, plugins, work) = self
             .read(|s| {
                 Ok((
                     s.json::<Vec<String>>("skills_disabled"),
                     s.json::<Vec<crate::plugins::PluginRecord>>("plugins"),
+                    s.work_folder(s.chat())?,
                 ))
             })
             .await
             .unwrap_or_default();
         let disabled: HashSet<String> = disabled.into_iter().collect();
-        let roots = self.skill_roots(&plugins);
+        let roots = self.skill_roots(&plugins, work.map(PathBuf::from));
         tokio::task::spawn_blocking(move || discover(&roots, &disabled))
             .await
             .unwrap_or_default()

@@ -100,7 +100,10 @@ impl Runtime {
                 })
             })
             .await?;
+        let chat = user.chat;
+        let work = self.read(move |s| s.work_folder(chat)).await.ok().flatten().map(std::path::PathBuf::from).filter(|p| p.is_dir());
         let intake = Intake {
+            work,
             id: user.id,
             text: user.content.clone(),
             attachments,

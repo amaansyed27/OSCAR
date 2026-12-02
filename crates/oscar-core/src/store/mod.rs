@@ -10,6 +10,7 @@ mod settings;
 mod spans;
 mod tools;
 mod vectors;
+mod work;
 
 pub use automations::Finish;
 pub use canvas::{Canvas, Version};
@@ -20,6 +21,7 @@ pub use settings::{Recall, Settings};
 pub use spans::REMOVED;
 pub use tools::{ServerForm, ToolCallRecord};
 pub use vectors::Unembedded;
+pub use work::{WorkChange, WorkRun};
 
 use crate::domain::*;
 use anyhow::Result;

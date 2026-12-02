@@ -58,6 +58,34 @@ export interface ProjectsView {
   chats: Chat[];
 }
 
+/** One entry of a work folder. */
+export interface WorkEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+}
+/** One file change in a work folder, as a unified diff. */
+export interface WorkChange {
+  id: number;
+  path: string;
+  by: string;
+  created: string;
+  created_file: boolean;
+  removed: boolean;
+  diff: string;
+}
+/** One command run in a work folder: "box" on a copy, "here" under Full access. */
+export interface WorkRun {
+  id: number;
+  command: string;
+  by: string;
+  place: "box" | "here";
+  exit: number | null;
+  output: string;
+  created: string;
+}
+
 export interface Activity {
   tool: string;
   label: string;
@@ -107,6 +135,7 @@ export type OscarEvent =
   | { type: "submitted"; user: Message }
   | { type: "stream-start"; id: number; user: number; chat: number }
   | { type: "projects" }
+  | { type: "work"; chat: number }
   | { type: "delta"; id: number; chunk: string }
   | { type: "revise"; id: number }
   | { type: "activity"; id: number; tool: string; label: string | null; ok: boolean | null }
@@ -451,6 +480,12 @@ export interface Actions {
   archiveChat: [{ id: number; archived?: boolean }, ProjectsView];
   moveChat: [{ chat: number; project: number | null }, ProjectsView];
   moveHomeTail: [{ from: number; project: number }, ProjectsView];
+  useFolder: [string, ProjectsView];
+  workFiles: [string | null, WorkEntry[]];
+  workRead: [string, string];
+  workChanges: [null, WorkChange[]];
+  workRuns: [null, WorkRun[]];
+  workRun: [string, { exit: number | null; output: string; place: string; changed: string[]; timed_out: boolean }];
   branch: [number, { setAside: number }];
   restoreSuperseded: [number, { restored: number }];
   exportMarkdown: [null, string];

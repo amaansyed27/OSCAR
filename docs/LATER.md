@@ -104,3 +104,14 @@ An OSCAR version, if we do it:
 ## A small polish model for made things (owner, 2026-12-02)
 - A small edge model (local or a cheap free one) whose only job is making decks, docs and sheets look better: it takes what the chat model wrote plus the rendered pages, and fixes layout, hierarchy, spacing, slide balance and wording density without changing the facts. The chat model decides *what*; the polish model decides *how it looks*.
 - Fits the Runner: one more pass after the wizard renders, before the card shows. Checks against the rendered previews, not just the source. Pick the model from live sources when it's scheduled (vision-capable small models, run locally or free). Unscheduled.
+
+## Slice 08 leftovers (2026-12-02)
+- **Box runs don't carry deletions back:** a command in the OSCAR Box works on a copy; new and changed files come back, deleted ones don't. Natively (Full access) deletions are seen and recorded. Carrying them back needs a list of what went in.
+- **Heavy folders stay out of the box copy** (`.git`, `node_modules`, `target`, `.venv`, `venv`, `__pycache__`). A command that needs them (a build that reads `node_modules`) works only under Full access for now. A cached per-project copy inside the box would fix it.
+- **Binary changes have no diff:** Changes lists them with no lines. A size line, or an image before/after, would say more.
+- **Undo a change:** Changes keeps each file's before, so "Put this back" is one write away. Not built; ask first, since it overwrites.
+- **The Browser tab only looks:** OSCAR can't drive it (11b). Pages that refuse framing (most big sites) show blank; a "Open in your browser" fallback would help.
+- **Creations on project rename:** made things filed by project keep the old project name in their Creations path until they are made again.
+- **Folded dots cap at 8,** like the ring; projects past 8 are reached through the list or Ctrl+K.
+- **Home's composer waits while a project reply streams** (one turn at a time, as before). Parallel turns per chat belong with 11a.
+- **Folder skills show on the Skills page only while their chat is open,** because they come with the open chat's work folder.

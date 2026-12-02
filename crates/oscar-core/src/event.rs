@@ -36,6 +36,10 @@ pub enum Event {
     Memory,
     /// Projects or the open chat changed; the sidebar reads them again.
     Projects,
+    /// A chat's work folder changed or a command ran there; the side canvas reads it again.
+    Work {
+        chat: i64,
+    },
     /// An artifact was made or got a new version.
     Artifact {
         id: i64,

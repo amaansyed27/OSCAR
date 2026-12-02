@@ -110,6 +110,21 @@ pub enum Action {
     /// Home talk from a message on becomes a new chat in a project.
     MoveHomeTail(MoveHomeTail),
 
+    // Work mode (Slice 08): the open chat's folder.
+    /// Works in a folder: the open project's (or loose chat's) folder; at home, a new project
+    /// named after it.
+    UseFolder(String),
+    /// One level of the work folder ("" is its top).
+    #[serde(deserialize_with = "or_default")]
+    WorkFiles(Option<String>),
+    WorkRead(String),
+    /// What changed in the work folder in this chat, newest first, as diffs.
+    WorkChanges,
+    /// Commands run in this chat's work folder, oldest first.
+    WorkRuns,
+    /// The owner's own command in the work folder (the box, or natively under Full access).
+    WorkRun(String),
+
     // Attachments
     ImportAttachment(ImportAttachment),
     AttachmentInfo(String),

@@ -254,3 +254,9 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Made things get human names from their content; a clash gets the subtitle or the day, not a number. Files carry the name.
 - Creations is filed by kind (Decks, Documents, From code), the newest files with earlier versions beside them. The old layout is migrated on first open, deleting only proven copies. Rename from the sheet moves everything and keeps versions linked.
 - Made in the Rail (option A, the contact sheet): real covers on shelves by kind, version stacks with a v-count, dates that say the day, fold-away find. Old LaTeX notes with no PDF show their first lines. Desktop test 4/4 on things live runs really made, both themes.
+
+## 2026-12-02: Slice 08, sidebar B, Projects and Work mode
+- Sidebar B (the owner's pick): the Orb is home, projects are moons with a named list, Ctrl+K, a chat crumb with actions; A and C removed. Projects share the one memory; Made and automations know their project.
+- Work mode: Add folder under the composer's + (at home it starts a project). OSCAR lists, reads, writes (asking first, with the diff on the card) and runs commands in the OSCAR Box on a copy, or in the folder under Full access. `.oscar/rules.md` and `.oscar/skills` count as untrusted.
+- The side canvas: Changes as diffs, Files, a Terminal (box or here), a look-only Browser, and a trace card that fades, pins or hides.
+- Live in the app with free `gpt-oss-120b` and the real box: the write asked first, then landed as a diff. Desktop tests 9/9 (work) and 12/12 (projects), both themes. CSP frame-src widened for the Browser tab.

@@ -17,6 +17,7 @@
   let box: HTMLTextAreaElement;
   let input: HTMLInputElement;
   let dragging = $state(false);
+  let adding = $state(false);
 
   const model = $derived(app.currentModel);
   const cost = $derived(model ? price(model) : null);
@@ -100,6 +101,7 @@
   const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 </script>
 
+<svelte:window onclick={(e) => adding && !(e.target as HTMLElement).closest(".add") && (adding = false)} onkeydown={(e) => e.key === "Escape" && (adding = false)} />
 <div
   class="composer"
   class:dragging
@@ -133,7 +135,15 @@
   ></textarea>
   <div class="tools">
     <input bind:this={input} type="file" multiple hidden onchange={() => input.files && add(input.files).then(() => (input.value = ""))} />
-    <button class="tool" title="Attach files or images" aria-label="Attach" onclick={() => input.click()}><Icon name="plus" /></button>
+    <div class="add">
+      <button class="tool" title="Attach files, or work in a folder" aria-label="Add" aria-haspopup="menu" aria-expanded={adding} onclick={() => (adding = !adding)}><Icon name="plus" /></button>
+      {#if adding}
+        <div class="addmenu" role="menu">
+          <button role="menuitem" onclick={() => ((adding = false), input.click())}><Icon name="attach" size={15} />Attach files</button>
+          <button role="menuitem" onclick={() => ((adding = false), app.addFolder())}><Icon name="folder" size={15} />{app.workFolder ? "Change work folder" : "Add folder"}<span class="hint">{app.chat === 0 ? "starts a project" : ""}</span></button>
+        </div>
+      {/if}
+    </div>
     {#if app.settings && !keyless}
       <Permission />
       <button class="tool" class:on={app.settings.search_mode === "on"} class:off={app.settings.search_mode === "off"} title={searchHint[app.settings.search_mode]} onclick={cycleSearch}>
@@ -177,6 +187,13 @@
   .tool.on { color: var(--accent); }
   .tool.off { color: var(--ink-3); }
   .push { flex: 1; }
+  .add { position: relative; }
+  .addmenu { position: absolute; bottom: 40px; left: 0; z-index: 30; width: 230px; padding: 6px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-pop); animation: rise var(--fast) var(--ease); }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+  .addmenu button { width: 100%; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; color: var(--ink-2); text-align: left; }
+  .addmenu button:hover, .addmenu button:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
+  .hint { margin-left: auto; font-size: 12px; color: var(--ink-4); }
+  @media (prefers-reduced-motion: reduce) { .addmenu { animation: none; } }
   .model { position: relative; }
   .chip .mono { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sage); }
@@ -186,5 +203,5 @@
   .send:disabled { opacity: .22; cursor: default; }
   .send:not(:disabled):active { transform: scale(.94); }
   .stop { background: var(--accent-fill); color: #fff; }
-  @media (max-width: 700px) { .lbl { display: none; } }
+  @container (max-width: 700px) { .lbl { display: none; } }
 </style>

@@ -130,6 +130,9 @@
 <main class="conversation" class:lane={panel} bind:clientWidth={width}>
   <header>
     <ChatBar day={days.at(-1)?.label ?? "Conversation"} />
+    {#if app.workFolder}
+      <button class="tool folder" class:on={app.workOpen} aria-pressed={app.workOpen} aria-label="Work folder {app.workFolder.split(/[\\/]/).filter(Boolean).pop()}" title={app.workOpen ? "Hide the work folder" : "Show the work folder"} onclick={() => app.showWork(!app.workOpen)}><Icon name="folder" size={14} /><span class="mono">{app.workFolder.split(/[\\/]/).filter(Boolean).pop()}</span></button>
+    {/if}
     {#if !empty}
       <div class="right">
         {#if confirmClear}
@@ -138,7 +141,7 @@
           <button class="tool strong" onclick={clear}>Clear view</button>
         {:else}
           {#if exported}<span class="ask" role="status">{exported}</span>{/if}
-          <button class="tool" onclick={exportChat} title="Save this conversation as Markdown in Downloads"><Icon name="download" size={14} />Export</button>
+          <button class="tool" onclick={exportChat} title="Save this conversation as Markdown in Downloads"><Icon name="download" size={14} /><span class="word">Export</span></button>
           <button class="tool" onclick={() => (confirmClear = true)} title="Hides messages from this window only. Nothing is forgotten.">Clear view</button>
           {#if hasItems}<button class="tool icon-only" class:on={panel} aria-pressed={panel} onclick={() => (panelChoice = !panel)} title={panel ? "Hide sources" : "Show sources"}><Icon name="panel" size={16} /><span class="sr">Sources</span></button>{/if}
         {/if}
@@ -195,15 +198,24 @@
 </main>
 
 <style>
-  .conversation { position: relative; flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
+  .conversation { container-type: inline-size; position: relative; flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
   header { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 20px 0 28px; }
   .right { margin-left: auto; display: flex; gap: 2px; align-items: center; }
   .ask { font-size: 13px; color: var(--ink-2); margin-right: 6px; }
-  .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-3); }
+  .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
   .tool:hover { background: var(--hover); color: var(--ink); }
   .tool.strong { background: var(--ink); color: var(--paper); }
   .icon-only { width: 32px; padding: 0; justify-content: center; }
   .icon-only.on { color: var(--ink); }
+  .folder { margin-left: auto; }
+  .folder + .right { margin-left: 0; }
+  .folder.on { color: var(--ink); }
+  /* Narrow (the work panel open, or a small window): the header keeps its icons, drops its words. */
+  @container (max-width: 620px) {
+    header { gap: 4px; padding-right: 12px; }
+    .folder .mono, .tool .word { display: none; }
+    .folder { width: 32px; padding: 0; justify-content: center; }
+  }
   /* One grid for the stream and the composer so they line up: gutter, column, lane. */
   .grid, footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(0, 1fr); column-gap: 32px; }
   .lane .grid, .lane footer { grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(var(--lane), 1fr); }

@@ -608,6 +608,42 @@ impl Runtime {
                 }
                 self.projects_after(move |s| s.move_home_tail(m.from, m.project).map(drop)).await
             }
+            Action::UseFolder(folder) => {
+                let path = std::path::PathBuf::from(folder.trim());
+                if !path.is_dir() {
+                    return Err(anyhow!("{} is not a folder.", path.display()));
+                }
+                let folder = path.to_string_lossy().into_owned();
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| folder.clone());
+                self.projects_after(move |s| s.use_folder(&folder, &name)).await
+            }
+            Action::WorkFiles(rel) => {
+                let root = self.work_root(self.read(|s| Ok(s.chat())).await?).await?;
+                let rel = rel.unwrap_or_default();
+                output(tokio::task::spawn_blocking(move || crate::work::list(&root, &rel)).await??)
+            }
+            Action::WorkRead(rel) => {
+                let root = self.work_root(self.read(|s| Ok(s.chat())).await?).await?;
+                output(tokio::task::spawn_blocking(move || crate::work::read(&root, &rel)).await??)
+            }
+            Action::WorkChanges => {
+                let changes = self.read(|s| s.work_changes(s.chat(), 100)).await?;
+                output(
+                    changes
+                        .into_iter()
+                        .map(|c| json!({ "id": c.id, "path": c.path, "by": c.by, "created": c.created, "created_file": c.before.is_none(), "removed": c.after.is_none(), "diff": crate::work::diff(&c.path, c.before.as_deref(), c.after.as_deref()) }))
+                        .collect::<Vec<_>>(),
+                )
+            }
+            Action::WorkRuns => output(self.read(|s| s.work_runs(s.chat(), 100)).await?),
+            Action::WorkRun(command) => {
+                let command = command.trim().to_owned();
+                if command.is_empty() {
+                    return Err(anyhow!("Type a command to run."));
+                }
+                let chat = self.read(|s| Ok(s.chat())).await?;
+                output(self.work_run(chat, &command, "owner", None, &self.shutdown.child_token()).await?)
+            }
             Action::ArtifactFile(f) => {
                 let path = self.artifact_file(f.artifact, f.version, &f.file).await?;
                 let bytes = tokio::task::spawn_blocking(move || std::fs::read(path)).await??;

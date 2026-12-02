@@ -98,6 +98,7 @@
   .meter.on .ring { transform: rotate(270deg); }
   .meter.on { background: var(--hover); color: var(--ink); }
   .low .reading { color: var(--accent); }
+  .meter:not(.compact) .reading { padding-left: 8px; }
   /* In a strip, the reading sits under the ring. */
   .compact { display: flex; flex-direction: column; gap: 3px; height: auto; padding: 8px 0; }
   .compact .reading { font-family: "DM Mono", monospace; font-size: 10px; max-width: none; }

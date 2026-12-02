@@ -77,6 +77,7 @@ impl Runtime {
             started: Instant::now(),
             open_artifact: None,
             chat: 0,
+            work: None,
         };
         let mut gathered = Gathered {
             documents: vec![],

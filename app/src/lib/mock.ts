@@ -540,6 +540,28 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   archiveChat: (a) => (Object.assign(mockChats.find((c) => c.id === a.id) ?? {}, { archived: a.archived ?? true }), (chatOpen = 0), view()),
   moveChat: (a) => (Object.assign(mockChats.find((c) => c.id === a.chat) ?? {}, { project: a.project }), view()),
   moveHomeTail: (a) => mockNewChat(a.project),
+  useFolder: (folder) => {
+    const name = folder.split(/[\\/]/).pop() || folder;
+    const project = mockChats.find((c) => c.id === chatOpen)?.project;
+    if (project == null) {
+      mockProjects.unshift({ id: mockProjects.length + 1, name, color: (mockProjects.length % 6) + 1, folder, archived: false, chats: 1, last: null, unread: false });
+      return mockNewChat(mockProjects[0]!.id);
+    }
+    Object.assign(mockProjects.find((p) => p.id === project) ?? {}, { folder });
+    return view();
+  },
+  workFiles: (path) =>
+    path ? [{ name: "main.ts", path: `${path}/main.ts`, dir: false, size: 412 }] : [
+      { name: "src", path: "src", dir: true, size: 0 },
+      { name: "README.md", path: "README.md", dir: false, size: 820 },
+      { name: "package.json", path: "package.json", dir: false, size: 301 },
+    ],
+  workRead: (path) => `// ${path}, in the preview
+`,
+  workChanges: () => [],
+  workRuns: () => [],
+  workRun: (command) => ({ exit: 0, output: `ran ${command} in the preview
+`, place: "box", changed: [], timed_out: false }),
   renameArtifact: (a) => { throw new Error(`No made thing ${a.artifact} in the preview`); },
   canvasOpen: (a) => ({ id: 1, reply: a.reply, title: a.title, lang: a.lang, versions: [{ id: 1, content: a.content, note: "From the reply", at: new Date().toISOString() }] }),
   canvasSave: (a) => ({ id: a.canvas, reply: 0, title: "draft", lang: "", versions: [{ id: 2, content: a.content, note: a.note, at: new Date().toISOString() }] }),

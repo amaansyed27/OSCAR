@@ -51,6 +51,9 @@ pub struct Job {
     pub memory_mb: u32,
     /// Off unless the caller allowed it; then the run has its own empty network.
     pub network: bool,
+    /// A work folder copied in as `work` (heavy tool folders left out). Unlike `folders`, it
+    /// comes back whole, so the caller can see what the run changed.
+    pub mount: Option<PathBuf>,
 }
 impl Default for Job {
     fn default() -> Self {
@@ -62,6 +65,7 @@ impl Default for Job {
             timeout: Duration::from_secs(120),
             memory_mb: 2048,
             network: false,
+            mount: None,
         }
     }
 }
@@ -125,6 +129,27 @@ fn copy_folder(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Folders a work run never needs and that would only make the copy slow.
+pub const HEAVY: &[&str] = &[".git", "node_modules", "target", ".venv", "venv", "__pycache__"];
+
+/// Copies a work folder, leaving out [`HEAVY`] folders and anything but plain files.
+fn copy_work(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            if !HEAVY.iter().any(|h| entry.file_name() == *h) {
+                copy_work(&entry.path(), &target)?;
+            }
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 /// Puts a job's files into `work`. Returns the inputs' names, so they aren't sent back.
 fn stage(job: &Job, work: &Path) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(work)?;
@@ -142,6 +167,9 @@ fn stage(job: &Job, work: &Path) -> Result<Vec<PathBuf>> {
         let rel = safe_relative(name)?;
         copy_folder(folder, &work.join(&rel))?;
         inputs.push(rel);
+    }
+    if let Some(folder) = &job.mount {
+        copy_work(folder, &work.join("work"))?;
     }
     if let Some((language, code)) = &job.code {
         let file = PathBuf::from(language.program().1);

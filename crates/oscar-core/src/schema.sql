@@ -65,3 +65,9 @@ CREATE TABLE IF NOT EXISTS artifact_versions(id INTEGER PRIMARY KEY, artifact IN
 -- Slice 08: projects are focused groups of chats; chat 0 is the home chat and has no row.
 CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL DEFAULT 1, folder TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY, project INTEGER REFERENCES projects(id), title TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+-- Slice 08 Work mode: what changed in a work folder (with what was there before, for the diff)
+-- and the commands run there, by OSCAR or the owner.
+CREATE TABLE IF NOT EXISTS work_changes(id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, path TEXT NOT NULL, before TEXT, after TEXT, by TEXT NOT NULL DEFAULT 'oscar', turn INTEGER, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE INDEX IF NOT EXISTS work_change_chat ON work_changes(chat, id);
+CREATE TABLE IF NOT EXISTS work_runs(id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, command TEXT NOT NULL, by TEXT NOT NULL DEFAULT 'oscar', place TEXT NOT NULL, exit INTEGER, output TEXT NOT NULL DEFAULT '', turn INTEGER, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE INDEX IF NOT EXISTS work_run_chat ON work_runs(chat, id);

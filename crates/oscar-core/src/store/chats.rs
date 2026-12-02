@@ -140,6 +140,19 @@ impl Store {
         }
         Ok(())
     }
+    /// Works in `folder`: the open chat's project takes it (a loose chat keeps it itself); at
+    /// home a new project named `name` is made for it and opened.
+    pub fn use_folder(&self, folder: &str, name: &str) -> Result<()> {
+        let chat = self.chat();
+        if chat == 0 {
+            let (project, _) = self.create_project(name)?;
+            return self.set_project_folder(project, folder);
+        }
+        match self.chat_row(chat)?.project {
+            Some(project) => self.set_project_folder(project, folder),
+            None => self.changed(self.db.execute("UPDATE chats SET folder=? WHERE id=?", params![folder, chat])?, "chat", chat),
+        }
+    }
     pub fn set_project_folder(&self, id: i64, folder: &str) -> Result<()> {
         self.changed(self.db.execute("UPDATE projects SET folder=? WHERE id=?", params![folder, id])?, "project", id)
     }

@@ -9,6 +9,7 @@
   import Sheet from "./components/Sheet.svelte";
   import Orbit from "./components/orbit/Orbit.svelte";
   import Library from "./components/Library.svelte";
+  import Work from "./components/Work.svelte";
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
@@ -19,7 +20,7 @@
   <Rail />
   {#if app.page === "conversation"}
     <Conversation />
-    {#if app.canvas}<Canvas />{:else if app.sheet}<Sheet />{/if}
+    {#if app.canvas}<Canvas />{:else if app.sheet}<Sheet />{:else if app.workOpen && app.workFolder}<Work />{/if}
   {:else if app.page === "made"}
     <Library />
     {#if app.sheet}<Sheet />{/if}

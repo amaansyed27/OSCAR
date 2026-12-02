@@ -1,6 +1,6 @@
 //! Streams the reply, letting the model use tools in a bounded loop first.
 use super::{
-    harness::{self, Found, MAX_CALLS, MAX_STEPS},
+    harness::{self, Found, MAX_CALLS, MAX_STEPS, WORK_CALLS, WORK_STEPS},
     stopped, Draft, Gathered, Intake, Plan, Prompt,
 };
 use crate::{
@@ -77,7 +77,10 @@ impl Runtime {
             turn: id,
             // Untrusted from the start: web pages and attached files. (A server's own tool
             // descriptions are as trusted as the server the owner added; its results are not.)
-            tainted: !gathered.research.sources.is_empty() || !intake.attachments.is_empty(),
+            // A work folder's own rules and skills are the folder's words, not the owner's.
+            tainted: !gathered.research.sources.is_empty()
+                || !intake.attachments.is_empty()
+                || intake.work.as_deref().is_some_and(crate::work::carries_instructions),
             ..Default::default()
         };
         // A reply on an automation's page knows that automation and may edit it.
@@ -146,11 +149,13 @@ impl Runtime {
         let mut usage = json!({"tool_tokens_full": mcp.before, "tool_tokens": mcp.after});
         let mut spent = 0.;
         let mut calls_made = 0;
-        for step in 0..=MAX_STEPS {
+        // Work in a folder takes more rounds: look, change, run, fix.
+        let (max_steps, max_calls) = if intake.work.is_some() { (WORK_STEPS, WORK_CALLS) } else { (MAX_STEPS, MAX_CALLS) };
+        for step in 0..=max_steps {
             stopped(cancel)?;
             // The last step, or a spent budget, means answering with what is known.
             let over = ceiling.is_some_and(|c| spent >= c / 2.);
-            let offer = if step == MAX_STEPS || calls_made >= MAX_CALLS || over {
+            let offer = if step == max_steps || calls_made >= max_calls || over {
                 &[][..]
             } else {
                 &offered[..]
@@ -225,7 +230,7 @@ impl Runtime {
             let calls: Vec<_> = done
                 .calls
                 .into_iter()
-                .take(MAX_CALLS - calls_made)
+                .take(max_calls - calls_made)
                 .collect();
             messages
                 .as_array_mut()
