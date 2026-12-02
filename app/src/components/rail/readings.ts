@@ -5,12 +5,13 @@ import type { Chat, Project } from "../../lib/types";
 import type { MenuRow } from "./RowMenu.svelte";
 
 export interface Place {
-  page: Page | null;
+  page: Page;
   icon: IconName;
   label: string;
+  /** What it says about itself now; empty when there's nothing to say. */
   reading: () => string;
-  /** Not built yet: shown where it will sit, never clickable. */
-  later?: string;
+  /** Something new is waiting there: the dock shows a dot. */
+  fresh: () => boolean;
 }
 
 /** A short when: the time today, "Yesterday", else the day. */
@@ -39,25 +40,12 @@ export function projectReading(p: Project): string {
 export const lively = (p: Project) => p.unread || (app.streamProject === p.id && app.busy);
 export const tint = (p: Project) => `var(--p${p.color})`;
 
-export const groups: { name: string; places: Place[] }[] = [
-  {
-    name: "Things",
-    places: [
-      { page: "made", icon: "made", label: "Made", reading: () => app.madeReading || "none yet" },
-      { page: "memories", icon: "memory", label: "Memories", reading: () => (app.status?.memories ? `${app.status.memories}` : "none yet") },
-    ],
-  },
-  {
-    name: "Help",
-    places: [
-      { page: null, icon: "people", label: "Moons", reading: () => "11a", later: "Moons arrive in Slice 11a" },
-      { page: "automations", icon: "clock", label: "Automations", reading: () => app.automationsReading || "none yet" },
-    ],
-  },
-  {
-    name: "Reach",
-    places: [{ page: "orbit", icon: "orbit", label: "Orbit", reading: () => (app.tools.ready ? `${app.tools.ready} in reach` : "nothing yet") }],
-  },
+/** The places in the dock. Moons stay hidden until Slice 11a. */
+export const places: Place[] = [
+  { page: "made", icon: "made", label: "Made", reading: () => app.madeReading, fresh: () => app.madeReading.endsWith("new") },
+  { page: "memories", icon: "memory", label: "Memories", reading: () => (app.status?.memories ? `${app.status.memories}` : ""), fresh: () => false },
+  { page: "automations", icon: "clock", label: "Automations", reading: () => app.automationsReading, fresh: () => app.automationsReading === "needs you" },
+  { page: "orbit", icon: "orbit", label: "Orbit", reading: () => (app.tools.ready ? `${app.tools.ready} in reach` : ""), fresh: () => false },
 ];
 
 export function goHome() {

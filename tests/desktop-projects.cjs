@@ -1,5 +1,5 @@
-// Slice 08 sidebar "Shelves" in the desktop app: the Orb and OSCAR on top are home; under Talk,
-// home and each project with its chats listed beneath it. First run, a new project, the working
+// Slice 08 "Quiet" sidebar in the desktop app: the Orb and OSCAR on top are home; under it, home
+// and each project, which folds open to show its chats on a thread. First run, a new project, the working
 // pulse and the unread reply, New chat on hover, moving home talk into a project, many projects,
 // right-click and the header's ⋯ menu, Ctrl+K, arrow keys, the side panel toggle, folded,
 // narrow, reduced motion, both themes. Two short live turns on a free model.
@@ -49,6 +49,12 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
     await page.keyboard.press("Enter");
   };
   const project = (name) => page.locator(".rail .project", { has: page.locator(".item.proj", { hasText: name }) });
+  // Projects fold; open one (it stays open) before reaching for its chats.
+  const unfold = async (name) => {
+    const row = project(name).locator(".item.proj");
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+    await until(`${name} open`, async () => (await row.getAttribute("aria-expanded")) === "true");
+  };
   const crumb = () => page.locator(".chatbar .pname").innerText();
   try {
     await page.setViewportSize({ width: 1280, height: 720 }).catch(() => {});
@@ -64,7 +70,7 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
       assert.equal(await page.locator(".rail .brand .wordmark").innerText(), "OSCAR");
       assert.equal(await page.locator(".rail .talk .item.home").getAttribute("aria-current"), "page");
       assert.equal(await page.locator(".rail .project").count(), 0);
-      assert.equal(await page.locator(".rail .item.new").innerText(), "New project");
+      assert.equal(await page.locator(".rail .item.new").getAttribute("aria-label"), "New project");
       assert.equal(await page.locator("header .side").count(), 1, "the side panel toggle is there even at home");
       await shot("01-first-run-light");
     });
@@ -81,7 +87,8 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
 
     await check("a reply in a project while you're home: working…, then new reply, and the dot pulses", async () => {
       await ask("In one short sentence: what is a good first step when starting a thesis literature review?");
-      await page.locator(".send.stop").waitFor({ state: "visible", timeout: 15000 });
+      // Leave as soon as the question shows: a fast free model can finish before a stop button is seen.
+      await page.locator(".turn .owner").first().waitFor({ timeout: 15000 });
       await page.locator('.rail [data-place="Home"] >> visible=true').click();
       await park();
       const row = project("Thesis").locator(".item.proj");
@@ -90,6 +97,7 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
       await until("the reply lands", async () => (await row.locator(".reading").innerText()) === "new reply", 90000);
       assert.equal(await row.locator(".dot.lively").count(), 1);
       await shot("04-unread-light");
+      await unfold("Thesis");
       await project("Thesis").locator(".item.chat").first().click();
       await park();
       await until("read", async () => (await row.locator(".reading").innerText()) !== "new reply");
@@ -148,6 +156,7 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
     });
 
     await check("right-click a chat row: rename it in place", async () => {
+      await unfold("Thesis");
       await page.locator(".rail .talk").evaluate((e) => (e.scrollTop = e.scrollHeight));
       const chat = project("Thesis").locator(".item.chat").first();
       await chat.click({ button: "right" });
@@ -212,7 +221,7 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
       await page.locator(".conversation").waitFor();
       await park();
       await page.locator(".rail .mini-home").waitFor();
-      assert.equal(await page.locator(".rail .dotbtn").count(), 8);
+      await until("eight dots", async () => (await page.locator(".rail .dotbtn").count()) === 8, 10000);
       await shot("15-folded-dark");
       await page.mouse.move(30, 300);
       await page.locator(".rail.wide.floating").waitFor();
@@ -239,8 +248,12 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
     await check("reduced motion turns the pulse off", async () => {
       await page.reload();
       await page.locator(".rail.wide").waitFor();
-      await page.evaluate(() => document.querySelector(".rail .item.proj .dot")?.classList.add("lively"));
-      const pulse = () => page.locator(".rail .dot.lively").first().evaluate((e) => getComputedStyle(e, "::after").animationName);
+      // Mark a moon lively and read its pulse in one go (the rail may redraw its classes in between).
+      const pulse = () =>
+        page.locator(".rail .item.proj .dot").first().evaluate((e) => {
+          e.classList.add("lively");
+          return getComputedStyle(e, "::after").animationName;
+        });
       await page.emulateMedia({ reducedMotion: "reduce" });
       assert.equal(await pulse(), "none");
       await page.emulateMedia({ reducedMotion: "no-preference" });

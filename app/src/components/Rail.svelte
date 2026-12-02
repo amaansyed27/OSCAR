@@ -1,12 +1,14 @@
 <!--
-  The sidebar, "Shelves". At the top the Orb and OSCAR: home, the main chat. Then Talk: home,
-  and each project with its chats listed under it (newest first, five, then "more"), the open
-  chat marked. A project's row offers a new chat on hover; right-click a chat or a project for
-  rename, move and archive. Then Things, Help and Reach, each with its live reading.
-  Folded (unpinned, or a narrow window) it keeps the Orb, the project dots and the icons; the
-  names come back on hover or when pinned. Ctrl+K goes anywhere by typing.
+  The sidebar, "Quiet". At the top the Orb and OSCAR, with search and a new chat. Then home,
+  and Projects: each folds open and shut (OSCAR remembers which), its moon in its own colour
+  fills as it opens, and its chats hang one after another on a thread in that colour. The
+  selection is a soft terracotta lens that springs to the open row. Made, Memories, Automations
+  and Orbit sit in a dock on a gentle arc: the one under the pointer (or focus) grows and names
+  itself, its neighbours grow a little, the rest blur back. Usage and settings at the foot.
+  Folded (unpinned, or a narrow window) it keeps the Orb, the project moons and the icons.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import { app } from "../lib/state.svelte";
   import type { Chat, Project } from "../lib/types";
   import Icon from "./Icon.svelte";
@@ -14,7 +16,7 @@
   import Meter from "./rail/Meter.svelte";
   import QuickSwitch from "./rail/QuickSwitch.svelte";
   import RowMenu, { type MenuRow } from "./rail/RowMenu.svelte";
-  import { groups, goHome, atHome, inProject, homeReading, projectReading, lively, tint, talkWhen, chatTitle, chatMenu, projectMenu } from "./rail/readings";
+  import { places, goHome, atHome, inProject, homeReading, projectReading, lively, tint, talkWhen, chatTitle, chatMenu, projectMenu, type Place } from "./rail/readings";
 
   const SHOWN = 5;
   let hovered = $state(false);
@@ -25,6 +27,32 @@
   let all = $state<Record<number, boolean>>({});
   const chatsOf = (id: number) => app.chatsOf[id] ?? [];
   const hereChat = (c: Chat) => app.page === "conversation" && app.chat === c.id;
+
+  // Which projects are open. The owner's choice is remembered; one never touched is open
+  // while it holds the open chat.
+  const FOLD = "oscar.fold";
+  let fold = $state<Record<number, boolean>>(read());
+  function read(): Record<number, boolean> {
+    try {
+      return JSON.parse(localStorage.getItem(FOLD) ?? "{}");
+    } catch {
+      return {};
+    }
+  }
+  const isOpen = (p: Project) => fold[p.id] ?? inProject(p.id);
+  function toggle(p: Project) {
+    fold[p.id] = !isOpen(p);
+    try {
+      localStorage.setItem(FOLD, JSON.stringify(fold));
+    } catch {
+      /* the choice just won't be remembered */
+    }
+  }
+  // Going into a project (a new chat, Ctrl+K) opens it, even if it was folded.
+  $effect(() => {
+    const id = app.project;
+    if (id != null && app.page === "conversation" && fold[id] === false) toggle(app.projects.find((p) => p.id === id)!);
+  });
 
   // A new project is named where its row will be.
   let naming = $state(false);
@@ -77,22 +105,57 @@
       app.showWork(!app.workOpen);
     }
   }
-  // Arrow keys walk the rows under Talk; Enter opens one (a button does that itself).
+  // Arrow keys walk the rows; Enter opens one (a button does that itself).
   function walk(e: KeyboardEvent) {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[data-walk]")];
+    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[data-walk]")].filter((r) => r.offsetHeight > 4);
     const at = rows.indexOf(document.activeElement as HTMLElement);
     rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
     e.preventDefault();
   }
-  function place(page: (typeof groups)[number]["places"][number]["page"]) {
-    if (page) app.page = page;
+  function place(page: Place["page"] | "settings") {
+    app.page = page;
     hovered = false;
   }
   function open(f: () => void) {
     f();
     if (!app.railPinned) hovered = false;
   }
+  const newChat = () => open(() => app.projectsDo("newChat", app.page === "conversation" ? app.project : null));
+
+  // The lens: it sits under the open row and springs to the next one.
+  let list = $state<HTMLElement>();
+  let lens = $state({ y: 0, h: 0, on: false, still: true });
+  function aim(still = false) {
+    const on = [...(list?.querySelectorAll<HTMLElement>('[aria-current="page"]') ?? [])].find((r) => r.offsetHeight > 4);
+    if (!list || !on) return void (lens.on = false);
+    const a = list.getBoundingClientRect(), b = on.getBoundingClientRect();
+    lens = { y: b.top - a.top + list.scrollTop, h: b.height, on: b.height > 4, still: still || !lens.on };
+  }
+  $effect(() => {
+    void [app.page, app.chat, app.project, app.projects, app.chatsOf, fold, all, wide];
+    void tick().then(() => aim());
+  });
+  // Folding moves rows while it animates: follow them.
+  $effect(() => {
+    if (!list) return;
+    const r = new ResizeObserver(() => aim(true));
+    for (const el of list.children) r.observe(el);
+    return () => r.disconnect();
+  });
+
+  // The dock: four places on an arc. `near` is the one under the pointer or focus.
+  let near = $state<number | null>(null);
+  const ARC = [9, 1, 1, 9];
+  const grow = (i: number) => (near === null ? 1 : [1.5, 1.16][Math.abs(i - near)] ?? 0.9);
+  const back = (i: number) => near !== null && Math.abs(i - near) > 1;
+  function dockKeys(e: KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const b = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button")];
+    b[((near ?? 0) + (e.key === "ArrowRight" ? 1 : -1) + b.length) % b.length]?.focus();
+    e.preventDefault();
+  }
+  const shown = $derived(near === null ? null : (places[near] ?? null));
 </script>
 
 {#snippet chatRow(c: Chat)}
@@ -114,59 +177,63 @@
   {/if}
 {/snippet}
 
-<svelte:window onkeydown={keys} bind:innerWidth={width} />
+<svelte:window onkeydown={keys} bind:innerWidth={width} onresize={() => aim(true)} />
 <div class="slot" class:pinned={app.railPinned && !narrow}>
   <nav class="rail" class:wide class:floating={wide && !(app.railPinned && !narrow)} aria-label="Main" onmouseenter={() => (hovered = true)} onmouseleave={() => !naming && !renaming && !menu && (hovered = false)}>
     {#if wide}
-      <button class="brand" data-place="Home" class:here={atHome()} onclick={() => open(goHome)} title="Home: the main chat" aria-label="OSCAR, home">
-        <Orb state={app.orb} size={30} />
-        <span class="wordmark">OSCAR</span>
-      </button>
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <div class="talk" role="group" aria-label="Talk" onkeydown={walk}>
-        <h6>Talk <button class="find" onclick={() => (switching = true)} title="Find a chat, project or place (Ctrl K)"><Icon name="search" size={13} /><kbd>Ctrl K</kbd></button></h6>
-        <button class="item home" data-walk aria-current={atHome() ? "page" : undefined} onclick={() => open(goHome)}>
-          <Icon name="chat" />
-          <span class="label">OSCAR</span>
-          <span class="reading">{homeReading()}</span>
+      <div class="top">
+        <button class="brand" data-place="Home" class:here={atHome()} onclick={() => open(goHome)} title="Home: the main chat" aria-label="OSCAR, home">
+          <Orb state={app.orb} size={28} />
+          <span class="wordmark">OSCAR</span>
         </button>
-        {@render chatList(0)}
+        <button class="tool find" onclick={() => (switching = true)} title="Find a chat, project or place (Ctrl K)" aria-label="Find (Ctrl K)"><Icon name="search" size={16} /></button>
+        <button class="tool compose" onclick={newChat} title="New chat" aria-label="New chat"><Icon name="compose" size={16} /></button>
+      </div>
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div class="talk" role="group" aria-label="Talk" onkeydown={walk} bind:this={list}>
+        <i class="lens" class:on={lens.on} class:still={lens.still} style:transform="translateY({lens.y}px)" style:height="{lens.h}px" aria-hidden="true"></i>
+        <div class="home-group">
+          <button class="item home" data-walk aria-current={atHome() ? "page" : undefined} onclick={() => open(goHome)}>
+            <span class="mark"><Orb size={15} /></span>
+            <span class="label">OSCAR</span>
+            <span class="reading">{homeReading()}</span>
+          </button>
+          {#if chatsOf(0).length}<div class="thread" style:--c="var(--ink-4)">{@render chatList(0)}</div>{/if}
+        </div>
+        <div class="section">
+          <span>Projects</span>
+          <button class="item new" onclick={() => ((name = ""), (naming = true))} title="New project" aria-label="New project"><Icon name="plus" size={14} /></button>
+        </div>
+        {#if naming}
+          <input class="rename" use:focus bind:value={name} placeholder="Name the project" aria-label="New project name" onkeydown={(e) => (e.key === "Enter" ? create() : e.key === "Escape" && (naming = false))} onblur={() => (naming = false)} />
+        {/if}
         {#each app.projects as p (p.id)}
-          <div class="project" class:open={inProject(p.id)}>
+          <div class="project" class:open={isOpen(p)} style:--c={tint(p)}>
             {#if renaming?.kind === "project" && renaming.id === p.id}
               <input class="rename" use:focus bind:value placeholder="Name the project" aria-label="Project name" onkeydown={(e) => (e.key === "Enter" ? renamed() : e.key === "Escape" && (renaming = null))} onblur={renamed} />
             {:else}
-              <button class="item proj" data-walk data-project={p.id} aria-current={inProject(p.id) && !chatsOf(p.id).some(hereChat) ? "page" : undefined} onclick={() => open(() => app.openProject(p.id))} oncontextmenu={(e) => projectMenuAt(e, p)}>
-                <i class="dot" class:lively={lively(p)} style:--c={tint(p)}></i>
+              <button class="item proj" data-walk data-project={p.id} aria-expanded={isOpen(p)} aria-current={inProject(p.id) && !isOpen(p) ? "page" : undefined} onclick={() => toggle(p)} oncontextmenu={(e) => projectMenuAt(e, p)}>
+                <i class="dot moon" class:lively={lively(p)}></i>
                 <span class="label">{p.name}</span>
                 <span class="reading" class:live={lively(p)}>{projectReading(p)}</span>
               </button>
               <button class="newchat" onclick={() => open(() => app.projectsDo("newChat", p.id))} title="New chat in {p.name}" aria-label="New chat in {p.name}"><Icon name="plus" size={14} /></button>
             {/if}
-            {@render chatList(p.id)}
+            <div class="kids"><div class="thread">{@render chatList(p.id)}</div></div>
           </div>
         {/each}
-        {#if naming}
-          <input class="rename" use:focus bind:value={name} placeholder="Name the project" aria-label="New project name" onkeydown={(e) => (e.key === "Enter" ? create() : e.key === "Escape" && (naming = false))} onblur={() => (naming = false)} />
-        {:else}
-          <button class="item new" data-walk onclick={() => ((name = ""), (naming = true))}><Icon name="plus" size={16} /><span class="label">New project</span></button>
-        {/if}
       </div>
-      <div class="places">
-        {#each groups as g (g.name)}
-          <h6>{g.name}</h6>
-          {#each g.places as p (p.label)}
-            {#if p.page}
-              {@const page = p.page}
-              <button class="item" data-place={p.label} aria-current={app.page === page ? "page" : undefined} onclick={() => place(page)}>
-                <Icon name={p.icon} />
-                <span class="label">{p.label}</span>
-                <span class="reading">{p.reading()}</span>
-              </button>
-            {:else}
-              <span class="item later" title={p.later}><Icon name={p.icon} /><span class="label">{p.label}</span><span class="reading">{p.reading()}</span></span>
-            {/if}
-          {/each}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="dock" role="toolbar" aria-label="Places" tabindex="-1" onkeydown={dockKeys} onmouseleave={() => (near = null)}>
+        <span class="name" aria-live="polite">{#if shown}{shown.label}{#if shown.reading()}<span class="r">{shown.reading()}</span>{/if}{/if}</span>
+        <svg class="arc" viewBox="0 0 236 30" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M 14 28.4 Q 118 3.6 222 28.4" />
+          {#each places as p, i (p.label)}{#if p.fresh()}<circle cx={29.5 + i * 59} cy={16 + (ARC[i] ?? 0)} r="2.6" />{/if}{/each}
+        </svg>
+        {#each places as p, i (p.label)}
+          <button class="spot" class:back={back(i)} data-place={p.label} aria-current={app.page === p.page ? "page" : undefined} aria-label={p.reading() ? `${p.label}, ${p.reading()}` : p.label} style:--y="{ARC[i] ?? 0}px" style:--s={grow(i)} onmouseenter={() => (near = i)} onfocus={() => (near = i)} onblur={() => (near = null)} onclick={() => place(p.page)}>
+            <Icon name={p.icon} size={19} />
+          </button>
         {/each}
       </div>
       <div class="foot">
@@ -185,13 +252,8 @@
           </button>
         {/each}
       </div>
-      {#each groups as g (g.name)}
-        {#each g.places as p (p.label)}
-          {#if p.page}
-            {@const page = p.page}
-            <button class="item icon" data-place={p.label} aria-current={app.page === page ? "page" : undefined} onclick={() => place(page)} title="{p.label} · {p.reading()}" aria-label={p.label}><Icon name={p.icon} /></button>
-          {/if}
-        {/each}
+      {#each places as p (p.label)}
+        <button class="item icon" data-place={p.label} aria-current={app.page === p.page ? "page" : undefined} onclick={() => place(p.page)} title={p.reading() ? `${p.label} · ${p.reading()}` : p.label} aria-label={p.label}><Icon name={p.icon} /></button>
       {/each}
       <span class="spacer"></span>
       <Meter left={76} label={false} compact />
@@ -211,54 +273,98 @@
     padding: 12px 0; border-right: 1px solid var(--rule); background: var(--paper); overflow: hidden;
     transition: width var(--mid) var(--ease), box-shadow var(--mid) var(--ease);
   }
-  .rail.wide { width: 256px; align-items: stretch; padding: 10px 0 12px; }
+  .rail.wide { width: 256px; align-items: stretch; padding: 10px 0 10px; letter-spacing: .01em; }
   .rail.floating { box-shadow: var(--shadow-pop); }
 
-  .brand { display: flex; align-items: center; gap: 12px; height: 44px; margin: 0 10px 4px; padding: 0 8px; border-radius: 12px; flex: none; }
+  /* The top: the Orb and OSCAR (home), then find and a new chat. */
+  .top { display: flex; align-items: center; gap: 2px; margin: 0 10px 8px; flex: none; }
+  .brand { display: flex; align-items: center; gap: 11px; height: 42px; padding: 0 8px; border-radius: 12px; flex: 1; min-width: 0; }
   .brand:hover { background: var(--hover); }
-  .brand:focus-visible, .mini-home:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; }
+  .brand:focus-visible, .mini-home:focus-visible, .tool:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; }
+  .spot:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent-fill) 70%, transparent); outline-offset: 1px; }
   .wordmark { font-family: "Azonix"; letter-spacing: .18em; font-size: 13px; }
+  .tool { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); transition: background var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--mid) var(--spring); }
+  .tool:hover { background: var(--hover); color: var(--ink); transform: rotate(-8deg); }
 
-  h6 { display: flex; align-items: center; margin: 10px 10px 3px; height: 18px; font: 400 11px/14px "Neuhade"; letter-spacing: .06em; color: var(--ink-4); white-space: nowrap; }
-  .find { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px; border-radius: 6px; color: var(--ink-4); }
-  .find:hover, .find:focus-visible { background: var(--hover); color: var(--ink-2); outline: none; }
-  kbd { font: 10.5px "DM Mono", monospace; letter-spacing: 0; }
+  /* The list scrolls on its own; the dock and foot stay put. */
+  .talk { position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; gap: 1px; padding: 0 10px 8px; overflow-y: auto; scrollbar-width: thin; }
+  .rail.wide :global(.item) { height: 34px; }
+  .talk > :not(.lens) { position: relative; z-index: 1; }
+  .talk :global(.item), .talk :global(.item:hover), .talk :global(.item[aria-current="page"]) { background: none; }
+  .talk .item:hover .label { transform: translateX(3px); color: var(--ink); }
+  .talk .label { transition: transform var(--mid) var(--spring), color var(--fast) var(--ease); }
 
-  /* Talk scrolls on its own; the places below stay put. */
-  .talk { flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; gap: 1px; padding: 0 10px 8px; overflow-y: auto; scrollbar-width: thin; }
-  .rail.wide :global(.item) { height: 32px; }
-  .project { position: relative; display: flex; flex-direction: column; gap: 1px; margin-top: 4px; }
+  /* The lens: soft terracotta that fades to the right, with the Orb's small crescent. */
+  .lens { position: absolute; z-index: 0; left: 10px; right: 10px; top: 0; border-radius: 999px 12px 12px 999px; pointer-events: none; opacity: 0;
+    background: linear-gradient(90deg, var(--accent-soft), transparent 92%);
+    transition: transform var(--mid) var(--spring), height var(--mid) var(--spring), opacity var(--fast) var(--ease); }
+  .lens.on { opacity: 1; }
+  .lens.still { transition: opacity var(--fast) var(--ease); }
+  .lens::before { content: ""; position: absolute; left: 4px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent-fill); box-shadow: inset 2px -1px 0 0 var(--paper); }
+  .talk :global(.item[aria-current="page"]) { color: var(--ink); }
+
+  .home-group { display: flex; flex-direction: column; gap: 1px; }
+  .home { grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .mark { display: grid; place-items: center; }
+  .section { display: flex; align-items: center; height: 30px; margin-top: 12px; padding: 0 4px 0 10px; font-size: 12px; color: var(--ink-3); letter-spacing: .04em; }
+  .section .new { margin-left: auto; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); transition: transform var(--mid) var(--spring), color var(--fast) var(--ease); }
+  .section .new:hover { color: var(--ink); transform: rotate(90deg); }
+  .talk .section :global(.item.new) { height: 26px; }
+
+  /* A project: its moon fills as it opens; its chats hang on a thread in its colour. */
+  .project { position: relative; display: flex; flex-direction: column; margin-top: 2px; }
   .proj { grid-template-columns: 20px minmax(0, 1fr) auto; }
   .proj .label { overflow: hidden; text-overflow: ellipsis; }
   .proj .reading.live { color: var(--accent); }
-  /* A project's own "new chat" shows on hover, where its reading was. */
-  .newchat { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--ink-3); background: var(--hover); opacity: 0; transition: opacity var(--fast) var(--ease); }
-  .project:hover .newchat, .newchat:focus-visible { opacity: 1; }
-  .project:hover .proj .reading { opacity: 0; }
-  .newchat:hover { color: var(--ink); background: var(--sunk); }
-  /* Chats sit under their project, indented to its name. */
-  .chat { grid-template-columns: minmax(0, 1fr) auto; padding-left: 40px; font-size: 13.5px; color: var(--ink-2); }
-  .rail.wide .chat { height: 30px; }
+  .moon { position: relative; justify-self: center; display: block; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--c); transition: transform var(--mid) var(--spring); }
+  .moon::before { content: ""; position: absolute; inset: 1.5px; border-radius: 50%; background: var(--c); transform: scale(0); transition: transform var(--mid) var(--spring); }
+  .open .moon::before { transform: scale(1); }
+  .proj:hover .moon { transform: scale(1.15); }
+  .kids { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--mid) var(--ease); }
+  .open > .kids { grid-template-rows: 1fr; }
+  .kids > .thread { overflow: hidden; min-height: 0; }
+  .thread { position: relative; display: flex; flex-direction: column; gap: 1px; }
+  .thread::before { content: ""; position: absolute; left: 19.5px; top: 2px; bottom: 10px; width: 1px; background: linear-gradient(var(--c), transparent); opacity: .55; }
+  .chat { grid-template-columns: minmax(0, 1fr) auto; padding-left: 34px; font-size: 14px; color: var(--ink-2); opacity: 0; transform: translateY(-4px); transition: opacity var(--mid) var(--ease), transform var(--mid) var(--spring); }
+  .home-group .chat, .open .chat { opacity: 1; transform: none; }
+  .rail.wide .chat { height: 32px; }
   .chat .label { overflow: hidden; text-overflow: ellipsis; }
-  .chat[aria-current="page"] { color: var(--ink); }
-  .chat[aria-current="page"]::before { content: ""; position: absolute; left: 30px; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent-fill); }
-  .chat { position: relative; }
   .more .label { color: var(--ink-3); font-size: 12.5px; }
-  .new { color: var(--ink-3); margin-top: 4px; }
-  .new :global(.icon) { justify-self: center; }
-  .rename { height: 32px; margin: 0 4px; padding: 0 6px 0 36px; font: 400 14px "Neuhade"; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--accent-fill); outline: none; }
-  .rename.sub { padding-left: 36px; font-size: 13.5px; }
+  /* A project's own "new chat" shows on hover, where its reading was. */
+  .newchat { position: absolute; z-index: 2; top: 5px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--ink-3); background: var(--hover); opacity: 0; transition: opacity var(--fast) var(--ease); }
+  .project:has(> .proj:hover) .newchat, .newchat:hover, .newchat:focus-visible { opacity: 1; }
+  .project:has(> .proj:hover) .proj .reading, .project:has(> .newchat:hover) .proj .reading { opacity: 0; }
+  .newchat:hover { color: var(--ink); background: var(--sunk); }
+  .rename { height: 34px; margin: 0 4px; padding: 0 6px 0 34px; font: 400 14.5px "Neuhade"; letter-spacing: .01em; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--accent-fill); outline: none; }
+  .rename.sub { font-size: 14px; }
   .rename::placeholder { color: var(--ink-4); }
   .dot { position: relative; justify-self: center; display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .dot.moon { background: none; }
 
-  .places { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 0 10px 6px; border-top: 1px solid var(--rule); }
-  .places h6 { margin-top: 8px; }
+  /* The dock: a gentle arc of places, like a watch's crown menu. */
+  .dock { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, 1fr); align-items: end; height: 96px; margin: 4px 10px 0; padding-bottom: 18px; outline: none; }
+  .name { position: absolute; left: 0; right: 0; top: 0; height: 18px; display: flex; justify-content: center; gap: 8px; font-size: 13px; color: var(--ink); white-space: nowrap; pointer-events: none; }
+  .name .r { font: 11px/18px "DM Mono", monospace; letter-spacing: 0; color: var(--ink-3); }
+  .arc { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 30px; overflow: visible; pointer-events: none; }
+  .arc path { fill: none; stroke: var(--rule-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .arc circle { fill: var(--accent-fill); }
+  .spot { justify-self: center; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); transform-origin: 50% 100%;
+    transform: translateY(var(--y)) scale(var(--s, 1)); filter: blur(0); opacity: 1;
+    transition: transform var(--mid) var(--spring), filter var(--mid) var(--ease), opacity var(--mid) var(--ease), color var(--fast) var(--ease); }
+  .spot:hover, .spot:focus-visible { color: var(--ink); }
+  .spot.back { filter: blur(1px); opacity: .5; }
+  .spot[aria-current="page"] { color: var(--accent); background: radial-gradient(circle, var(--accent-soft), transparent 70%); }
+
   .spacer { flex: 1 0 8px; }
-  .foot { flex: none; display: grid; grid-template-columns: 1fr auto auto; gap: 2px; padding: 0 10px; }
+  .foot { flex: none; display: grid; grid-template-columns: 1fr auto auto; gap: 2px; padding: 6px 10px 0; position: relative; }
+  .foot::before { content: ""; position: absolute; left: 10px; right: 10px; top: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--rule-2), transparent); }
+  .foot :global(.meter) { gap: 8px; padding: 0 6px; min-width: 0; }
+  .foot > .icon { width: 34px; padding: 0; place-items: center; grid-template-columns: 1fr; }
+  .foot :global(.meter .reading) { font: 11px "DM Mono", monospace; letter-spacing: 0; }
   .rail :global(.item):focus-visible { outline: 2px solid var(--accent-fill); outline-offset: -2px; }
 
-  /* Something is happening there: a soft ring breathes out of the dot. */
-  .lively::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; box-shadow: 0 0 0 0 var(--c); animation: breathe 2.4s var(--ease) infinite; }
+  /* Something is happening there: a soft ring breathes out of the moon. */
+  .lively::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; box-shadow: 0 0 0 0 var(--c); animation: breathe 2.4s var(--ease) infinite; }
   @keyframes breathe { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
 
   /* Folded. */
@@ -268,7 +374,7 @@
   .dots:empty { display: none; }
   .dotbtn { width: 32px; height: 26px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-3); }
   .dotbtn:hover, .dotbtn:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
-  .dotbtn[aria-current="page"] { background: var(--sunk); }
+  .dotbtn[aria-current="page"] { background: var(--accent-soft); }
   .dotbtn[aria-current="page"] .dot { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--c); }
   .icon { grid-template-columns: 20px; width: 40px; padding: 0 10px; }
   .rail:not(.wide) :global(.meter) { width: 44px; border-radius: 10px; }
@@ -278,7 +384,11 @@
     .rail:not(.wide) { width: 52px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .slot, .rail, .newchat { transition: none; }
+    .slot, .rail, .newchat, .lens, .kids, .chat, .moon, .moon::before, .label, .tool, .spot, .section .new { transition: none; }
     .lively::after { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+    .spot { transform: translateY(var(--y)); }
+    .spot.back { filter: none; opacity: 1; }
+    .tool:hover, .section .new:hover, .proj:hover .moon { transform: none; }
+    .talk .item:hover .label { transform: none; }
   }
 </style>

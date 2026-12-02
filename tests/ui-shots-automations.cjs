@@ -23,7 +23,7 @@ const sizes = { desktop: [1280, 720], narrow: [760, 900] };
     await page.screenshot({ path: path.join(out, `${name}-${size}-${theme}.png`) });
     await page.close();
   }
-  const go = (page) => page.locator(".rail .item", { hasText: "Automations" }).click({ force: true });
+  const go = (page) => page.locator('.rail [data-place="Automations"]').click({ force: true });
   const section = (label) => async (page) => page.locator(".sections button", { hasText: label }).first().click();
   for (const theme of ["light", "dark"]) {
     for (const size of Object.keys(sizes)) {

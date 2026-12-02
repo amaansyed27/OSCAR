@@ -7,7 +7,7 @@
   import { app, type Page } from "../../lib/state.svelte";
   import type { Project } from "../../lib/types";
   import Icon, { type IconName } from "../Icon.svelte";
-  import { groups, projectReading, tint, chatTitle } from "./readings";
+  import { places, projectReading, tint, chatTitle } from "./readings";
 
   let { close }: { close: () => void } = $props();
   let query = $state("");
@@ -28,7 +28,7 @@
         const p = app.projects.find((x) => x.id === Number(pid));
         return list.map((c) => ({ key: `c${c.id}`, label: chatTitle(c), reading: p ? `chat in ${p.name}` : "chat", icon: "chat" as IconName, run: () => app.openChat(c.id) }));
       }),
-      ...groups.flatMap((g) => g.places.filter((p) => p.page).map((p) => ({ key: p.label, label: p.label, reading: p.reading(), icon: p.icon, run: () => (app.page = p.page as Page) }))),
+      ...places.map((p) => ({ key: p.label, label: p.label, reading: p.reading(), icon: p.icon, run: () => (app.page = p.page) })),
       { key: "settings", label: "Settings", reading: "", icon: "settings" as IconName, run: () => (app.page = "settings") },
       ...archived.map((p) => ({ key: `a${p.id}`, label: p.name, reading: "archived · bring back", color: tint(p), run: () => void app.projectsDo("archiveProject", { id: p.id, archived: false }).then(() => app.openProject(p.id)) })),
     ];
