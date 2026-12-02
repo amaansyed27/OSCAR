@@ -527,8 +527,8 @@ class App {
         this.#endWait();
         // A reply that finished in another chat waits there; its moon says so.
         if ((e.assistant.chat ?? 0) === this.chat) this.rows = [...this.rows.filter((r) => r.id !== e.user.id && r.id !== e.assistant.id), e.user, e.assistant];
-        else void this.loadProjects();
-        void this.loadChats();
+        // Projects carry their last talk and unread; loading them loads the chats too.
+        void this.loadProjects();
         this.streaming = null;
         this.streamChat = this.streamProject = null;
         void this.loadDetails(e.assistant.id);

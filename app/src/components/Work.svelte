@@ -11,7 +11,7 @@
   import { talkWhen, chatTitle } from "./rail/readings";
 
   const folder = $derived(app.workFolder);
-  const chatName = $derived(app.chat === 0 ? "OSCAR" : chatTitle(app.chats.find((c) => c.id === app.chat)));
+  const chatName = $derived(app.chat === 0 ? "OSCAR" : chatTitle((app.chatsOf[app.project ?? 0] ?? app.chats).find((c) => c.id === app.chat) ?? app.chats.find((c) => c.id === app.chat)));
   const name = $derived(folder ? (folder.split(/[\\/]/).filter(Boolean).pop() ?? folder) : chatName);
   const full = $derived(app.settings?.permission_mode === "full");
 
@@ -185,7 +185,7 @@
       <h6>Touched</h6>
       {#each touched as t (t.path)}
         <div class="entry touched" title={t.path}>
-          <Icon name="file" size={15} /><span class="ename mono">{tidy(t.path)}</span><span class="size">{t.how} · {talkWhen(t.created)}</span>
+          <Icon name={t.how === "listed" ? "folder" : "file"} size={15} /><span class="ename mono">{tidy(t.path)}</span><span class="size">{t.how} · {talkWhen(t.created)}</span>
         </div>
       {:else}
         <p class="empty small">Files OSCAR reads or writes for this chat show here.</p>

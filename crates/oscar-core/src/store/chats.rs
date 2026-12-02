@@ -55,6 +55,13 @@ impl Store {
         if id != 0 {
             self.chat_row(id)?;
         }
+        // The chat being left was open while its finished replies landed: the owner saw them.
+        // A reply still being written stays unread until it lands.
+        let left = self.chat();
+        if left != id {
+            let seen = self.number("SELECT coalesce(max(id),0) FROM messages WHERE chat=? AND (role<>'assistant' OR status='complete')", [left])?;
+            self.set(&chat_key("read", left), seen)?;
+        }
         self.set("chat", id)?;
         self.set(&chat_key("read", id), self.number("SELECT coalesce(max(id),0) FROM messages WHERE chat=?", [id])?)
     }

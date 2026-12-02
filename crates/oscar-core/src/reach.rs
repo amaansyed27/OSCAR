@@ -13,7 +13,9 @@ use std::path::{Component, Path, PathBuf};
 
 /// The owner's home folder.
 pub fn home() -> PathBuf {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+    // Desktop tests point the file tools at a stand-in home, so real file names stay out.
+    std::env::var_os("OSCAR_TEST_HOME")
+        .or_else(|| std::env::var_os("USERPROFILE")).or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Where a path the model gave points: `~` is home, an absolute path is itself, and a relative

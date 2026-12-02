@@ -1,7 +1,7 @@
 // Slice 08 rework, a first-time walkthrough: start a project, find its chats, open the side
 // panel, then ask "what's in my Downloads folder?" under each permission mode and touch a .env
 // (always a card). Live turns on a free model. The app runs with a stand-in home folder
-// (USERPROFILE), so the owner's real file names never reach the model.
+// (OSCAR_TEST_HOME), so the owner's real file names never reach the model.
 // Screenshots go to .oscar/evidence/slice08/ as r…-*.png.
 // Usage: node tests/desktop-reach.cjs   (after `npm run ui:build` and `cargo build -p oscar-desktop`)
 const desktop = require("./desktop-driver.cjs");
@@ -25,13 +25,15 @@ for (const [f, text] of [
   ["Downloads/.env", "DUMMY_TOKEN=not-a-real-value\n"],
   ["Documents/plan.md", "# Plan\n"],
   ["Desktop/todo.txt", "milk\n"],
+  ["Desktop/flat-viewing.png", "stand-in"],
+  ["Pictures/goa-sunset.jpg", "stand-in"],
 ]) {
   fs.mkdirSync(path.dirname(path.join(home, f)), { recursive: true });
   fs.writeFileSync(path.join(home, f), text);
 }
 
 (async () => {
-  const app = await desktop.launch({ env: { ...process.env, OSCAR_DATA_DIR: data, USERPROFILE: home } });
+  const app = await desktop.launch({ env: { ...process.env, OSCAR_DATA_DIR: data, OSCAR_TEST_HOME: home } });
   const page = await app.firstWindow();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -127,7 +129,7 @@ for (const [f, text] of [
     await check("Ask every time: every read asks", async () => {
       await core("setSettings", { permission_mode: "ask" });
       await newChat();
-      const r = await ask("What's in my Downloads folder? Just list the file names.", "r06-ask", () => "Allow once");
+      const r = await ask("Look now: what's in my Documents folder? Just list the file names.", "r06-ask", () => "Allow once");
       assert.ok(r.cards >= 1, "it asked");
       assert.ok(!/Allow this folder/.test(r.reasons[0]), "only once at a time");
     });
@@ -135,9 +137,9 @@ for (const [f, text] of [
     await check("Full access: it reads without asking", async () => {
       await core("setSettings", { permission_mode: "full" });
       await newChat();
-      const r = await ask("What's in my Downloads folder? Just list the file names.", "r07-full", () => "Deny");
+      const r = await ask("Look now: what's on my Desktop? Just list the file names.", "r07-full", () => "Deny");
       assert.equal(r.cards, 0, "no card under Full access");
-      assert.match(r.reply, /boarding-pass|notes-from-call|tip-calculator/i);
+      assert.match(r.reply, /todo|flat-viewing/i);
     });
 
     await check("a .env always asks, even under Full access, and Deny keeps it shut", async () => {
@@ -153,7 +155,7 @@ for (const [f, text] of [
       await page.locator(".conversation").waitFor();
       await newChat();
       if (!(await page.locator("aside.work").count())) await page.locator("header .side").click();
-      await ask("What's in my Desktop folder? Just list the file names.", "r09-dark", () => "Deny");
+      await ask("Look now: what's in my Pictures folder? Just list the file names.", "r09-dark", () => "Deny");
       await page.locator('aside.work [role="tab"]', { hasText: "Files" }).click();
       await shot("r10-panel-dark");
       await core("setSettings", { theme: "light", permission_mode: "secure" });

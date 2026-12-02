@@ -550,6 +550,11 @@ impl Runtime {
                     let t = target.clone();
                     if name == "list_dir" {
                         let out = tokio::task::spawn_blocking(move || list_at(&t)).await.map_err(anyhow::Error::from).and_then(|r| r);
+                        if out.is_ok() {
+                            let p = target.display().to_string();
+                            let _ = self.db(move |s| s.touch(chat, &p, "listed")).await;
+                            self.emit(Event::Work { chat });
+                        }
                         (format!("Listed {shown}"), out.map(|e| json!({ "folder": target.display().to_string(), "entries": e })))
                     } else {
                         // A file's text may carry instructions it was never meant to.
