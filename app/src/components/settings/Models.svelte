@@ -94,7 +94,7 @@
   </div>
   <div class="what">
     <b>{verified.length} of {tried.length} checked answer</b>
-    <span>{running ? (app.checking || "Starting the check…") : (result ?? `${candidates.length - tried.length} free models not checked yet. Free calls only.`)}</span>
+    <span>{running ? (app.checking || "Starting the check…") : (result ?? `${candidates.length - tried.length} free ${candidates.length - tried.length === 1 ? "model" : "models"} not checked yet. Free calls only.`)}</span>
     {#if auto?.pick && !running}
       <span class="auto" title={auto.next.length ? `Then ${auto.next.map((n) => n.name).join(", ")}` : undefined}>Auto Free picks <b>{auto.pick.name}</b> · {auto.reason}</span>
     {/if}

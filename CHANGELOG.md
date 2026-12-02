@@ -254,3 +254,11 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Made things get human names from their content; a clash gets the subtitle or the day, not a number. Files carry the name.
 - Creations is filed by kind (Decks, Documents, From code), the newest files with earlier versions beside them. The old layout is migrated on first open, deleting only proven copies. Rename from the sheet moves everything and keeps versions linked.
 - Made in the Rail (option A, the contact sheet): real covers on shelves by kind, version stacks with a v-count, dates that say the day, fold-away find. Old LaTeX notes with no PDF show their first lines. Desktop test 4/4 on things live runs really made, both themes.
+
+## 2026-12-03: model and provider fixes
+- Testing uses key 1 only (`OSCAR_KEY_ONE_ONLY`, on in debug builds), with a clear error and no fallthrough. The check asks on the real chat path.
+- Errors are named in their own words: OpenRouter privacy setting (links to its settings), gone, provider down, tool-only, Z.ai plan/quota/busy codes, Cloudflare paid-plan-only. A request id containing "403" no longer reads as a key failure.
+- A refresh drops models the provider stopped listing (OpenRouter 473 → 433) and keeps the owner's choices. Counts say "X of Y checked".
+- Auto Free is ranked by real chat outcomes (Groq, then Cloudflare, then OpenRouter; NIM last; two fails rest a model for the day) and says why it picked.
+- Usage → Limits: per-model requests and tokens per minute and day from headers, measured use or dated docs, otherwise "not published". Cloudflare counts neurons.
+- Cloudflare: account from the loader, models named as requests name them, free plan honoured. A refusal for one model no longer rests the key for 30 days. 13 of 25 chat models answer live.

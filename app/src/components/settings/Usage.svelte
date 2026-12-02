@@ -111,7 +111,7 @@
   const clock = (n: number) => (n >= 3600 ? `${Math.floor(n / 3600)} h ${Math.floor((n % 3600) / 60)} m` : n >= 60 ? `${Math.floor(n / 60)} m ${n % 60} s` : `${n} s`);
   const keyName = (p: ProviderUsage, nickname: string, i: number) =>
     /^[A-Z0-9_]+$/.test(nickname) ? `${p.name.replace(/\s*Cloud$/, "")} key ${nickname.match(/_(\d+)$/)?.[1] ?? i + 1}` : nickname;
-  const short = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `${n}`);
+  const short = (n: number) => (n >= 1000 ? `${Number((n / 1000).toFixed(n >= 100000 ? 0 : 1))}k` : `${n}`);
   function meter(m: ModelUsage): { used: number; limit: number; unit: string; source: string } | null {
     const r = m.reported;
     if (r?.requests_limit && r.requests_left !== null) return { used: r.requests_limit - r.requests_left, limit: r.requests_limit, unit: "requests", source: "measured" };

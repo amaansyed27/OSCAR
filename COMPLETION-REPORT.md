@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-02 (after the Made library) · **Where:** Slice 07 (Files & artifacts), on `feat/slice-07`, not merged or pushed
+**Updated:** 2026-12-03 (model and provider fixes, on `claude/models-009cb0`) · **Where:** Slice 07 merged; Slice 08 in progress elsewhere
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or the owner's real data and accounts), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -27,6 +27,25 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 16 | OSCAR Mobile (Android) | |
 | 17a / 17b | Android powers; first release (versioning, installer, updater, setup); 17b: setup installs WSL and the box | |
 | 18 | ZeroBook home server + local models | Last |
+
+## Model and provider fixes (branch `claude/models-009cb0`, not merged or pushed)
+
+Live runs used the owner's real `~/.oscar` (backed up first to `~/.oscar/backups/before-model-fixes-20261203-000903`), key 1 only, throttled, free calls only. Evidence: `.oscar/evidence/model-fixes/`.
+
+| Fix | Label | What shows it |
+|---|---|---|
+| 1. Key 1 only in testing, no fallthrough, a clear error | VERIFIED-IN-APP (live: only `*_1` keys used) + FIXTURE-TESTED | The pin is `OSCAR_KEY_ONE_ONLY` in the loader's env: on by default in debug/dev builds and the examples, `0`/`false` switches it off; release builds default off |
+| 2. The check uses the real chat path (`private: false`); the private path is recorded apart | VERIFIED-IN-APP (chat path) · FIXTURE-TESTED (private record) | `live-check.json` |
+| 3. Honest error labels | VERIFIED-IN-APP for OpenRouter (policy-blocked, gone, provider down, tool-only) and Cloudflare (paid plan only, not open to the account) · FIXTURE-TESTED for Z.ai 1113/1311/1308/1310/1302 (no live Z.ai run) | `after-openrouter-free.txt`, `live-check-cloudflare-2.log` |
+| 4. A refresh drops models the provider no longer lists, keeps enable choices | VERIFIED-IN-APP | OpenRouter 473 → 433 |
+| 5. Honest counts, "X of Y checked" | VERIFIED-IN-APP | `models-*.png` ("41 of 65 checked answer") |
+| 6. Auto Free ranked by real chat outcomes, NIM last, two fails rest a model for the day, Groq → Cloudflare → OpenRouter, with its reason | VERIFIED-IN-APP (pick and reason) · FIXTURE-TESTED (resting) | `auto-free-*.png`: "GPT OSS 20B · Groq comes first for free models · answered 3 of 3 this week" |
+| 7. Usage → Limits: per-model RPM/RPD/TPM/TPD from headers, measured use or dated docs, else "not published"; Cloudflare in neurons | VERIFIED-IN-APP (docs and measured) · FIXTURE-TESTED (header-sourced limits) | `usage-limits-*.png` |
+| 8. Cloudflare account from the environment through the loader, never stored, sent or printed | VERIFIED-IN-APP | Cloudflare lists 52 models; discovery evidence masks the account |
+
+- **OpenRouter `:free`, before → after:** 15 models (13 lumped as "unsupported", 2 working) → 10 (5 dead dropped): 7 working, 2 provider down, 1 tool-only.
+- **Cloudflare:** 13 of 25 chat models answer. The rest say why: paid plan only (3), a model agreement or not open to the account (2), or a non-chat input shape (7).
+- **Changed on the owner's data:** Cloudflare key 1 marked as a free account (all the owner's keys are free accounts); its 30-day rest from the old 403 bug cleared.
 
 ## Slice 07: what's in it
 
@@ -206,6 +225,8 @@ Carried over: `rotate_keys` off; the per-key proxy stays the owner's; Search ope
   - make_document takes `pages`. The Typst PDF is tightened in up to three steps (type, margins, spacing) to fit. If it still doesn't fit, a problem says "it is N pages but the owner asked for M" and tells the model to shorten it. On the real box (`a_page_limit_tightens_or_says_so`), a doc that is 2 pages loose came out at 1, and a 3-page one reported the problem.
 
 ## Known issues and risks
+- **Cloudflare's 403 is read from its body.** "Authentication error" rests the key. Any other 403 (paid plan only, model agreement) holds only that model for a day. If Cloudflare changes the wording, a dead token would only be held per model.
+- **OpenRouter's 50 free requests a day are shared by every free model.** The Limits table shows each model against 50 and says so in its source line.
 - **Old LaTeX notes have no PDF.** Early live runs kept only the `.tex`, so Made shows their first lines as the cover, not a rendered page. New LaTeX documents keep their PDF and get a real cover.
 - **Made is one level of shelves.** Topic folders wait for Slice 08 Projects (the `project` field is there, empty).
 - **A free provider's quota runs out in long live runs.** Groq's free `gpt-oss-120b` ran out after about three full runs (four asks each), and the wait grew from 21 to 29 minutes. Groq limits each model separately, so `gpt-oss-20b` stood in. The app's own Retry and the "Free quota comes back in N s" message worked as designed.
