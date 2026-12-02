@@ -260,3 +260,11 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Work mode: Add folder under the composer's + (at home it starts a project). OSCAR lists, reads, writes (asking first, with the diff on the card) and runs commands in the OSCAR Box on a copy, or in the folder under Full access. `.oscar/rules.md` and `.oscar/skills` count as untrusted.
 - The side canvas: Changes as diffs, Files, a Terminal (box or here), a look-only Browser, and a trace card that fades, pins or hides.
 - Live in the app with free `gpt-oss-120b` and the real box: the write asked first, then landed as a diff. Desktop tests 9/9 (work) and 12/12 (projects), both themes. CSP frame-src widened for the Browser tab.
+
+## 2026-12-03: Slice 08 rework: Shelves, the side panel for every chat, PC-wide file access
+- Sidebar B failed in use and is gone; Shelves is back: home, then each project with its chats listed under it, Things / Help / Reach with live readings, a ⋯ menu in the header and on right-click, Ctrl+K.
+- The side panel works in every chat (top-right toggle, Ctrl+\). Without a folder, Files shows what the chat touched, received and made.
+- File access across the PC by permission mode (read_file, list_dir, find, write_file): Full reads anywhere, Ask for changes asks once per outside folder (or for this chat), Ask every time always asks. Secrets (.env, keys, credential stores) always ask and are never cached. "Open X in your browser" opens the Browser tab.
+- Fixes from a first-timer walkthrough: panel title, stale project readings, listed folders as touched, a chat left mid-reply keeps its reply new.
+- Dev builds now carry line tables only, and dependencies no debug info. target/debug was wiped: 123.6 GB → 16.8 GB after a full rebuild and tests.
+- Live in the app with free gpt-oss-120b: walkthrough 9/9 (one flaky run), work 10/10, projects 15/15; desktop, tools-ui and automations-ui pass; core 327 passed, 0 failed.

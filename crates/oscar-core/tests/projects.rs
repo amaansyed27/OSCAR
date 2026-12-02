@@ -75,9 +75,16 @@ fn home_talk_moves_into_a_project_and_unread_replies_show() {
     s.open_chat(chat).unwrap();
     s.open_chat(0).unwrap();
     assert!(!s.projects(false).unwrap()[0].unread);
+    // A reply that lands while its chat is open was seen; leaving doesn't make it unread.
     s.open_chat(chat).unwrap();
-    let id = s.add(oscar_core::domain::Role::Assistant, "Later", oscar_core::domain::MessageStatus::Complete).unwrap();
+    s.add(oscar_core::domain::Role::Assistant, "Seen", oscar_core::domain::MessageStatus::Complete).unwrap();
     s.open_chat(0).unwrap();
+    assert!(!s.projects(false).unwrap()[0].unread);
+    // One still being written when the owner leaves is new once it lands.
+    s.open_chat(chat).unwrap();
+    let id = s.add(oscar_core::domain::Role::Assistant, "Later", oscar_core::domain::MessageStatus::Pending).unwrap();
+    s.open_chat(0).unwrap();
+    s.set_status(id, oscar_core::domain::MessageStatus::Complete).unwrap();
     assert!(s.projects(false).unwrap()[0].unread, "reply {id}");
     s.open_chat(chat).unwrap();
     assert!(!s.projects(false).unwrap()[0].unread);
