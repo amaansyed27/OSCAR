@@ -2,7 +2,7 @@
 import { bridge, type Bridge } from "./bridge";
 import type { Artifact, Storage, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
-export type Page = "conversation" | "memories" | "automations" | "orbit" | "settings";
+export type Page = "conversation" | "made" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
 
 export interface LiveStep {
@@ -151,6 +151,30 @@ class App {
     void this.loadTools();
     void this.loadAutomations();
     void this.loadPool();
+    void this.loadMade();
+  }
+  /** Everything OSCAR made, newest first (the Made page). */
+  made = $state<Artifact[]>([]);
+  /** The newest made thing the owner has seen on the Made page. */
+  madeSeen = $state(Number(localStorage.getItem("oscar.madeSeen") ?? 0));
+  async loadMade() {
+    this.made = await this.call("made", null).catch(() => this.made);
+  }
+  seeMade() {
+    this.madeSeen = Math.max(0, ...this.made.map((a) => a.id));
+    localStorage.setItem("oscar.madeSeen", String(this.madeSeen));
+  }
+  /** What the Made rail item says: how many are new since the owner last looked, else how many. */
+  get madeReading(): string {
+    const fresh = this.made.filter((a) => a.id > this.madeSeen).length;
+    if (fresh && this.madeSeen) return `${fresh} new`;
+    return this.made.length ? `${this.made.length}` : "";
+  }
+  async renameMade(id: number, name: string) {
+    const a = await this.call("renameArtifact", { artifact: id, name });
+    if (this.sheet?.id === id) this.sheet = a;
+    await this.loadMade();
+    return a;
   }
   async loadAutomations() {
     const a = await this.call("automations", null).catch(() => null);
@@ -452,6 +476,9 @@ class App {
         this.openRun = e.automation ? { automation: e.automation, run: e.run } : null;
         break;
       case "notify":
+        break;
+      case "artifact":
+        void this.loadMade();
         break;
       case "moving":
         this.moving = { what: e.what, done: e.done, total: e.total };

@@ -87,6 +87,10 @@ pub enum Action {
     ArtifactsOf(i64),
     /// One file of one version, as base64, for the panel.
     ArtifactFile(ArtifactFile),
+    /// Every made thing, newest first, for the Made page.
+    Made,
+    /// A made thing's new name: its files and its folder in Creations follow.
+    RenameArtifact(RenameArtifact),
 
     // Attachments
     ImportAttachment(ImportAttachment),
@@ -555,6 +559,12 @@ mod tests {
 pub struct CheckModels {
     pub provider: Option<String>,
     pub force: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RenameArtifact {
+    pub artifact: i64,
+    pub name: String,
 }
 
 #[derive(Debug, Deserialize)]

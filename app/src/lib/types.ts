@@ -381,8 +381,14 @@ export interface Storage {
 export interface Artifact {
   id: number;
   kind: "deck" | "doc" | "run";
+  /** The title its content gave it. */
   title: string;
+  /** Its own name: its files and its folder in Creations carry it. */
+  name: string;
+  /** The project it is filed under (Slice 08); none yet. */
+  project: string | null;
   turn: number | null;
+  created: string;
   /** Oldest first. */
   versions: { n: number; note: string; folder: string; files: string[]; problems: string[]; pages: number; preview: string[]; at: string }[];
 }
@@ -411,6 +417,8 @@ export interface Actions {
   driveSpace: [string, { path: string; free: number; total: number }];
   artifact: [number, Artifact];
   artifactsOf: [number, Artifact[]];
+  made: [null, Artifact[]];
+  renameArtifact: [{ artifact: number; name: string }, Artifact];
   artifactFile: [{ artifact: number; version: number; file: string }, { name: string; bytes: number; base64: string }];
   canvasOpen: [{ reply: number; title: string; lang: string; content: string }, Canvas];
   canvasSave: [{ canvas: number; content: string; note: string }, Canvas];

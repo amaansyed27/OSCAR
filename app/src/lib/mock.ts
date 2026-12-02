@@ -509,6 +509,8 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   restoreSuperseded: () => ({ restored: 0 }),
   exportMarkdown: () => "# OSCAR conversation\n",
   artifactsOf: () => [],
+  made: () => [],
+  renameArtifact: (a) => { throw new Error(`No made thing ${a.artifact} in the preview`); },
   canvasOpen: (a) => ({ id: 1, reply: a.reply, title: a.title, lang: a.lang, versions: [{ id: 1, content: a.content, note: "From the reply", at: new Date().toISOString() }] }),
   canvasSave: (a) => ({ id: a.canvas, reply: 0, title: "draft", lang: "", versions: [{ id: 2, content: a.content, note: a.note, at: new Date().toISOString() }] }),
   source: (id) => messages.find((m) => m.id === id) ?? null,

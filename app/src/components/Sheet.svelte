@@ -65,16 +65,30 @@
   }
   // "Change slide 3": the composer takes the words; the owner finishes the sentence.
   function change() {
-    app.prefill = a.kind === "deck" ? `In “${a.title}”, change slide ${page + 1}: ` : `In “${a.title}”, change `;
+    app.page = "conversation";
+    app.prefill = a.kind === "deck" ? `In “${a.name}”, change slide ${page + 1}: ` : `In “${a.name}”, change `;
   }
   const ext = (f: string) => f.split(".").pop()?.toUpperCase() ?? f;
+  // A rename: the name, its folder in Creations and its files all follow.
+  let naming = $state<string | null>(null);
+  async function rename() {
+    const to = naming?.trim();
+    naming = null;
+    if (!to || to === a.name) return;
+    try {
+      await app.renameMade(a.id, to);
+    } catch (e) {
+      status = (e as Error).message;
+      setTimeout(() => (status = ""), 4000);
+    }
+  }
 </script>
 
 <svelte:window onkeydown={keys} />
 
-<aside class="sheet" aria-label="{a.title}, version {v.n}">
+<aside class="sheet" aria-label="{a.name}, version {v.n}">
   <header>
-    <span class="title"><b>{a.title}</b><span class="mono">{a.kind === "deck" ? "Deck" : a.kind === "doc" ? "Document" : "Files"}</span></span>
+    <span class="title">{#if naming !== null}<!-- svelte-ignore a11y_autofocus --><input bind:value={naming} autofocus aria-label="Name" onkeydown={(e) => (e.key === "Enter" ? rename() : e.key === "Escape" && ((naming = null), e.stopPropagation()))} onblur={rename} />{:else}<b role="button" tabindex="0" title="Rename" onclick={() => (naming = a.name)} onkeydown={(e) => e.key === "Enter" && (naming = a.name)}>{a.name}</b>{/if}<span class="mono">{a.kind === "deck" ? "Deck" : a.kind === "doc" ? "Document" : "Files"}</span></span>
     {#if a.versions.length > 1}
       <span class="trail" role="group" aria-label="Versions">
         {#each a.versions as x, i (x.n)}
@@ -131,7 +145,9 @@
   .sheet { flex: 0 0 min(44vw, 680px); min-width: 0; height: 100vh; display: flex; flex-direction: column; border-left: 1px solid var(--rule); background: var(--paper); animation: in var(--fast) var(--ease); }
   header { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 12px 0 22px; flex: none; }
   .title { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-right: auto; }
-  .title b { font-weight: 400; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title b { font-weight: 400; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; border-radius: 6px; padding: 2px 6px; margin: 0 -6px; }
+  .title b:hover { background: var(--hover); }
+  .title input { flex: 1; min-width: 0; font-size: 15px; padding: 2px 6px; margin: 0 -6px; border: 0; border-radius: 6px; outline: none; background: var(--sunk); box-shadow: 0 0 0 1.5px var(--accent-fill); }
   .title .mono { font-size: 11.5px; color: var(--ink-3); }
   .trail { display: flex; align-items: center; }
   .trail button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; box-shadow: 0 0 0 1px var(--rule-2); color: var(--ink-3); font-size: 12px; background: var(--paper); }

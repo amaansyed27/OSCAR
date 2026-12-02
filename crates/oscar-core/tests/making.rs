@@ -83,7 +83,7 @@ async fn a_deck_is_made_kept_as_a_version_and_copied_to_creations() {
     assert_eq!(artifact["versions"][1]["note"], "Changed the theme");
     assert_eq!(artifact["versions"][0]["files"], json!(["Plan.pptx", "Plan.pdf"]));
     let homes = rt.homes();
-    assert!(homes.folder.join("Creations/Plan/Plan.pptx").is_file());
+    assert!(homes.folder.join("Creations/Decks/Plan/Plan.pptx").is_file());
     // The panel reads a version's files, and nothing else.
     let file = rt
         .act(Action::decode("artifactFile", json!({"artifact": 1, "version": 1, "file": "Plan.pdf"})).unwrap())

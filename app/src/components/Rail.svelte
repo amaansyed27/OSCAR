@@ -11,6 +11,7 @@
 
   const items: { page: Page; icon: IconName; label: string; reading: () => string }[] = [
     { page: "conversation", icon: "chat", label: "Conversation", reading: () => (app.busy ? app.narration : "") },
+    { page: "made", icon: "made", label: "Made", reading: () => app.madeReading },
     { page: "memories", icon: "memory", label: "Memories", reading: () => (app.status?.memories ? `${app.status.memories}` : "") },
     { page: "automations", icon: "clock", label: "Automations", reading: () => app.automationsReading },
     { page: "orbit", icon: "orbit", label: "Orbit", reading: () => (app.tools.ready ? `${app.tools.ready} in reach` : "") },

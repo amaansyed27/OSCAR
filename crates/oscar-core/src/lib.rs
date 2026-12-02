@@ -13,6 +13,7 @@ pub mod domain;
 pub mod embed;
 pub mod event;
 pub mod artifacts;
+pub mod filing;
 pub mod home;
 mod index;
 pub mod learn;

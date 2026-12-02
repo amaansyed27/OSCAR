@@ -583,6 +583,8 @@ impl Runtime {
                 }
                 output(all)
             }
+            Action::Made => output(self.made().await?),
+            Action::RenameArtifact(r) => output(self.rename_artifact(r.artifact, &r.name).await?),
             Action::ArtifactFile(f) => {
                 let path = self.artifact_file(f.artifact, f.version, &f.file).await?;
                 let bytes = tokio::task::spawn_blocking(move || std::fs::read(path)).await??;

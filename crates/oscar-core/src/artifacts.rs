@@ -78,20 +78,82 @@ pub struct ArtifactVersion {
 pub struct Artifact {
     pub id: i64,
     pub kind: Kind,
+    /// The title the content gave it.
     pub title: String,
+    /// Its own name, which its files and folder carry; the owner can change it.
+    pub name: String,
+    /// The project it is filed under (Slice 08), none yet.
+    pub project: Option<String>,
     pub turn: Option<i64>,
+    pub created: String,
     /// Oldest first.
     pub versions: Vec<ArtifactVersion>,
 }
 
 impl Store {
     pub fn artifact_new(&self, kind: Kind, title: &str, turn: Option<i64>) -> Result<i64> {
+        let name = crate::filing::first_name(kind, title, &Value::Null, &[]);
+        self.artifact_new_named(kind, title, &name, None, turn)
+    }
+    /// A new made thing called `name`, or `name` with a distinguishing word when another of
+    /// its kind already has it.
+    pub fn artifact_new_named(&self, kind: Kind, title: &str, name: &str, hint: Option<&str>, turn: Option<i64>) -> Result<i64> {
         let title: String = title.trim().chars().take(120).collect();
+        let name = crate::filing::distinct(name, hint, chrono::Local::now().naive_local(), |t| self.artifact_name_taken(kind, t, 0));
         self.db.execute(
-            "INSERT INTO artifacts(kind,title,turn) VALUES(?,?,?)",
-            params![kind.as_str(), if title.is_empty() { "Untitled" } else { &title }, turn],
+            "INSERT INTO artifacts(kind,title,turn,name) VALUES(?,?,?,?)",
+            params![kind.as_str(), if title.is_empty() { "Untitled" } else { &title }, turn, name],
         )?;
         Ok(self.db.last_insert_rowid())
+    }
+    /// Whether another made thing of this kind (not `except`) is called `name`.
+    pub fn artifact_name_taken(&self, kind: Kind, name: &str, except: i64) -> bool {
+        self.db
+            .query_row(
+                "SELECT 1 FROM artifacts WHERE kind=? AND lower(name)=lower(?) AND id!=?",
+                params![kind.as_str(), name, except],
+                |_| Ok(()),
+            )
+            .is_ok()
+    }
+    pub fn artifact_set_name(&self, id: i64, name: &str) -> Result<()> {
+        self.db.execute("UPDATE artifacts SET name=? WHERE id=?", params![name, id])?;
+        Ok(())
+    }
+    /// A version's files after they were renamed with their thing.
+    pub fn artifact_set_files(&self, id: i64, n: i64, files: &[String], written: Option<&BTreeMap<String, String>>) -> Result<()> {
+        self.db.execute(
+            "UPDATE artifact_versions SET files=? WHERE artifact=? AND n=?",
+            params![serde_json::to_string(files)?, id, n],
+        )?;
+        if let Some(w) = written {
+            self.db.execute(
+                "UPDATE artifact_versions SET written=? WHERE artifact=? AND n=?",
+                params![serde_json::to_string(w)?, id, n],
+            )?;
+        }
+        Ok(())
+    }
+    /// What OSCAR wrote to Creations for a version (name -> sha256).
+    pub fn artifact_written(&self, id: i64, n: i64) -> Result<BTreeMap<String, String>> {
+        let w: String = self.db.query_row(
+            "SELECT written FROM artifact_versions WHERE artifact=? AND n=?",
+            params![id, n],
+            |r| r.get(0),
+        )?;
+        Ok(serde_json::from_str(&w).unwrap_or_default())
+    }
+    /// Every made thing, newest first.
+    pub fn artifacts_all(&self) -> Result<Vec<i64>> {
+        let mut q = self.db.prepare("SELECT id FROM artifacts WHERE EXISTS(SELECT 1 FROM artifact_versions WHERE artifact=artifacts.id) ORDER BY id DESC")?;
+        let ids = q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+    /// Made things from before names, oldest first.
+    pub fn artifacts_unfiled(&self) -> Result<Vec<i64>> {
+        let mut q = self.db.prepare("SELECT id FROM artifacts WHERE name IS NULL ORDER BY id")?;
+        let ids = q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
     }
     pub fn artifact_next(&self, id: i64) -> Result<i64> {
         Ok(self.db.query_row(
@@ -120,10 +182,11 @@ impl Store {
         Ok(())
     }
     pub fn artifact(&self, id: i64) -> Result<Artifact> {
-        let (kind, title, turn): (String, String, Option<i64>) = self.db.query_row(
-            "SELECT kind,title,turn FROM artifacts WHERE id=?",
+        #[allow(clippy::type_complexity)]
+        let (kind, title, turn, name, project, created): (String, String, Option<i64>, Option<String>, Option<String>, String) = self.db.query_row(
+            "SELECT kind,title,turn,name,project,created FROM artifacts WHERE id=?",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )?;
         let mut q = self.db.prepare(
             "SELECT n,note,folder,files,problems,pages,at FROM artifact_versions WHERE artifact=? ORDER BY n",
@@ -146,7 +209,8 @@ impl Store {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Artifact { id, kind: Kind::parse(&kind), title, turn, versions })
+        let name = name.unwrap_or_else(|| title.clone());
+        Ok(Artifact { id, kind: Kind::parse(&kind), title, name, project, turn, created, versions })
     }
     /// The newest spec and what OSCAR last wrote to Creations (name -> sha256).
     pub fn artifact_latest(&self, id: i64) -> Result<(String, BTreeMap<String, String>)> {
@@ -167,7 +231,7 @@ impl Store {
     /// to change ("make slide 3 a quote") without the owner knowing its number.
     pub fn artifacts_recent(&self, limit: usize) -> Result<Vec<Value>> {
         let mut q = self.db.prepare(
-            "SELECT a.id,a.kind,a.title,v.n,v.spec FROM artifacts a JOIN artifact_versions v ON v.artifact=a.id AND v.n=(SELECT MAX(n) FROM artifact_versions WHERE artifact=a.id) ORDER BY a.id DESC LIMIT ?",
+            "SELECT a.id,a.kind,COALESCE(a.name,a.title),v.n,v.spec FROM artifacts a JOIN artifact_versions v ON v.artifact=a.id AND v.n=(SELECT MAX(n) FROM artifact_versions WHERE artifact=a.id) ORDER BY a.id DESC LIMIT ?",
         )?;
         let rows = q
             .query_map([limit as i64], |r| {
@@ -208,7 +272,7 @@ impl Store {
         Ok(self
             .db
             .query_row(
-                "SELECT id FROM artifacts WHERE lower(title)=lower(?) ORDER BY id DESC LIMIT 1",
+                "SELECT id FROM artifacts WHERE lower(name)=lower(?1) OR lower(title)=lower(?1) ORDER BY id DESC LIMIT 1",
                 [title.trim()],
                 |r| r.get(0),
             )
@@ -222,36 +286,72 @@ fn sha(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Copies a version's files into `creations/<title>/`. A file there that the owner changed
-/// since OSCAR wrote it is left alone; the new one goes beside it under a free name.
+/// Copies a file and makes the copy the owner's to edit (kept versions are read-only).
+fn copy_writable(from: &Path, to: &Path) -> Result<()> {
+    std::fs::copy(from, to)?;
+    let mut perms = std::fs::metadata(to)?.permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    perms.set_readonly(false);
+    std::fs::set_permissions(to, perms)?;
+    Ok(())
+}
+
+/// Copies version `n`'s files into `folder` (its place under Creations). A file there that
+/// the owner changed since OSCAR wrote it is left alone; the new one goes beside it as
+/// "<name> v<n>". Returns what was written (file -> sha256).
 fn publish(
     version: &Path,
     files: &[String],
-    creations: &Path,
-    title: &str,
+    folder: &Path,
+    n: i64,
     before: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, String>> {
-    let folder = creations.join(crate::home::safe_name(title));
-    std::fs::create_dir_all(&folder)?;
+    std::fs::create_dir_all(folder)?;
     let mut written = BTreeMap::new();
     for name in files.iter().filter(|f| !f.contains('/')) {
         let from = version.join(name);
         let mut to = folder.join(name);
-        if to.exists() {
-            let theirs = sha(&to);
-            if before.get(name) != Some(&theirs) {
-                to = free_name(&folder, name);
-            }
+        if to.exists() && before.get(name) != Some(&sha(&to)) {
+            let (stem, ext) = name.split_once('.').map(|(s, e)| (s, format!(".{e}"))).unwrap_or((name, String::new()));
+            to = free_name(folder, &format!("{stem} v{n}{ext}"));
         }
-        std::fs::copy(&from, &to)?;
-        // The kept version is read-only; the owner's copy is theirs to edit.
-        let mut perms = std::fs::metadata(&to)?.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        perms.set_readonly(false);
-        std::fs::set_permissions(&to, perms)?;
-        written.insert(name.clone(), sha(&to));
+        copy_writable(&from, &to)?;
+        written.insert(to.file_name().unwrap().to_string_lossy().into_owned(), sha(&to));
     }
     Ok(written)
+}
+
+/// Earlier versions sit together beside the newest: `Earlier versions/v1/`, one folder each,
+/// copied from the kept versions. One already there is left as it is.
+fn file_earlier(folder: &Path, versions: &[ArtifactVersion]) -> Result<()> {
+    let Some((_, older)) = versions.split_last() else { return Ok(()) };
+    for v in older {
+        let dir = folder.join(crate::filing::EARLIER).join(format!("v{}", v.n));
+        if dir.exists() {
+            continue;
+        }
+        std::fs::create_dir_all(&dir)?;
+        for f in &v.files {
+            let from = Path::new(&v.folder).join(f);
+            if from.is_file() {
+                copy_writable(&from, &dir.join(f))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Renames the files in `dir` that start with the old name.
+fn rename_in(dir: &Path, old: &str, new: &str) -> Result<()> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(()) };
+    for e in entries.flatten() {
+        let f = e.file_name().to_string_lossy().into_owned();
+        let to = crate::filing::renamed(&f, old, new);
+        if to != f && e.path().is_file() && !dir.join(&to).exists() {
+            std::fs::rename(e.path(), dir.join(to))?;
+        }
+    }
+    Ok(())
 }
 
 /// Replaces one named part of a spec: "title", "subtitle", "theme", "author", "slide N",
@@ -338,9 +438,11 @@ impl Runtime {
         let (id, again) = match into {
             Some(id) => (id, false),
             None => {
+                let name = crate::filing::first_name(kind, &title, &spec, &[]);
+                let hint = crate::filing::hint(&spec);
                 self.db(move |s| match s.artifact_in_turn(kind, &title, turn)? {
                     Some(id) => Ok((id, true)),
-                    None => Ok((s.artifact_new(kind, &title, turn)?, false)),
+                    None => Ok((s.artifact_new_named(kind, &title, &name, hint.as_deref(), turn)?, false)),
                 })
                 .await?
             }
@@ -388,17 +490,24 @@ impl Runtime {
                 .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
                 .unwrap_or_default()
         };
-        let main = strings(&report["files"]);
+        let artifact = self.read(move |s| s.artifact(id)).await?;
+        let (title, name) = (artifact.title.clone(), artifact.name.clone());
+        // A wizard's files carry the thing's name; what code made keeps the names it chose.
+        let mut main = strings(&report["files"]);
+        if kind != Kind::Run {
+            for f in main.iter_mut() {
+                let to = crate::filing::named(f, &name);
+                if to != *f && std::fs::rename(folder.join(&*f), folder.join(&to)).is_ok() {
+                    *f = to;
+                }
+            }
+        }
         let preview = strings(&report["preview"]);
         let problems = strings(&report["problems"]);
         let pages = report["pages"].as_i64().unwrap_or(0);
         let mut all = main.clone();
         all.extend(preview.iter().cloned());
-        let (title, before) = {
-            let title = self.read(move |s| Ok(s.artifact(id)?.title)).await?;
-            let before = self.read(move |s| s.artifact_latest(id)).await.map(|l| l.1).unwrap_or_default();
-            (title, before)
-        };
+        let before = self.read(move |s| s.artifact_latest(id)).await.map(|l| l.1).unwrap_or_default();
         // A kept version never changes: the owner edits the copy in Creations.
         for name in &all {
             let p = folder.join(name);
@@ -408,17 +517,18 @@ impl Runtime {
                 let _ = std::fs::set_permissions(&p, perms);
             }
         }
-        let creations = self.homes().creations()?;
-        let (v, m, t) = (folder.clone(), main.clone(), title.clone());
-        let written =
-            tokio::task::spawn_blocking(move || publish(&v, &m, &creations, &t, &before)).await??;
+        let place = self.made_folder(kind, &name)?;
+        let (v, m, p) = (folder.clone(), main.clone(), place.clone());
+        let written = tokio::task::spawn_blocking(move || publish(&v, &m, &p, n, &before)).await??;
         let (spec, note, folder_s) = (spec.to_owned(), note.to_owned(), folder.display().to_string());
         let (files, probs) = (all.clone(), problems.clone());
         self.db(move |s| s.artifact_add(id, n, &spec, &note, &folder_s, &files, &probs, pages, &written))
             .await?;
+        let versions = self.read(move |s| s.artifact(id)).await?.versions;
+        tokio::task::spawn_blocking(move || file_earlier(&place, &versions)).await??;
         self.emit(crate::event::Event::Artifact { id });
         Ok(json!({
-            "artifact": id, "version": n, "kind": kind.as_str(), "title": title,
+            "artifact": id, "version": n, "kind": kind.as_str(), "title": title, "name": name,
             "files": main, "pages": pages, "problems": problems,
             "checked": if problems.is_empty() { "rendered and checked: no overflow, overlap or empty pages" } else { "rendered and checked: fix the problems listed" },
             // The card under the reply shows the thing itself; the reply only reports these facts.
@@ -483,8 +593,9 @@ impl Runtime {
             std::fs::rename(&from, &to)?;
             names.push(to.file_name().unwrap().to_string_lossy().into_owned());
         }
-        let title = format!("Run {}", chrono::Local::now().format("%Y-%m-%d %H.%M"));
-        let id = self.db(move |s| s.artifact_new(Kind::Run, &title, turn)).await?;
+        // Named after what it made ("Sales by month" from sales_by_month.png).
+        let name = crate::filing::first_name(Kind::Run, "", &Value::Null, &names);
+        let id = self.db(move |s| s.artifact_new_named(Kind::Run, &name, &name, None, turn)).await?;
         let report = json!({"files": names, "problems": [], "preview": [], "pages": 0});
         let kept = self.keep(id, 1, Kind::Run, "", "From code", &made, &report).await?;
         let _ = std::fs::remove_dir_all(&scratch);
@@ -493,13 +604,187 @@ impl Runtime {
         Ok(result)
     }
 
+    /// Where a made thing lives in the OSCAR folder: `Creations/<shelf>/<name>`.
+    pub fn made_folder(&self, kind: Kind, name: &str) -> Result<PathBuf> {
+        Ok(self.homes().creations()?.join(crate::filing::shelf(kind)).join(name))
+    }
+
     /// The owner's copy of a file in Creations.
     pub async fn creation_of(&self, id: i64, name: &str) -> Option<PathBuf> {
-        let title = self.read(move |s| Ok(s.artifact(id)?.title)).await.ok()?;
+        let a = self.read(move |s| s.artifact(id)).await.ok()?;
         let (_, written) = self.read(move |s| s.artifact_latest(id)).await.ok()?;
-        written.contains_key(name).then(|| {
-            self.homes().folder.join("Creations").join(crate::home::safe_name(&title)).join(name)
+        let folder = self.made_folder(a.kind, &a.name).ok()?;
+        written.contains_key(name).then(|| folder.join(name))
+    }
+
+    /// Every made thing, newest first, filed first if any are from before names.
+    pub async fn made(&self) -> Result<Vec<Artifact>> {
+        self.file_made().await?;
+        let ids = self.read(|s| s.artifacts_all()).await?;
+        let mut all = vec![];
+        for id in ids {
+            all.push(self.read(move |s| s.artifact(id)).await?);
+        }
+        Ok(all)
+    }
+
+    /// Renames a made thing: its name, its folder in Creations, and the files of every
+    /// version. Versions stay linked to it by number, not by name.
+    pub async fn rename_artifact(&self, id: i64, to: &str) -> Result<Artifact> {
+        let a = self.read(move |s| s.artifact(id)).await?;
+        let new = crate::filing::clean(to);
+        if new.is_empty() {
+            return Err(anyhow!("Give it a name with a letter or two in it."));
+        }
+        if new == a.name {
+            return Ok(a);
+        }
+        let kind = a.kind;
+        let n2 = new.clone();
+        if self.read(move |s| Ok(s.artifact_name_taken(kind, &n2, id))).await? {
+            return Err(anyhow!(
+                "Another {} is already called “{new}”.",
+                match kind { Kind::Deck => "deck", Kind::Doc => "document", Kind::Run => "made thing" }
+            ));
+        }
+        let (from, to) = (self.made_folder(kind, &a.name)?, self.made_folder(kind, &new)?);
+        let old = a.name.clone();
+        let (o, nn) = (old.clone(), new.clone());
+        let versions = tokio::task::spawn_blocking(move || -> Result<Vec<(i64, Vec<String>)>> {
+            // The kept versions' files, renamed where they lie.
+            let mut out = vec![];
+            for v in &a.versions {
+                let mut files: Vec<String> = v.files.iter().map(|f| if kind == Kind::Run { f.clone() } else { crate::filing::renamed(f, &o, &nn) }).collect();
+                for (f, t) in v.files.iter().zip(files.iter_mut()) {
+                    if f != t && std::fs::rename(Path::new(&v.folder).join(f), Path::new(&v.folder).join(&*t)).is_err() {
+                        *t = f.clone();
+                    }
+                }
+                files.extend(v.preview.iter().cloned());
+                out.push((v.n, files));
+            }
+            // The folder in Creations moves whole; its files and earlier versions follow.
+            if from.exists() {
+                std::fs::create_dir_all(to.parent().unwrap())?;
+                std::fs::rename(&from, &to)?;
+            }
+            if kind != Kind::Run {
+                rename_in(&to, &o, &nn)?;
+                if let Ok(dirs) = std::fs::read_dir(to.join(crate::filing::EARLIER)) {
+                    for d in dirs.flatten() {
+                        rename_in(&d.path(), &o, &nn)?;
+                    }
+                }
+            }
+            Ok(out)
         })
+        .await??;
+        let n3 = new.clone();
+        self.db(move |s| {
+            s.artifact_set_name(id, &n3)?;
+            for (n, files) in versions {
+                let written: BTreeMap<String, String> = s
+                    .artifact_written(id, n)?
+                    .into_iter()
+                    .map(|(f, sha)| (if kind == Kind::Run { f } else { crate::filing::renamed(&f, &old, &n3) }, sha))
+                    .collect();
+                s.artifact_set_files(id, n, &files, Some(&written))?;
+            }
+            Ok(())
+        })
+        .await?;
+        self.emit(crate::event::Event::Artifact { id });
+        self.read(move |s| s.artifact(id)).await
+    }
+
+    /// Files made things from before names: each gets its name, its kept files are renamed,
+    /// and its folder in Creations moves to its shelf. A copy there that matches what OSCAR
+    /// wrote is replaced by the named one; anything else (the owner's edits) moves along
+    /// under its own name. Safe to run again.
+    pub async fn file_made(&self) -> Result<usize> {
+        let ids = self.read(|s| s.artifacts_unfiled()).await?;
+        let creations = self.homes().creations()?;
+        for id in &ids {
+            let id = *id;
+            let a = self.read(move |s| s.artifact(id)).await?;
+            let (spec, _) = self.read(move |s| s.artifact_latest(id)).await.unwrap_or_default();
+            let spec: Value = serde_json::from_str(&spec).unwrap_or(Value::Null);
+            let files: Vec<String> = a.versions.last().map(|v| v.files.clone()).unwrap_or_default();
+            let base = if a.kind == Kind::Run {
+                crate::filing::first_name(Kind::Run, "", &Value::Null, &files)
+            } else {
+                crate::filing::first_name(a.kind, &a.title, &spec, &[])
+            };
+            let when = chrono::NaiveDateTime::parse_from_str(&a.created, "%Y-%m-%d %H:%M:%S")
+                .map(|t| chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(t, chrono::Utc).with_timezone(&chrono::Local).naive_local())
+                .unwrap_or_else(|_| chrono::Local::now().naive_local());
+            let hint = crate::filing::hint(&spec);
+            let kind = a.kind;
+            let name = self
+                .db(move |s| {
+                    let name = crate::filing::distinct(&base, hint.as_deref(), when, |t| s.artifact_name_taken(kind, t, id));
+                    s.artifact_set_name(id, &name)?;
+                    Ok(name)
+                })
+                .await?;
+            let place = self.made_folder(kind, &name)?;
+            let old_folder = creations.join(crate::home::safe_name(&a.title));
+            let versions = a.versions;
+            let last = versions.last().map(|v| v.n).unwrap_or(0);
+            let written_before = self.read(move |s| s.artifact_written(id, last)).await.unwrap_or_default();
+            let (nm, pl) = (name.clone(), place.clone());
+            let (renamed, written) = tokio::task::spawn_blocking(move || -> Result<(Vec<(i64, Vec<String>)>, BTreeMap<String, String>)> {
+                let mut out = vec![];
+                for v in &versions {
+                    let mut files = vec![];
+                    for f in &v.files {
+                        let to = if kind == Kind::Run { f.clone() } else { crate::filing::named(f, &nm) };
+                        let ok = to == *f || std::fs::rename(Path::new(&v.folder).join(f), Path::new(&v.folder).join(&to)).is_ok();
+                        files.push(if ok { to } else { f.clone() });
+                    }
+                    out.push((v.n, files));
+                }
+                // The old shared folder: OSCAR's own copies go (the named ones replace them);
+                // the owner's edits move along.
+                let shas: std::collections::BTreeSet<&String> = written_before.values().collect();
+                std::fs::create_dir_all(&pl)?;
+                if let Ok(entries) = std::fs::read_dir(&old_folder) {
+                    for e in entries.flatten() {
+                        let p = e.path();
+                        if !p.is_file() {
+                            continue;
+                        }
+                        let f = e.file_name().to_string_lossy().into_owned();
+                        if shas.contains(&sha(&p)) {
+                            std::fs::remove_file(&p)?; // OSCAR's copy, even one under "(2)"
+                        } else if written_before.contains_key(&f) {
+                            std::fs::rename(&p, free_name(&pl, &f))?; // the owner's edit
+                        }
+                        // Anything else belongs to another thing sharing the folder.
+                    }
+                    let _ = std::fs::remove_dir(&old_folder); // only once empty
+                }
+                let newest = versions.last().map(|v| (Path::new(&v.folder).to_owned(), out.last().unwrap().1.clone()));
+                let written = match newest {
+                    Some((dir, files)) => publish(&dir, &files, &pl, last, &BTreeMap::new())?,
+                    None => BTreeMap::new(),
+                };
+                Ok((out, written))
+            })
+            .await??;
+            self.db(move |s| {
+                for (n, files) in renamed {
+                    let preview: Vec<String> = s.artifact(id)?.versions.iter().find(|v| v.n == n).map(|v| v.preview.clone()).unwrap_or_default();
+                    let all: Vec<String> = files.into_iter().chain(preview).collect();
+                    s.artifact_set_files(id, n, &all, (n == last).then_some(&written))?;
+                }
+                Ok(())
+            })
+            .await?;
+            let versions = self.read(move |s| s.artifact(id)).await?.versions;
+            tokio::task::spawn_blocking(move || file_earlier(&place, &versions)).await??;
+        }
+        Ok(ids.len())
     }
     /// One of a version's files, for the panel.
     pub async fn artifact_file(&self, id: i64, n: i64, name: &str) -> Result<PathBuf> {
@@ -586,15 +871,18 @@ mod tests {
         let (v, c) = (dir.path().join("v"), dir.path().join("c"));
         std::fs::create_dir_all(&v).unwrap();
         std::fs::write(v.join("a.pdf"), b"one").unwrap();
-        let w1 = publish(&v, &["a.pdf".into()], &c, "Plan", &BTreeMap::new()).unwrap();
+        let c = c.join("Plan");
+        let w1 = publish(&v, &["a.pdf".into()], &c, 1, &BTreeMap::new()).unwrap();
         std::fs::write(v.join("a.pdf"), b"two").unwrap();
-        let w2 = publish(&v, &["a.pdf".into()], &c, "Plan", &w1).unwrap();
-        assert_eq!(std::fs::read(c.join("Plan/a.pdf")).unwrap(), b"two");
-        // The owner edits it; the next version goes beside it.
-        std::fs::write(c.join("Plan/a.pdf"), b"mine").unwrap();
+        let w2 = publish(&v, &["a.pdf".into()], &c, 2, &w1).unwrap();
+        assert_eq!(std::fs::read(c.join("a.pdf")).unwrap(), b"two");
+        // The owner edits it; the next version goes beside it, named for its version.
+        std::fs::write(c.join("a.pdf"), b"mine").unwrap();
         std::fs::write(v.join("a.pdf"), b"three").unwrap();
-        publish(&v, &["a.pdf".into()], &c, "Plan", &w2).unwrap();
-        assert_eq!(std::fs::read(c.join("Plan/a.pdf")).unwrap(), b"mine");
-        assert_eq!(std::fs::read_dir(c.join("Plan")).unwrap().count(), 2);
+        let w3 = publish(&v, &["a.pdf".into()], &c, 3, &w2).unwrap();
+        assert_eq!(std::fs::read(c.join("a.pdf")).unwrap(), b"mine");
+        assert_eq!(std::fs::read(c.join("a v3.pdf")).unwrap(), b"three");
+        assert!(w3.contains_key("a v3.pdf"));
+        assert_eq!(std::fs::read_dir(&c).unwrap().count(), 2);
     }
 }

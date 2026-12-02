@@ -29,9 +29,9 @@
 {#if made.length}
   <div class="made">
     {#each made as a (a.id)}
-      <button class="card" class:on={app.sheet?.id === a.id} onclick={() => app.openSheet(a.id)} title="Open {a.title}">
+      <button class="card" class:on={app.sheet?.id === a.id} onclick={() => app.openSheet(a.id)} title="Open {a.name}">
         <span class="cover" class:deck={a.kind === "deck"}>{#if covers[a.id]}<img src={covers[a.id]} alt="" />{/if}</span>
-        <span class="text"><b>{a.title}</b><span>{what(a)}</span></span>
+        <span class="text"><b>{a.name}</b><span>{what(a)}</span></span>
         <span class="mono v">v{a.versions.at(-1)?.n}</span>
       </button>
     {/each}
