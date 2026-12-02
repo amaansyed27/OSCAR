@@ -506,7 +506,8 @@
   .lh h3 { display: flex; align-items: baseline; gap: 9px; margin: 0; }
   .lh h3 .dot { align-self: center; }
   .lh h3 small { font-size: 12.5px; color: var(--ink-3); font-weight: 400; }
-  .neur { display: grid; gap: 5px; width: 320px; }
+  .neur { display: grid; gap: 5px; width: max-content; min-width: 320px; }
+  .neur small { white-space: nowrap; }
   .tbl { display: grid; }
   .tr { display: grid; grid-template-columns: minmax(150px, 1.3fr) repeat(4, minmax(100px, 1fr)); align-items: center; gap: 18px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--rule); font-size: 13px; }
   .tbl.cf .tr { grid-template-columns: minmax(150px, 1.3fr) repeat(3, minmax(100px, 1fr)); }
