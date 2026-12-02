@@ -91,6 +91,9 @@ pub struct Message {
     /// "edit" (an edit or a regeneration) or "branch".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub superseded_kind: Option<String>,
+    /// The chat it belongs to: 0 is home, others sit in a project.
+    #[serde(default)]
+    pub chat: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]

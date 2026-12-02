@@ -229,12 +229,13 @@ impl Store {
     }
     /// The latest things made, newest first, with their parts, so a later turn can name one
     /// to change ("make slide 3 a quote") without the owner knowing its number.
-    pub fn artifacts_recent(&self, limit: usize) -> Result<Vec<Value>> {
+    /// The newest made things, those made in `chat` first, with their parts.
+    pub fn artifacts_recent(&self, chat: i64, limit: usize) -> Result<Vec<Value>> {
         let mut q = self.db.prepare(
-            "SELECT a.id,a.kind,COALESCE(a.name,a.title),v.n,v.spec FROM artifacts a JOIN artifact_versions v ON v.artifact=a.id AND v.n=(SELECT MAX(n) FROM artifact_versions WHERE artifact=a.id) ORDER BY a.id DESC LIMIT ?",
+            "SELECT a.id,a.kind,COALESCE(a.name,a.title),v.n,v.spec FROM artifacts a JOIN artifact_versions v ON v.artifact=a.id AND v.n=(SELECT MAX(n) FROM artifact_versions WHERE artifact=a.id) ORDER BY COALESCE((SELECT chat FROM messages WHERE id=a.turn),-1)=? DESC, a.id DESC LIMIT ?",
         )?;
         let rows = q
-            .query_map([limit as i64], |r| {
+            .query_map(params![chat, limit as i64], |r| {
                 let spec: String = r.get(4)?;
                 let spec: Value = serde_json::from_str(&spec).unwrap_or(Value::Null);
                 let part = |key: &str, name: &str| -> Vec<String> {
@@ -252,6 +253,38 @@ impl Store {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+    /// Which made thing a change means when the model names none: the one open in the
+    /// panel, else the newest of the right kind made in this chat, else the newest of that
+    /// kind anywhere. None only when nothing fits.
+    pub fn artifact_for(&self, part: &str, chat: i64, open: Option<i64>) -> Result<Option<i64>> {
+        let part = part.trim().to_lowercase();
+        let kind = if part.contains("slide") {
+            Some(Kind::Deck)
+        } else if part.contains("section") {
+            Some(Kind::Doc)
+        } else {
+            None
+        };
+        let fits = |id: i64| -> Result<bool> {
+            let a = self.artifact(id)?;
+            Ok(matches!(a.kind, Kind::Deck | Kind::Doc) && kind.is_none_or(|k| a.kind == k))
+        };
+        if let Some(id) = open {
+            if self.artifact(id).is_ok() && fits(id)? {
+                return Ok(Some(id));
+            }
+        }
+        // A kind it could be: the part's, or either wizard's.
+        let (k1, k2) = match kind {
+            Some(k) => (k.as_str(), k.as_str()),
+            None => (Kind::Deck.as_str(), Kind::Doc.as_str()),
+        };
+        self.row(
+            "SELECT a.id FROM artifacts a WHERE a.kind IN (?,?) ORDER BY COALESCE((SELECT chat FROM messages WHERE id=a.turn),-1)=? DESC, a.id DESC LIMIT 1",
+            params![k1, k2, chat],
+            |r| r.get(0),
+        )
     }
     /// The same kind and title already made in this reply, if any.
     pub fn artifact_in_turn(&self, kind: Kind, title: &str, turn: Option<i64>) -> Result<Option<i64>> {
@@ -852,7 +885,7 @@ mod tests {
         s.artifact_add(deck, 2, &v2.to_string(), "", "f", &[], &[], 3, &BTreeMap::new()).unwrap();
         let doc = s.artifact_new(Kind::Doc, "Herbs", None).unwrap();
         s.artifact_add(doc, 1, &json!({"sections": [{"heading": "Pots"}]}).to_string(), "", "f", &[], &[], 1, &BTreeMap::new()).unwrap();
-        let made = s.artifacts_recent(5).unwrap();
+        let made = s.artifacts_recent(0, 5).unwrap();
         assert_eq!(made[0]["artifact"], doc);
         assert_eq!(made[0]["parts"], json!(["section 1: Pots"]));
         assert_eq!(made[1]["version"], 2);

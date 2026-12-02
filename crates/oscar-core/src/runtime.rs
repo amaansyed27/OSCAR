@@ -179,6 +179,12 @@ impl Runtime {
     ) -> Result<T> {
         with(self.reader.clone(), f).await
     }
+    /// Changes projects or chats, tells surfaces, and returns the sidebar's new view.
+    async fn projects_after(&self, f: impl FnOnce(&Store) -> Result<()> + Send + 'static) -> Result<Value> {
+        self.db(f).await?;
+        self.emit(Event::Projects);
+        output(self.read(|s| s.projects_view()).await?)
+    }
     pub(crate) fn reader_store(&self) -> Arc<Mutex<Store>> {
         self.reader.clone()
     }
@@ -585,6 +591,23 @@ impl Runtime {
             }
             Action::Made => output(self.made().await?),
             Action::RenameArtifact(r) => output(self.rename_artifact(r.artifact, &r.name).await?),
+            Action::Projects => output(self.read(|s| s.projects_view()).await?),
+            Action::ArchivedProjects(_) => output(self.read(|s| s.projects(true)).await?),
+            Action::CreateProject(name) => self.projects_after(move |s| s.create_project(&name).map(drop)).await,
+            Action::RenameProject(n) => self.projects_after(move |s| s.rename_project(n.id, &n.name)).await,
+            Action::ArchiveProject(a) => self.projects_after(move |s| s.archive_project(a.id, a.archived)).await,
+            Action::Chats(project) => output(self.read(move |s| s.chats(project, false)).await?),
+            Action::OpenChat(id) => self.projects_after(move |s| s.open_chat(id)).await,
+            Action::NewChat(project) => self.projects_after(move |s| s.new_chat(project).map(drop)).await,
+            Action::RenameChat(n) => self.projects_after(move |s| s.rename_chat(n.id, &n.name)).await,
+            Action::ArchiveChat(a) => self.projects_after(move |s| s.archive_chat(a.id, a.archived)).await,
+            Action::MoveChat(m) => self.projects_after(move |s| s.move_chat(m.chat, m.project)).await,
+            Action::MoveHomeTail(m) => {
+                if self.answering() {
+                    return Err(anyhow!("Wait for the reply to finish, then move it."));
+                }
+                self.projects_after(move |s| s.move_home_tail(m.from, m.project).map(drop)).await
+            }
             Action::ArtifactFile(f) => {
                 let path = self.artifact_file(f.artifact, f.version, &f.file).await?;
                 let bytes = tokio::task::spawn_blocking(move || std::fs::read(path)).await??;

@@ -75,12 +75,12 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "revise_artifact".into(),
-            description: "Change one part of a document or deck OSCAR made, keeping everything else exactly as it was; it becomes a new version. Use it for any change to something already made (\"make slide 3 a quote\"), never make it again. Its artifact number is under made in the evidence; when the owner does not say which, it is the newest. Parts: title, subtitle, theme, slide N, section N, new slide N, new section N. Give the whole new part; null removes it.".into(),
+            description: "Change one part of a document or deck OSCAR made, keeping everything else exactly as it was; it becomes a new version. Use it for any change to something already made (\"make slide 3 a quote\"), never make it again, and never ask the owner which one or for a number: leave artifact out and it is the one open beside the chat, else the newest made here. Give artifact only when the owner names another one under made in the evidence. Parts: title, subtitle, theme, slide N, section N, new slide N, new section N. Give the whole new part; null removes it.".into(),
             parameters: json!({"type": "object", "properties": {
-                "artifact": {"type": "integer", "description": "the artifact number from made in the evidence, or that a make tool returned"},
+                "artifact": {"type": "integer", "description": "only when the owner means another made thing than the newest: its number from made in the evidence"},
                 "part": {"type": "string"},
                 "replacement": {"description": "the new slide or section object, or a string for title, subtitle or theme"}
-            }, "required": ["artifact", "part", "replacement"]}),
+            }, "required": ["part", "replacement"]}),
         },
     ]
 }
@@ -97,7 +97,8 @@ struct RunCode {
 
 #[derive(Deserialize)]
 struct Revise {
-    artifact: i64,
+    #[serde(default)]
+    artifact: Option<i64>,
     part: String,
     #[serde(default)]
     replacement: Value,
@@ -166,10 +167,22 @@ impl Runtime {
                 }
             }
             "revise_artifact" => match serde_json::from_str::<Revise>(arguments) {
-                Ok(a) => (
-                    format!("Changed {} of #{}", crate::text::truncate(&a.part, 30), a.artifact),
-                    self.revise_artifact(a.artifact, &a.part, a.replacement, cancel).await,
-                ),
+                Ok(a) => {
+                    let (part, chat, open) = (a.part.clone(), intake.chat, intake.open_artifact);
+                    let picked = match a.artifact {
+                        Some(id) => Ok(Some(id)),
+                        None => self.read(move |s| s.artifact_for(&part, chat, open)).await,
+                    };
+                    let id = match picked {
+                        Ok(Some(id)) => id,
+                        Ok(None) => return ("Changed a file".into(), Err(anyhow!("Nothing OSCAR made fits that change yet. Ask the owner what to make first."))),
+                        Err(e) => return ("Changed a file".into(), Err(e)),
+                    };
+                    (
+                        format!("Changed {} of #{id}", crate::text::truncate(&a.part, 30)),
+                        self.revise_artifact(id, &a.part, a.replacement, cancel).await,
+                    )
+                }
                 Err(e) => ("Changed a file".into(), Err(e.into())),
             },
             other => (other.into(), Err(anyhow!("There is no tool called {other}."))),

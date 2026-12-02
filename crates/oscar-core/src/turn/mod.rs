@@ -39,6 +39,10 @@ pub(crate) struct Intake {
     pub origin: Option<String>,
     /// A model chosen for this message only (regenerate with another model).
     pub model: Option<String>,
+    /// The made thing open in the panel when it was sent.
+    pub open_artifact: Option<i64>,
+    /// The chat it was sent in (0 is home).
+    pub chat: i64,
 }
 
 /// What kind of work this is and which models may do it.

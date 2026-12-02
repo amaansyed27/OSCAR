@@ -1,6 +1,7 @@
 //! Local storage. One SQLite file holds the whole relationship.
 mod automations;
 mod canvas;
+mod chats;
 mod episodes;
 mod memories;
 mod messages;
@@ -12,6 +13,7 @@ mod vectors;
 
 pub use automations::Finish;
 pub use canvas::{Canvas, Version};
+pub use chats::{Chat, Project};
 pub use episodes::{Episode, Extract};
 pub use memories::NewMemory;
 pub use settings::{Recall, Settings};
@@ -112,7 +114,7 @@ impl Store {
     /// Reset Working Context. Original history and personal memory stay.
     pub fn reset_context(&self) -> Result<()> {
         self.transaction(|| {
-            self.set("context_start", self.next_message_id()?)?;
+            self.set(&self.chat_key("context_start"), self.next_message_id()?)?;
             self.db
                 .execute("UPDATE tasks SET state=?", [WorkState::Cleared])?;
             Ok(())
@@ -121,7 +123,7 @@ impl Store {
     /// Clear Chat. Visual only.
     pub fn clear_display(&self) -> Result<i64> {
         let boundary = self.next_message_id()?;
-        self.set("display_start", boundary)?;
+        self.set(&self.chat_key("display_start"), boundary)?;
         Ok(boundary)
     }
 }

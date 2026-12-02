@@ -11,6 +11,8 @@ pub enum Event {
     StreamStart {
         id: i64,
         user: i64,
+        /// The chat it streams into, so a surface showing another chat can leave it be.
+        chat: i64,
     },
     Delta {
         id: i64,
@@ -32,6 +34,8 @@ pub enum Event {
         assistant: Message,
     },
     Memory,
+    /// Projects or the open chat changed; the sidebar reads them again.
+    Projects,
     /// An artifact was made or got a new version.
     Artifact {
         id: i64,

@@ -36,6 +36,10 @@ impl Store {
         // Slice 07: a made thing's own name (empty until it is filed) and its project (Slice 08).
         self.add_column("artifacts", "name", "TEXT")?;
         self.add_column("artifacts", "project", "TEXT")?;
+        // Slice 08: every message belongs to a chat (0 is home); automations to a project.
+        self.add_column("messages", "chat", "INTEGER NOT NULL DEFAULT 0")?;
+        self.db.execute_batch("CREATE INDEX IF NOT EXISTS message_chat ON messages(chat,id)")?;
+        self.add_column("automations", "project", "INTEGER")?;
         self.fold_fallbacks()?;
         if version < VERSION {
             self.transaction(|| {

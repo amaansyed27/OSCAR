@@ -92,6 +92,24 @@ pub enum Action {
     /// A made thing's new name: its files and its folder in Creations follow.
     RenameArtifact(RenameArtifact),
 
+    // Projects and chats (Slice 08). Chat 0 is home.
+    /// Projects, the open chat, and the open chat's project's chats.
+    Projects,
+    #[serde(deserialize_with = "or_default")]
+    ArchivedProjects(Option<bool>),
+    CreateProject(String),
+    RenameProject(Named),
+    ArchiveProject(Archive),
+    /// A project's chats (None: the loose ones).
+    Chats(Option<i64>),
+    OpenChat(i64),
+    NewChat(Option<i64>),
+    RenameChat(Named),
+    ArchiveChat(Archive),
+    MoveChat(MoveChat),
+    /// Home talk from a message on becomes a new chat in a project.
+    MoveHomeTail(MoveHomeTail),
+
     // Attachments
     ImportAttachment(ImportAttachment),
     AttachmentInfo(String),
@@ -327,12 +345,20 @@ pub struct SendMessage {
     /// A reply on an automation's page: a turn about that automation, out of chat context.
     #[serde(default)]
     pub automation: Option<i64>,
+    /// The chat it is sent in (0 is home). None keeps the open one.
+    #[serde(default)]
+    pub chat: Option<i64>,
+    /// The made thing open in the panel, so "make slide 3 a quote" knows which.
+    #[serde(default)]
+    pub open_artifact: Option<i64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct HistoryQuery {
     pub visible: bool,
+    /// One chat only (the conversation view); none searches every chat.
+    pub chat: Option<i64>,
     pub search: String,
     pub before: Option<i64>,
     pub after: Option<i64>,
@@ -572,4 +598,32 @@ pub struct ArtifactFile {
     pub artifact: i64,
     pub version: i64,
     pub file: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Named {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Archive {
+    pub id: i64,
+    #[serde(default = "yes")]
+    pub archived: bool,
+}
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MoveChat {
+    pub chat: i64,
+    pub project: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MoveHomeTail {
+    pub from: i64,
+    pub project: i64,
 }

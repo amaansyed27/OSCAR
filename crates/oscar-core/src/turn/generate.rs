@@ -30,20 +30,26 @@ impl Runtime {
         reply: &mut Option<(i64, String)>,
     ) -> Result<Draft> {
         let origin = intake.origin.clone();
-        let id = self
+        let user = intake.id;
+        let (id, chat) = self
             .db(move |s| {
-                s.add_with_origin(
+                let id = s.add_with_origin(
                     Role::Assistant,
                     "",
                     MessageStatus::Pending,
                     origin.as_deref(),
-                )
+                )?;
+                // The reply stays in its message's chat, even if another was opened since.
+                let chat = s.message(user)?.chat;
+                s.db.execute("UPDATE messages SET chat=? WHERE id=?", [chat, id])?;
+                Ok((id, chat))
             })
             .await?;
         *reply = Some((id, String::new()));
         self.emit(Event::StreamStart {
             id,
             user: intake.id,
+            chat,
         });
         let web = self.web_reach().await;
         let mut offered = harness::offered(intake, plan, gathered, web);

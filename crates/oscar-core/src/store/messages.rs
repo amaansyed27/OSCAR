@@ -1,11 +1,11 @@
 //! The archive: every original turn, searchable and never rewritten.
-use super::Store;
+use super::{chats::chat_key, Store};
 use crate::{action::HistoryQuery, domain::*, text::fts};
 use anyhow::{anyhow, Result};
 use rusqlite::{params, OptionalExtension, Row, ToSql};
 use serde::Serialize;
 
-const COLUMNS: &str = "m.id,m.role,m.content,m.created,m.status,m.origin,(SELECT replaced_by FROM superseded x WHERE x.message=m.id),(SELECT kind FROM superseded x WHERE x.message=m.id)";
+const COLUMNS: &str = "m.id,m.role,m.content,m.created,m.status,m.origin,(SELECT replaced_by FROM superseded x WHERE x.message=m.id),(SELECT kind FROM superseded x WHERE x.message=m.id),m.chat";
 /// Messages that chat context reads: complete, the owner's or OSCAR's replies (not its own
 /// posts or asides), and not set aside.
 pub(crate) const IN_CONTEXT: &str = "m.status='complete' AND COALESCE(m.origin,'')='' AND m.id NOT IN (SELECT message FROM superseded)";
@@ -23,6 +23,7 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         attachments: vec![],
         superseded_by: r.get(6)?,
         superseded_kind: r.get(7)?,
+        chat: r.get(8)?,
     })
 }
 
@@ -31,8 +32,8 @@ impl Store {
     /// `by`: the edit that replaced them, or the reply a branch carries on from.
     pub fn supersede_from(&self, from: i64, by: i64, kind: &str) -> Result<usize> {
         Ok(self.db.execute(
-            "INSERT OR IGNORE INTO superseded(message,replaced_by,kind) SELECT id,?,? FROM messages WHERE id>=? AND id<>? AND COALESCE(origin,'') NOT LIKE 'automation%'",
-            params![by, kind, from, by],
+            "INSERT OR IGNORE INTO superseded(message,replaced_by,kind) SELECT id,?,? FROM messages WHERE id>=? AND id<>? AND COALESCE(origin,'') NOT LIKE 'automation%' AND chat=(SELECT chat FROM messages WHERE id=?)",
+            params![by, kind, from, by, by],
         )?)
     }
     /// Brings back the group keyed by `by`, and sets aside the line that took its place, so
@@ -51,8 +52,8 @@ impl Store {
             // on, or everything after the reply a branch carried on from.
             let from = if kind == "branch" { by + 1 } else { first.min(by) };
             let current: Vec<i64> = self.ids(
-                "SELECT id FROM messages WHERE id>=? AND COALESCE(origin,'') NOT LIKE 'automation%' AND id NOT IN (SELECT message FROM superseded) ORDER BY id",
-                [from],
+                "SELECT id FROM messages WHERE id>=? AND COALESCE(origin,'') NOT LIKE 'automation%' AND id NOT IN (SELECT message FROM superseded) AND chat=(SELECT chat FROM messages WHERE id=?) ORDER BY id",
+                [from, by],
             )?;
             let restored = self
                 .db
@@ -77,10 +78,10 @@ impl Store {
     /// The conversation as the window shows it (from Clear view on, nothing set aside), as
     /// Markdown. Asides and OSCAR's own posts are marked.
     pub fn export_markdown(&self) -> Result<String> {
-        let start: i64 = self.value("display_start", 0);
+        let start: i64 = self.value(&self.chat_key("display_start"), 0);
         let rows = self.messages_where(
-            "WHERE m.id>=? AND m.status='complete' AND m.content!='' AND m.id NOT IN (SELECT message FROM superseded) ORDER BY m.id",
-            [start],
+            "WHERE m.id>=? AND m.chat=? AND m.status='complete' AND m.content!='' AND m.id NOT IN (SELECT message FROM superseded) ORDER BY m.id",
+            [start, self.chat()],
         )?;
         let mut out = String::from(
             "# OSCAR conversation
@@ -114,16 +115,18 @@ impl Store {
         status: MessageStatus,
         origin: Option<&str>,
     ) -> Result<i64> {
+        // OSCAR's own posts (automation runs) land at home; the rest in the open chat.
+        let chat = if origin.is_some_and(|o| o.starts_with("automation") && !o.ends_with(":reply")) { 0 } else { self.chat() };
         self.db.execute(
-            "INSERT INTO messages(role,content,status,origin) VALUES(?,?,?,?)",
-            params![role, content, status, origin],
+            "INSERT INTO messages(role,content,status,origin,chat) VALUES(?,?,?,?,?)",
+            params![role, content, status, origin, chat],
         )?;
         Ok(self.db.last_insert_rowid())
     }
     pub fn add(&self, role: Role, content: &str, status: MessageStatus) -> Result<i64> {
         self.db.execute(
-            "INSERT INTO messages(role,content,status) VALUES(?,?,?)",
-            params![role, content, status],
+            "INSERT INTO messages(role,content,status,chat) VALUES(?,?,?,?)",
+            params![role, content, status, self.chat()],
         )?;
         Ok(self.db.last_insert_rowid())
     }
@@ -189,13 +192,13 @@ impl Store {
     /// OSCAR's own posts, nothing set aside.
     pub fn around_in_context(&self, id: i64, limit: i64) -> Result<Vec<Message>> {
         let mut rows = self.messages_where(
-            &format!("WHERE m.id<=? AND {IN_CONTEXT} ORDER BY m.id DESC LIMIT ?"),
-            [id, limit],
+            &format!("WHERE m.id<=? AND {IN_CONTEXT} AND m.chat=(SELECT chat FROM messages WHERE id=?) ORDER BY m.id DESC LIMIT ?"),
+            [id, id, limit],
         )?;
         rows.reverse();
         rows.extend(self.messages_where(
-            &format!("WHERE m.id>? AND {IN_CONTEXT} ORDER BY m.id LIMIT ?"),
-            [id, limit],
+            &format!("WHERE m.id>? AND {IN_CONTEXT} AND m.chat=(SELECT chat FROM messages WHERE id=?) ORDER BY m.id LIMIT ?"),
+            [id, id, limit],
         )?);
         Ok(rows)
     }
@@ -213,10 +216,10 @@ impl Store {
     /// Chat context. Items OSCAR posted on its own (automation reports) are left out: they
     /// may restate untrusted page or tool text, and chat must not take it as its own words.
     pub fn recent(&self, limit: i64) -> Result<Vec<Message>> {
-        let start: i64 = self.value("context_start", 0);
+        let start: i64 = self.value(&self.chat_key("context_start"), 0);
         self.messages_where(
-            &format!("WHERE m.id>=? AND {IN_CONTEXT} ORDER BY m.id DESC LIMIT ?"),
-            [start, limit],
+            &format!("WHERE m.id>=? AND m.chat=? AND {IN_CONTEXT} ORDER BY m.id DESC LIMIT ?"),
+            [start, self.chat(), limit],
         )
     }
     pub fn history(&self, query: &HistoryQuery) -> Result<Vec<Message>> {
@@ -226,14 +229,17 @@ impl Store {
         }
         let before = query.before.unwrap_or(i64::MAX);
         let mut after = query.after.unwrap_or(0);
-        if query.visible {
-            after = after.max(self.value("display_start", 0) - 1);
+        // The conversation view reads one chat; History searches them all.
+        let chat = if query.visible { Some(query.chat.unwrap_or_else(|| self.chat())) } else { query.chat };
+        if let Some(c) = chat {
+            after = after.max(self.value(&chat_key("display_start", c), 0) - 1);
         }
+        let chat = chat.unwrap_or(-1);
         let from = day(&query.from, false)?.unwrap_or_else(|| "0000".into());
         let to = day(&query.to, true)?.unwrap_or_else(|| "9999".into());
         let ranked = query.sort == "relevance" && !words.is_empty();
-        let filters = "m.id<? AND m.id>? AND m.created>=? AND m.created<=? AND (m.role!='assistant' OR m.content!='')";
-        let mut args: Vec<&dyn ToSql> = vec![&before, &after, &from, &to];
+        let filters = "m.id<? AND m.id>? AND m.created>=? AND m.created<=? AND (m.role!='assistant' OR m.content!='') AND (?<0 OR m.chat=?)";
+        let mut args: Vec<&dyn ToSql> = vec![&before, &after, &from, &to, &chat, &chat];
         let mut rows = if words.is_empty() {
             self.rows(
                 &format!(
@@ -255,7 +261,7 @@ impl Store {
             self.rows(
                 &format!("SELECT {COLUMNS},f.rank FROM history_fts f JOIN messages m ON m.id=f.rowid WHERE history_fts MATCH ? AND {filters} {page} ORDER BY {order} m.id DESC LIMIT 50"),
                 args.as_slice(),
-                |r| Ok(Message { score: r.get(8)?, ..message(r)? }),
+                |r| Ok(Message { score: r.get(9)?, ..message(r)? }),
             )?
         };
         if !ranked {

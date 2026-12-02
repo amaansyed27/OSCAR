@@ -144,10 +144,12 @@ impl Store {
     }
     /// The newest compacted points, so the conversation continues across the boundary.
     pub fn latest_extracts(&self, limit: i64) -> Result<Vec<Extract>> {
-        let start: i64 = self.value("context_start", 0);
+        let start: i64 = self.value(&self.chat_key("context_start"), 0);
+        // Episodes are cut by id across chats (one memory); continuity reads the ones that
+        // hold this chat's talk.
         self.rows(
-            "SELECT i.kind,i.text,i.sources FROM episode_items i JOIN episodes e ON e.id=i.episode WHERE e.last>=? ORDER BY e.id DESC, i.id DESC LIMIT ?",
-            [start, limit],
+            "SELECT i.kind,i.text,i.sources FROM episode_items i JOIN episodes e ON e.id=i.episode WHERE e.last>=? AND EXISTS(SELECT 1 FROM messages x WHERE x.id BETWEEN e.first AND e.last AND x.chat=?) ORDER BY e.id DESC, i.id DESC LIMIT ?",
+            [start, self.chat(), limit],
             extract,
         )
     }

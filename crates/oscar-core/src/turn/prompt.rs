@@ -69,7 +69,8 @@ impl Runtime {
         // With the making tools, the things made lately and their parts, so "make slide 3 a
         // quote" in a later turn can name the artifact without asking the owner for a number.
         if super::making::wants_making(&intake.text) {
-            let made = self.read(|s| s.artifacts_recent(5)).await?;
+            let chat = intake.chat;
+            let made = self.read(move |s| s.artifacts_recent(chat, 5)).await?;
             if !made.is_empty() {
                 evidence["made"] = json!(made);
             }

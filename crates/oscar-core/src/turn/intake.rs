@@ -22,6 +22,7 @@ impl Runtime {
             ));
         }
         let request_model = request.model.clone();
+        let open_artifact = request.open_artifact;
         let (user, attachments) = self
             .db(move |s| {
                 s.transaction(|| {
@@ -72,6 +73,12 @@ impl Runtime {
                         .aside
                         .map(|a| format!("aside:{a}"))
                         .or_else(|| request.automation.map(|a| format!("automation:{a}:reply")));
+                    // Sending in a chat opens it; the reply and its context follow it there.
+                    if let Some(chat) = request.chat {
+                        if chat != s.chat() {
+                            s.open_chat(chat)?;
+                        }
+                    }
                     let id = s.add_with_origin(
                         Role::User,
                         &request.text,
@@ -100,6 +107,8 @@ impl Runtime {
             started,
             origin: user.origin.clone(),
             model: request_model,
+            open_artifact,
+            chat: user.chat,
         };
         self.emit(Event::Submitted { user });
         Ok(intake)

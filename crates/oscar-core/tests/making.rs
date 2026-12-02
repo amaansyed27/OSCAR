@@ -125,3 +125,57 @@ async fn plain_chat_is_not_offered_the_making_tools() {
     let first = fixture.requests.lock().unwrap().iter().find(|r| r["stream"] == true).cloned().unwrap();
     assert!(!offered(&first).iter().any(|t| t == "make_deck" || t == "run_code"));
 }
+
+/// The owner's "make slide 3 a quote" bug: the model must not need a number. Unnamed, a
+/// change goes to the thing open in the panel, else the newest of its kind made in this chat.
+#[tokio::test]
+async fn a_change_with_no_number_finds_the_thing_meant() {
+    let fixture = Fixture::new(|request| {
+        if request["stream"] != true {
+            return "{}".into();
+        }
+        let asked = request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|m| m["role"] == "user")
+            .and_then(|m| m["content"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        if !results(request).is_empty() {
+            return "Done.".into();
+        }
+        if let Some(title) = asked.strip_prefix("Make a deck called ") {
+            return call("make_deck", json!({"title": title, "slides": [{"layout": "title", "title": title}, {"layout": "points", "title": "Why", "points": ["a"]}, {"layout": "closing", "title": "Thanks"}]}));
+        }
+        if asked.contains("section") {
+            return call("revise_artifact", json!({"part": "section 1", "replacement": {"heading": "New"}}));
+        }
+        call("revise_artifact", json!({"part": "slide 2", "replacement": {"layout": "quote", "quote": "Less is more"}}))
+    });
+    let rt = fixture.runtime();
+    rt.set_runner(fake_deck(&[]));
+    let quote = |r: &oscar_core::runtime::Runtime, id: i64| {
+        let (spec, _) = r.store.lock().unwrap().artifact_latest(id).unwrap();
+        serde_json::from_str::<Value>(&spec).unwrap()["slides"][1]["quote"].as_str().unwrap_or("").to_owned()
+    };
+    // Home makes Plan (1). A project chat makes Trip (2), the newest overall.
+    rt.send(say("Make a deck called Plan")).await.unwrap();
+    let view = rt.act(Action::decode("createProject", json!("Goa")).unwrap()).await.unwrap();
+    let goa_chat = view["chat"].as_i64().unwrap();
+    rt.send(say("Make a deck called Trip")).await.unwrap();
+    // Back home, "make slide 2 a quote" changes Plan, made here, not the newer Trip.
+    rt.send(SendMessage { chat: Some(0), ..say("make slide 2 a quote") }).await.unwrap();
+    assert_eq!(quote(&rt, 1), "Less is more");
+    assert_eq!(quote(&rt, 2), "");
+    // With Trip open in the panel, the same words change Trip.
+    rt.send(SendMessage { chat: Some(0), open_artifact: Some(2), ..say("make slide 2 a quote") }).await.unwrap();
+    assert_eq!(quote(&rt, 2), "Less is more");
+    // Nothing of the kind made: the tool says so, nothing changes, no number is asked for.
+    rt.send(SendMessage { chat: Some(goa_chat), ..say("change section 1") }).await.unwrap();
+    let last = fixture.requests.lock().unwrap().iter().rev().find(|r| r["stream"] == true && !results(r).is_empty()).cloned().unwrap();
+    assert!(results(&last)[0].contains("Nothing OSCAR made fits"), "{:?}", results(&last));
+    let versions = rt.act(Action::decode("artifact", json!(1)).unwrap()).await.unwrap();
+    assert_eq!(versions["versions"].as_array().unwrap().len(), 2);
+}
