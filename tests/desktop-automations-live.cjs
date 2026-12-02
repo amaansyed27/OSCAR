@@ -88,7 +88,7 @@ async function open(args = []) {
     return runs(id);
   };
   const go = async (where) => {
-    await s.page.locator(`.rail .item:has(> .label:text-is("${where}"))`).click();
+    await s.page.locator(`.rail [data-place="${where}"] >> visible=true`).click();
     await s.page.waitForTimeout(600);
   };
   const ids = [];
@@ -167,7 +167,7 @@ async function open(args = []) {
       await s.core("saveMcpServer", { server: { name: "fake", transport: { kind: "stdio", command: "node", args: [fake], env: { FAKE_LOG: fakeLog } }, timeoutSeconds: 10 }, secrets: [] });
       const t = await save(name, "Delete the note named old with the delete_note tool, then say what you did.", { kind: "schedule", cron: "0 9 * * *" });
       ids.push(t.id);
-      await go("Conversation");
+      await go("Home");
       const ask = s.page.locator('[role="alertdialog"]');
       const attempt = async (answer) => {
         const shown = (await runs(t.id)).length;

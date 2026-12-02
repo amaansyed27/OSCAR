@@ -90,7 +90,7 @@ const shot = async (page, name) => {
     }
     throw new Error(`timed out waiting for ${what}`);
   };
-  const rail = (label) => page.locator(`.rail .item:has(> .label:text-is("${label}"))`).click();
+  const rail = (label) => page.locator(`.rail [data-place="${label}"] >> visible=true`).click();
   const automations = async () => {
     await rail("Automations");
     // The list's title opens the overview; with none yet there is no list at all.
@@ -103,7 +103,7 @@ const shot = async (page, name) => {
   };
   let replies = 0;
   const say = async (text) => {
-    await rail("Conversation");
+    await rail("Home");
     await page.locator(".conversation").waitFor();
     replies = await page.locator(".turn .reply").count();
     await page.locator("textarea").fill(text);
@@ -171,7 +171,7 @@ const shot = async (page, name) => {
       await run.locator(".meta").click();
       await run.locator("dl", { hasText: "Requests" }).waitFor();
       await shot(page, "history-light");
-      await rail("Conversation");
+      await rail("Home");
       const item = page.locator(".initiated", { hasText: "related-work chapter" });
       await item.waitFor();
       await item.getByRole("button", { name: "Open the run" }).click();
@@ -253,7 +253,7 @@ const shot = async (page, name) => {
     });
 
     await check("a reply on an automation's page answers there and stays out of the main chat", async () => {
-      await rail("Conversation");
+      await rail("Home");
       await page.locator(".conversation").waitFor();
       const inChat = await page.locator(".turn").count();
       await automations();
@@ -263,7 +263,7 @@ const shot = async (page, name) => {
       await page.locator(".thread .msg.me", { hasText: "Why did it skip earlier?" }).waitFor({ timeout: 10000 });
       await page.locator(".thread .msg.oscar:not(.live)", { hasText: "Noted." }).waitFor({ timeout: 30000 });
       await shot(page, "thread-reply-light");
-      await rail("Conversation");
+      await rail("Home");
       await page.locator(".conversation").waitFor();
       await page.waitForTimeout(500);
       assert.equal(await page.locator(".turn").count(), inChat, "the reply is not in the main chat");

@@ -82,7 +82,7 @@ const shot = async (page, name) => {
 
     for (const t of ["light", "dark"]) {
       await theme(t);
-      await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+      await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
       await page.locator(".sections button", { hasText: "Accounts" }).first().click();
       await page.locator(".inner h2", { hasText: "Accounts" }).waitFor();
       await shot(page, `tools-connections-top-${t}`);
@@ -100,11 +100,11 @@ const shot = async (page, name) => {
       await page.locator(".sections button", { hasText: "Usage" }).click();
       await page.waitForTimeout(1200);
       await shot(page, `settings-usage-${t}`);
-      await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
+      await page.locator(".rail [data-place=\"Home\"] >> visible=true").click();
     }
     await theme("light");
     await page.setViewportSize({ width: 760, height: 720 }).catch(() => {});
-    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+    await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
     await page.locator(".sections button", { hasText: "Accounts" }).first().click();
     await page.waitForTimeout(600);
     await shot(page, "tools-connections-narrow-light");

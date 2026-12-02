@@ -195,7 +195,7 @@
 </main>
 
 <style>
-  .conversation { position: relative; flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
+  .conversation { position: relative; flex: 1; min-width: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
   header { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 20px 0 28px; }
   .right { margin-left: auto; display: flex; gap: 2px; align-items: center; }
   .ask { font-size: 13px; color: var(--ink-2); margin-right: 6px; }

@@ -52,7 +52,7 @@ const shot = async (page, name) => {
     throw new Error(`timed out waiting for ${what}`);
   };
   const storage = async () => {
-    await page.locator('.rail .item:has(> .label:text-is("Settings"))').click();
+    await page.locator('.rail [data-place="Settings"] >> visible=true').click();
     await page.mouse.move(1270, 715);
     await page.locator(".sections button", { hasText: "Storage" }).click();
     await page.locator("h2", { hasText: "Storage" }).waitFor();

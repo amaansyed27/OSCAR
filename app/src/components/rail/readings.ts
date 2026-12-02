@@ -23,7 +23,7 @@ export function talkWhen(stamp: string, now = new Date()): string {
 
 /** The main chat: what OSCAR is doing now, else when the owner last talked to it. */
 export function homeReading(): string {
-  if (app.chat === 0 && (app.busy || app.orb !== "idle")) return app.narration;
+  if (app.busy && (app.streamChat ?? app.chat) === 0) return app.narration;
   const last = app.chat === 0 ? app.rows.findLast((r) => r.role === "user") : undefined;
   return last ? talkWhen(last.created) : app.chat === 0 ? "Say hello" : "Home";
 }

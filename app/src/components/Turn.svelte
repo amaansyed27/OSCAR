@@ -64,6 +64,12 @@
       items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
     }
   }
+  // At home, talk can move into a project from this message on (later turns go with it).
+  let moving = $state(false);
+  function moveTo(project: number) {
+    moving = false;
+    void app.projectsDo("moveHomeTail", { from: user.id, project });
+  }
   let why = $state(false);
   let body = $state<HTMLElement>();
   const idle = $derived(!app.streaming);
@@ -102,6 +108,18 @@
     {/if}
     <span class="when">
       {#each user.attachments as a}<span class="file"><Icon name={a.mime.startsWith("image/") ? "image" : "file"} size={13} />{a.name}</span>{/each}
+      {#if reply && idle && !editing && app.chat === 0 && app.projects.length}
+        <span class="again">
+          <button class="act" onclick={() => (moving = !moving)} aria-expanded={moving} aria-haspopup="menu" title="Move this and what follows into a project"><Icon name="move" size={14} /><span class="sr">Move</span></button>
+          {#if moving}
+            <!-- svelte-ignore a11y_interactive_supports_focus -->
+            <div class="menu down" role="menu" onkeydown={(e) => e.key === "Escape" && (moving = false)}>
+              <h6>Move from here to</h6>
+              {#each app.projects as p (p.id)}<button role="menuitem" onclick={() => moveTo(p.id)}><i class="dot" style:background="var(--p{p.color})"></i>{p.name}</button>{/each}
+            </div>
+          {/if}
+        </span>
+      {/if}
       {#if reply && idle && !editing}<button class="act" bind:this={editButton} onclick={startEdit} title="Edit and send again"><Icon name="edit" size={14} /><span class="sr">Edit</span></button>{/if}
       {time(user.created)}
     </span>
@@ -200,6 +218,9 @@
   .again { position: relative; }
   .menu { position: absolute; bottom: 32px; left: -6px; z-index: 20; display: grid; min-width: 200px; padding: 4px; border-radius: 10px; background: var(--raised); box-shadow: var(--shadow-pop); }
   .menu button { height: 30px; padding: 0 10px; border-radius: 7px; text-align: left; font-size: 13px; color: var(--ink-2); }
+  .menu.down { bottom: auto; top: 30px; left: auto; right: -6px; }
+  .menu h6 { margin: 4px 10px 2px; font: 400 11px/14px "Neuhade"; letter-spacing: .06em; color: var(--ink-4); text-align: left; }
+  .menu .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; }
   .menu button:hover, .menu button:focus-visible { background: var(--hover); color: var(--ink); }
   .asked { margin: 14px 0 0; padding-left: 14px; border-left: 2px solid var(--rule-2); font-size: 14.5px; }
   .asked .q { margin: 0 0 6px; color: var(--ink-3); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }

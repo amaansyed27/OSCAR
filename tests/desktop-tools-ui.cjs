@@ -89,7 +89,7 @@ const shot = async (page, name) => {
   };
   // The rail opens wide while the pointer is on it, so the pointer moves off after each click.
   const railTo = async (label) => {
-    await page.locator(`.rail .item:has(> .label:text-is("${label}"))`).click();
+    await page.locator(`.rail [data-place="${label}"] >> visible=true`).click();
     await page.mouse.move(1270, 715);
     await page.waitForTimeout(250);
   };
@@ -114,7 +114,7 @@ const shot = async (page, name) => {
   };
   let replies = 0;
   const say = async (text) => {
-    await railTo("Conversation");
+    await railTo("Home");
     await page.locator(".conversation").waitFor();
     replies = await page.locator(".turn .reply").count();
     await page.locator("textarea").fill(text);

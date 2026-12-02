@@ -86,7 +86,7 @@
 
 <style>
   .chatbar { position: relative; min-width: 0; }
-  .crumb { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; margin-left: -10px; border-radius: 9px; font-size: 13.5px; color: var(--ink-2); max-width: 520px; }
+  .crumb { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; margin-left: -10px; border-radius: 9px; font-size: 13.5px; color: var(--ink-2); max-width: min(520px, 100%); }
   .crumb:hover, .crumb[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
   .crumb:focus-visible { outline: 2px solid var(--accent-fill); }
   .pname { color: var(--ink); white-space: nowrap; }

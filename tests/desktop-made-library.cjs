@@ -53,7 +53,7 @@ const tree = (dir, at = "") =>
   const open = async () => {
     await page.reload();
     await page.locator("nav.rail").waitFor();
-    await page.locator("nav.rail button", { hasText: "Made" }).click();
+    await page.locator('.rail [data-place="Made"] >> visible=true').click();
     await page.locator("main.made").waitFor();
     await covers();
   };
@@ -64,7 +64,7 @@ const tree = (dir, at = "") =>
 
     await check("the rail has Made with a live reading", async () => {
       await page.reload();
-      await until("the reading", async () => /Made\s*15/.test(await page.locator("nav.rail button", { hasText: "Made" }).innerText()));
+      await until("the reading", async () => /Made\s*15/.test(await page.locator('.rail [data-place="Made"] >> visible=true').innerText()));
     });
 
     await check("opening Made files the old layout: human names, shelves by kind, no number soup", async () => {

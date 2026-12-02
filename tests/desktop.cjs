@@ -112,9 +112,9 @@ const step = (name) => console.log(`ok - ${name}`);
     assert.equal(last.role === "assistant" && last.status, "complete", "the waited reply completes");
     step("a brief provider limit shows a countdown and the reply resumes");
 
-    await page.locator(".rail .item:has(> .label:text-is(\"Memories\"))").click();
+    await page.locator(".rail [data-place=\"Memories\"] >> visible=true").click();
     await page.locator(".memories h1").waitFor();
-    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+    await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
     // Connectors and skills live in Orbit; Appearance last, for the theme step below.
     for (const title of ["About you", "Style", "Memory and privacy", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
       await page.locator(".sections button", { hasText: title }).first().click();
@@ -127,7 +127,7 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.getByRole("radio", { name: "List" }).click();
     await page.getByRole("radio", { name: "Map" }).click();
     step("Orbit opens, as a map or a list");
-    await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+    await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
     await page.locator(".sections button", { hasText: "Appearance" }).first().click();
 
     await page.locator(".themes button", { hasText: "Dark" }).click();
@@ -136,7 +136,7 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.locator(".themes button", { hasText: "Follow Windows" }).click();
     step("the theme follows the choice");
 
-    await page.locator(".rail .item:has(> .label:text-is(\"Conversation\"))").click();
+    await page.locator(".rail [data-place=\"Home\"] >> visible=true").click();
     await page.locator("header .tool", { hasText: "Clear view" }).click();
     await page.locator("header .tool.strong").click();
     await page.locator(".empty h1").waitFor();

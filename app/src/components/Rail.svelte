@@ -14,13 +14,20 @@
   import { groups, goHome, atHome, inProject, homeReading, projectReading, lively, tint } from "./rail/readings";
 
   const LIST = 5, RINGED = 8;
-  const W = 256, CX = 128, CY = 100, R = 76;
-  // Moons fill the ring from the upper left, clockwise, leaving the bottom for the words.
-  const angles = [-140, -40, -90, 180, 0, -165, -15, -115, -65];
-  const ringed = $derived(app.projects.slice(0, RINGED));
+  const W = 256, CX = 128, CY = 92, R = 76;
+  // Moons sit evenly over the top of the ring, most recent at the left, the + moon last;
+  // the bottom stays clear for the words. Never closer than a moon and a gap.
+  // The most recent eight; the open project always keeps its place.
+  const ringed = $derived.by(() => {
+    const top = app.projects.slice(0, RINGED);
+    const cur = app.projects.find((p) => p.id === app.project);
+    if (cur && !top.includes(cur)) top[top.length - 1] = cur;
+    return top;
+  });
   const moons = $derived(
-    [...ringed.map((p) => ({ p, add: false })), { p: null, add: true }].map((m, i) => {
-      const a = ((angles[i] ?? 0) * Math.PI) / 180;
+    [...ringed.map((p) => ({ p, add: false })), { p: null, add: true }].map((m, i, all) => {
+      const step = Math.min(44, 210 / Math.max(1, all.length - 1));
+      const a = ((-90 + (i - (all.length - 1) / 2) * step) * Math.PI) / 180;
       return { ...m, x: CX + R * Math.cos(a), y: CY + R * Math.sin(a) };
     }),
   );
@@ -29,7 +36,7 @@
     const cur = app.projects.find((p) => p.id === app.project);
     return (cur ? [cur, ...app.projects.filter((p) => p !== cur)] : app.projects).slice(0, LIST);
   });
-  const more = $derived(app.projects.length > LIST || app.archivedProjects > 0);
+  const more = $derived(app.projects.length > 0 || app.archivedProjects > 0);
   // Two letters, so "Thesis" and "Trip to Goa" never look alike.
   const initials = (n: string) => {
     const w = n.split(/\s+/).filter((x) => x && !/^(to|of|the|and|a)$/i.test(x));
@@ -84,8 +91,8 @@
   <nav class="rail" class:wide class:floating={wide && !(app.railPinned && !narrow)} aria-label="Main" onmouseenter={() => (hovered = true)} onmouseleave={() => !naming && (hovered = false)}>
     {#if wide}
       <div class="sky" style:width="{W}px">
-        <svg class="ring" width={W} height="188" aria-hidden="true"><circle cx={CX} cy={CY} r={R} /></svg>
-        <button class="home" class:here={atHome()} style:left="{CX - 38}px" style:top="{CY - 38}px" onclick={goHome} aria-label="OSCAR, the main chat" title="Home: the main chat">
+        <svg class="ring" width={W} height="176" aria-hidden="true"><circle cx={CX} cy={CY} r={R} /></svg>
+        <button class="home" data-place="Home" class:here={atHome()} style:left="{CX - 38}px" style:top="{CY - 38}px" onclick={goHome} aria-label="OSCAR, the main chat" title="Home: the main chat">
           <Orb state={app.orb} size={76} />
         </button>
         {#each moons as m, i (m.p?.id ?? "add")}
@@ -130,7 +137,7 @@
             <span class="reading" class:live={lively(p)}>{projectReading(p)}</span>
           </button>
         {:else}
-          <button class="item invite" data-walk onclick={startNaming}><Icon name="plus" size={16} /><span class="label">Start a project for one focus</span></button>
+          <button class="item invite" data-walk onclick={startNaming}><Icon name="plus" size={16} /><span class="label">Start a project</span></button>
         {/each}
         {#if more}
           <button class="item all" data-walk onclick={() => (switching = true)}><span></span><span class="label">All projects</span><kbd class="reading">Ctrl K</kbd></button>
@@ -142,7 +149,7 @@
             {#each g.places as p (p.label)}
               {#if p.page}
                 {@const page = p.page}
-                <button class="item" aria-current={app.page === page ? "page" : undefined} onclick={() => place(page)}>
+                <button class="item" data-place={p.label} aria-current={app.page === page ? "page" : undefined} onclick={() => place(page)}>
                   <Icon name={p.icon} />
                   <span class="label">{p.label}</span>
                   <span class="reading">{p.reading()}</span>
@@ -157,12 +164,12 @@
       <span class="spacer"></span>
       <div class="foot">
         <Meter left={268} />
-        <button class="item icon" aria-current={app.page === "settings" ? "page" : undefined} onclick={() => place("settings")} title="Settings" aria-label="Settings"><Icon name="settings" /></button>
+        <button class="item icon" data-place="Settings" aria-current={app.page === "settings" ? "page" : undefined} onclick={() => place("settings")} title="Settings" aria-label="Settings"><Icon name="settings" /></button>
         {#if !narrow}<button class="item icon" onclick={() => app.togglePin()} aria-pressed={app.railPinned} title={app.railPinned ? "Let the sidebar fold" : "Keep the sidebar open"} aria-label={app.railPinned ? "Let the sidebar fold" : "Keep the sidebar open"}><Icon name="pin" size={16} /></button>{/if}
       </div>
     {:else}
       <!-- Folded: the Orb, the project dots, the places as icons. -->
-      <button class="mini-home" class:here={atHome()} onclick={goHome} aria-label="OSCAR, the main chat" title="Home"><Orb state={app.orb} size={34} /></button>
+      <button class="mini-home" data-place="Home" class:here={atHome()} onclick={goHome} aria-label="OSCAR, the main chat" title="Home"><Orb state={app.orb} size={34} /></button>
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div class="dots" role="group" aria-label="Projects" onkeydown={walk}>
         {#each ringed as p (p.id)}
@@ -176,13 +183,13 @@
         {#each g.places as p (p.label)}
           {#if p.page}
             {@const page = p.page}
-            <button class="item icon" aria-current={app.page === page ? "page" : undefined} onclick={() => place(page)} title="{p.label} · {p.reading()}" aria-label={p.label}><Icon name={p.icon} /></button>
+            <button class="item icon" data-place={p.label} aria-current={app.page === page ? "page" : undefined} onclick={() => place(page)} title="{p.label} · {p.reading()}" aria-label={p.label}><Icon name={p.icon} /></button>
           {/if}
         {/each}
       {/each}
       <span class="spacer"></span>
       <Meter left={76} label={false} compact />
-      <button class="item icon" aria-current={app.page === "settings" ? "page" : undefined} onclick={() => place("settings")} title="Settings" aria-label="Settings"><Icon name="settings" /></button>
+      <button class="item icon" data-place="Settings" aria-current={app.page === "settings" ? "page" : undefined} onclick={() => place("settings")} title="Settings" aria-label="Settings"><Icon name="settings" /></button>
       {#if !narrow}<button class="item icon" onclick={() => app.togglePin()} aria-pressed={app.railPinned} title="Keep the sidebar open" aria-label="Keep the sidebar open"><Icon name="pin" size={16} /></button>{/if}
     {/if}
   </nav>
@@ -201,7 +208,7 @@
   .rail.floating { box-shadow: var(--shadow-pop); }
 
   /* Wide: the sky. */
-  .sky { position: relative; height: 188px; flex: none; }
+  .sky { position: relative; height: 176px; flex: none; }
   .ring { position: absolute; inset: 0; }
   .ring circle { fill: none; stroke: var(--rule-2); stroke-width: 1; stroke-dasharray: 2 5; }
   .home { position: absolute; width: 76px; height: 76px; border-radius: 50%; transition: transform var(--mid) var(--ease); }
@@ -221,7 +228,7 @@
   .lively::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; box-shadow: 0 0 0 0 var(--c); animation: breathe 2.4s var(--ease) infinite; }
   @keyframes breathe { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
 
-  .where { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 16px 12px; text-align: center; min-height: 52px; }
+  .where { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 16px 10px; text-align: center; min-height: 48px; }
   .where b { font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .wordmark { font-family: "Azonix"; letter-spacing: .18em; font-size: 14px; }
   .name { font-size: 16px; }
@@ -229,7 +236,7 @@
   .naming { width: 100%; height: 26px; text-align: center; font: 400 16px "Neuhade"; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--accent-fill); outline: none; }
   .naming::placeholder { color: var(--ink-4); }
 
-  .projects { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px 10px; border-top: 1px solid var(--rule); }
+  .projects { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px 8px; border-top: 1px solid var(--rule); }
   .proj, .all, .invite { grid-template-columns: 20px minmax(0, 1fr) auto; }
   .proj .label { overflow: hidden; text-overflow: ellipsis; }
   .proj .reading.live { color: var(--accent); }
@@ -238,9 +245,10 @@
   .all { color: var(--ink-3); }
   kbd.reading { font: 10.5px "DM Mono", monospace; }
   .dot { position: relative; justify-self: center; display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
-  .places { display: flex; flex-direction: column; gap: 10px; padding: 10px 10px 0; border-top: 1px solid var(--rule); }
+  .rail.wide :global(.item) { height: 34px; }
+  .places { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 0; mask-image: linear-gradient(#000 calc(100% - 14px), transparent); border-top: 1px solid var(--rule); min-height: 0; overflow-y: auto; scrollbar-width: none; }
   .group { display: flex; flex-direction: column; gap: 1px; }
-  .spacer { flex: 1; }
+  .spacer { flex: 1 0 8px; }
   .foot { display: grid; grid-template-columns: 1fr auto auto; gap: 2px; padding: 0 10px; }
   .rail :global(.item):focus-visible { outline: 2px solid var(--accent-fill); outline-offset: -2px; }
 

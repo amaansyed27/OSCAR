@@ -21,7 +21,7 @@ if (!process.env.OSCAR_DATA_DIR) throw new Error("Set OSCAR_DATA_DIR to the prob
       await core("setSettings", { theme: t });
       await page.reload();
       await page.waitForFunction((t) => document.documentElement.dataset.theme === t, t);
-      await page.locator(".rail .item:has(> .label:text-is(\"Settings\"))").click();
+      await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
       await page.locator(".sections button", { hasText: "Usage" }).click();
       await page.waitForTimeout(1200);
       await page.mouse.move(600, 600);

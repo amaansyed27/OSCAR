@@ -45,7 +45,7 @@ fs.mkdirSync(out, { recursive: true });
       await core("setSettings", { theme: t });
       await page.reload();
       await page.waitForFunction((x) => document.documentElement.dataset.theme === x, t);
-      await page.locator('.rail .item:has(> .label:text-is("Settings"))').click();
+      await page.locator('.rail [data-place="Settings"] >> visible=true').click();
       await page.locator(".sections button", { hasText: "Storage" }).click();
       await place().waitFor({ timeout: 60000 });
       await page.waitForTimeout(400);
