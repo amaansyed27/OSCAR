@@ -4,7 +4,7 @@
   versions are kept read-only; picking one only shows it.
 -->
 <script lang="ts">
-  import { app } from "../lib/state.svelte";
+  import { app, madeWhen } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
   const a = $derived(app.sheet!);
@@ -100,7 +100,7 @@
     <button class="close" onclick={() => (app.sheet = null)} title="Close" aria-label="Close"><Icon name="x" size={15} /></button>
   </header>
   <p class="note">
-    <span class="mono">v{v.n}</span> · {v.note}{#if v.n !== a.versions.at(-1)?.n} · kept, read-only{/if}
+    <span class="mono">v{v.n}</span> · {v.note} · {madeWhen(v.at)}{#if v.n !== a.versions.at(-1)?.n} · kept, read-only{/if}
     {#if v.problems.length}<span class="warn" title={v.problems.join("\n")}> · {v.problems.length} to check</span>{/if}
   </p>
 

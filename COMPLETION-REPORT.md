@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-02 (after the box-move and arm64 follow-up) · **Where:** Slice 07 (Files & artifacts), on `feat/slice-07`, not merged or pushed
+**Updated:** 2026-12-02 (after the Made library) · **Where:** Slice 07 (Files & artifacts), on `feat/slice-07`, not merged or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or the owner's real data and accounts), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -15,7 +15,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 04 | Plugins, MCP, connectors, skills, permission modes, Activity, Usage v1 | Merged to main |
 | 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
 | 06 | Connections & Automations, finished as Orbit (Reach + Tricks) | Merged to main |
-| **07** | **Files & artifacts: OSCAR's homes (`~/.oscar` + the OSCAR folder), the OSCAR Box sandbox (WSL2) and runner, files in, the artifact panel, Doc Wizard and Deck Wizard, Storage in Settings** | **Done on `feat/slice-07`; merge after owner review** |
+| **07** | **Files & artifacts: OSCAR's homes (`~/.oscar` + the OSCAR folder), the OSCAR Box sandbox (WSL2) and runner, files in, the artifact panel, Doc Wizard and Deck Wizard, Storage in Settings, the Made library** | **Done on `feat/slice-07`; merge after owner review** |
 | 08 | Sidebar redesign (2–3 clickable directions on real data first; grouped Talk / Things / Help / Reach with live readings) and Projects (focused chat groups sharing the one memory, tying chats, Made, work folder, Moons and automations together); Work mode; folders mounted into the box, or native under Full; a `.oscar` folder per work folder; a side canvas with a trace card that fades when idle, Files (open a file in the canvas), Changes, Terminal and Browser (no side chat) | |
 | 09 | OSCAR Companion & personality | |
 | 10 | Growth: Orbit's third ring | |
@@ -67,6 +67,13 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
   - The OSCAR folder is renamed on the same drive. Across drives, it is copied, every file is checked (path and size), and only then is the old copy removed. On a failure, the new copy is cleared and the old one stays.
   - The box: `wsl --manage --move`, then the box must answer. The clean snapshot is copied, checked, then removed.
 - **Found live and fixed:** WSL releases a stopped box's disk only when its VM idles out, about a minute later, not on `--terminate`. A box move now waits up to 2 minutes for that. If another WSL distro or Docker keeps the VM up, it stops with a plain message, and nothing has moved. OSCAR never stops the owner's other distros.
+
+**The Made library** (`0484af4`, then the final commit)
+- **Human names from the content:** a deck or doc is named from its title. A name already taken on that shelf gets a distinguishing word, never a number: the subtitle ("Sleep Better During Exam Season — Practical Tips for Restful Nights"), then the day ("…, 2 Dec"), then the time. A run is named after what it wrote. Files carry the name, cleaned for Windows (`filing.rs`).
+- **Creations by kind, versions together:** `Creations/<Decks|Documents|From code>/<Name>/` holds the newest files as `<Name>.<ext>` and the older ones in `Earlier versions/v<k>/`. A file the owner edited is never overwritten: the new version lands beside it as "<Name> v3.pdf".
+- **Migration:** opening Made files the old `Creations/<title>/` layout once. It removes only old copies whose bytes match a kept version and moves owner-edited ones. It is idempotent. An empty `project` field waits for Slice 08 Projects.
+- **Rename** from the sheet (click the name): it renames the kept files, the Creations folder, its files and the earlier versions, and keeps the versions linked. A name taken on that shelf is refused in plain words.
+- **The page (option A, the contact sheet)** is a Rail item with a live reading ("3 new", else the count). Shelves by kind, newest first, with real covers: a document's first page, a deck's first slide. A thing with no page preview shows its own first lines on paper (an old LaTeX note) or the image it made. A version stack shows leaves behind the cover and its v-count. Dates say the day: "Today 04:50", "Yesterday 21:10", "2 Dec", in the sheet too. Find folds away (`/` opens it). A click opens the sheet with Open, Show in folder and Save as.
 
 **Files in** (`00de4e6`)
 - A file given to OSCAR is saved in `Received/` byte for byte, then parsed in a separate, limited process.
@@ -123,14 +130,25 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
   Screenshots: `.oscar/evidence/slice07/storage/`. The box's Move and Reset are never clicked in UI tests, because the box is the real one.
 - **Files in, live:** `project.pdf` landed in `Received/` byte for byte. The owner's free `gpt-oss-120b` answered "Juniper launch is 18 December." with a citation to the file. Three free requests in all; the first two failed only on my test's matching (bold markdown, then a narrow no-break space). Evidence: `.oscar/evidence/slice07/files-in.txt`.
 
+- **The Made library in the real window** (`tests/desktop-made-library.cjs`, 4/4, on things earlier live runs really made: 15 decks, documents and a run copied into a fresh data folder in the old layout):
+  - the Rail reads "Made 15";
+  - opening Made filed them: distinct human names per shelf, no slugs, no "(2)", no "Run <date>", every file on a shelf, earlier versions beside the newest;
+  - a stacked deck opened in the sheet, and Show in folder opened Explorer at `Creations\Decks\Sleeping Better During Exam Season` (closed again by the test);
+  - a rename to "Exam sleep plan" renamed the folder, the newest file and the earlier versions;
+  - every date says its day.
+
+  I read the screenshots at 1280×720 in both themes: `.oscar/evidence/slice07/made-library/final/` (`made-light.png`, `made-dark.png`, the `-end` shots of the lower shelves, `made-open-light.png`). The real data had 0 made things and no `~/OSCAR`, so nothing real was migrated; it was backed up first anyway (`.oscar/backup-made-library-20261202-1102`).
+
 **FIXTURE-TESTED**
-- **Core: 303 passed, 0 failed** (one MCP test flaked once in a full run under load and passed alone; it is the known flaky one). It includes the making tests (fake runner), `code_may_not_reach_the_network_after_reading_a_page`, and both storage move tests (`a_copied_move_checks_every_file_before_the_old_one_goes`).
+- **Made library core** (`tests/filing.rs`): the old layout filed by kind with human names; a rename moves the files and keeps versions linked; naming and collision unit tests in `filing.rs`.
+- **Core: 310 passed, 0 failed** (after the Made library) (one MCP test flaked once in a full run under load and passed alone; it is the known flaky one). It includes the making tests (fake runner), `code_may_not_reach_the_network_after_reading_a_page`, and both storage move tests (`a_copied_move_checks_every_file_before_the_old_one_goes`).
 - **Desktop suites,** one after another, all passing:
   - `desktop`;
   - `tools-ui` (17);
   - `automations-ui` (10);
   - `rich-ui` (10);
-  - `made` (8, now clicking Open and Show in folder);
+  - `made` (8, now clicking Open and Show in folder; rerun after the Made library);
+  - `made-library` (4);
   - `storage` (4).
 
   tools-ui failed once on its fresh-start check, which expected "No skills yet". The app now ships Doc Wizard and Deck Wizard, so the check now expects exactly those two and no sample skill. It passed after that.
@@ -158,6 +176,9 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
 ## Decisions (and why)
 
+- **Made, option A (the contact sheet),** is the planner's pick; option B (the newest large, then rows) was dropped cleanly.
+- **A clash gets a word, not a number,** because "Plan (2)" says nothing about which one it is. The subtitle is the best word; the day and time come next; a number only if all of those collide.
+- **Migration deletes nothing it can't prove is a copy:** an old file is removed only when its bytes match a kept version.
 - **Panel A and Storage A** are the planner's picks at the options stop. Each is its own commit (`823be67`, `ad7bca5`), so the owner can swap in B or C cleanly. The B and C screenshots are kept in `.oscar/evidence/slice07/options/`.
 - **A deck's filmstrip is a contact sheet,** not a single row. A 16:9 slide at full width left an empty band below it; the grid uses that space and shows every slide at once. Documents keep a tall scrolling page with a single row.
 - **The OSCAR part of the bar is a sliver, not a blob** (planner review). At true scale a small part is invisible, but 84 px over-claimed it. Each piece now keeps 3 px and the label carries the size. Orbit's global `.seg` style had been leaking into the bar and drawing equal pills; the pieces are now `.piece`.
@@ -185,6 +206,8 @@ Carried over: `rotate_keys` off; the per-key proxy stays the owner's; Search ope
   - make_document takes `pages`. The Typst PDF is tightened in up to three steps (type, margins, spacing) to fit. If it still doesn't fit, a problem says "it is N pages but the owner asked for M" and tells the model to shorten it. On the real box (`a_page_limit_tightens_or_says_so`), a doc that is 2 pages loose came out at 1, and a 3-page one reported the problem.
 
 ## Known issues and risks
+- **Old LaTeX notes have no PDF.** Early live runs kept only the `.tex`, so Made shows their first lines as the cover, not a rendered page. New LaTeX documents keep their PDF and get a real cover.
+- **Made is one level of shelves.** Topic folders wait for Slice 08 Projects (the `project` field is there, empty).
 - **A free provider's quota runs out in long live runs.** Groq's free `gpt-oss-120b` ran out after about three full runs (four asks each), and the wait grew from 21 to 29 minutes. Groq limits each model separately, so `gpt-oss-20b` stood in. The app's own Retry and the "Free quota comes back in N s" message worked as designed.
 
 - **In a test with its own data folder, Storage shows the box at that folder, as "empty".** The box is registered once per Windows user, so a test can't have its own. It is a test artifact; the owner's real data shows the real box.
@@ -202,7 +225,8 @@ Carried over: `rotate_keys` off; the per-key proxy stays the owner's; Search ope
 
 1. Ask "Make me a deck about my week" (any tool-capable model). Click the card under the reply, then use the filmstrip and **Change slide 2…**.
 2. Settings → **Storage**: see where OSCAR lives on each drive. Try **Move…** on the OSCAR folder to another drive and back.
-3. Drop a PDF into the composer and ask about it. It's in `~/OSCAR/Received/`.
+3. Open **Made** in the Rail: click a stack, then click its name in the sheet to rename it, and **Show in folder**.
+4. Drop a PDF into the composer and ask about it. It's in `~/OSCAR/Received/`.
 
 ## Commands
 
@@ -264,6 +288,10 @@ node tests/desktop-made.cjs
 ```
 ```powershell
 node tests/desktop-storage.cjs
+```
+The Made library on real made things (needs the `.oscar/made-*` data folders from earlier live runs):
+```powershell
+node tests/desktop-made-library.cjs
 ```
 Live files-in (one free request):
 ```powershell

@@ -520,3 +520,12 @@ export const app = new App();
 export function utc(stamp: string): Date {
   return new Date(/[zZ+]/.test(stamp.slice(10)) ? stamp : `${stamp.replace(" ", "T")}Z`);
 }
+/** When something was made, as a person says it: "Today 04:50", "Yesterday 21:10", "2 Dec". */
+export function madeWhen(stamp: string, now = new Date()): string {
+  const d = utc(stamp);
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 864e5);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}

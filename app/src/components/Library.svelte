@@ -1,15 +1,14 @@
 <!--
   Made: everything OSCAR made, as real covers on shelves by kind, newest first. A thing with
   several versions is one stack with its count. A click opens it in the sheet beside the page.
-  Two looks while the direction is picked: "sheet" (a contact sheet) and "rows" (the newest
-  large, the rest as compact rows). localStorage "oscar.madeLook" picks one.
+  Something with no page preview (LaTeX source, code output) shows its own first lines, or
+  the image it is.
 -->
 <script lang="ts">
-  import { app, utc } from "../lib/state.svelte";
+  import { app, utc, madeWhen } from "../lib/state.svelte";
   import type { Artifact } from "../lib/types";
   import Icon from "./Icon.svelte";
 
-  let look = $state<"sheet" | "rows">((() => { try { return localStorage.getItem("oscar.madeLook") === "rows" ? "rows" : "sheet"; } catch { return "sheet"; } })());
   let finding = $state(false);
   let query = $state("");
   let find = $state<HTMLInputElement>();
@@ -32,30 +31,41 @@
       .filter((s) => s.items.length)
       .sort((x, y) => +when(y.items[0]!) - +when(x.items[0]!)),
   );
-  const hero = $derived(look === "rows" && !query ? shown[0] : undefined);
 
-  // Each newest cover, read once.
+  // Each newest cover, read once: its first page; else the image it made; else its first lines.
+  let lines = $state<Record<string, string>>({});
+  const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
+  const TEXT = /\.(tex|md|txt|py|js|ts|csv|json|html|css|typ)$/i;
   $effect(() => {
     for (const a of app.made) {
       const v = newest(a);
       const key = `${a.id}/${v.n}`;
-      if (v.preview[0] && !covers[key]) app.pageImage(a.id, v.n, v.preview[0]).then((url) => (covers[key] = url), () => {});
+      if (covers[key] || lines[key]) continue;
+      const main = v.files.filter((f) => !f.includes("/"));
+      const image = main.find((f) => IMAGE.test(f));
+      const text = main.find((f) => TEXT.test(f));
+      if (v.preview[0]) app.pageImage(a.id, v.n, v.preview[0]).then((url) => (covers[key] = url), () => {});
+      else if (image) app.call("artifactFile", { artifact: a.id, version: v.n, file: image }).then((f) => (covers[key] = `data:${image.endsWith(".svg") ? "image/svg+xml" : "image/" + image.split(".").pop()};base64,${f.base64}`), () => {});
+      else if (text) app.call("artifactFile", { artifact: a.id, version: v.n, file: text }).then((f) => (lines[key] = firstLines(f.base64)), () => {});
     }
   });
-  const cover = (a: Artifact) => covers[`${a.id}/${newest(a).n}`];
-  const ext = (a: Artifact) => (newest(a).files.find((f) => !f.includes("/"))?.split(".").pop() ?? "").toUpperCase();
-  function day(a: Artifact) {
-    const d = when(a);
-    return d.toDateString() === new Date().toDateString()
-      ? d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-      : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  // The first lines that say something: LaTeX's preamble and formatting left out, its words kept.
+  const KEEP = /\\(?:textbf|textit|emph|title|section|subsection|underline|text)\*?\{([^}]*)\}/g;
+  const COMMAND = /\\[a-zA-Z@]+\*?(\[[^\]]*\])?(\{[^}]*\})*/g;
+  function firstLines(b64: string) {
+    const text = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    const start = text.indexOf("\\begin{document}");
+    const body = start >= 0 ? text.slice(start + 16) : text;
+    return body
+      .split("\n")
+      .map((l) => l.replace(/(^|[^\\])%.*/, "$1").replace(KEEP, " $1 ").replace(COMMAND, " ").replace(/[{}$\\^_&]/g, " ").replace(/\s+/g, " ").trim())
+      .filter((l) => /[a-z]{2}/i.test(l))
+      .slice(0, 16)
+      .join("\n");
   }
-  const what = (a: Artifact) => {
-    const v = newest(a);
-    if (a.kind === "deck") return `${v.pages} slides`;
-    if (a.kind === "doc" && v.pages) return `${v.pages} ${v.pages === 1 ? "page" : "pages"}`;
-    return v.files.filter((f) => !f.includes("/")).map((f) => f.split(".").pop()?.toUpperCase()).join(", ");
-  };
+  const cover = (a: Artifact) => covers[`${a.id}/${newest(a).n}`];
+  const text = (a: Artifact) => lines[`${a.id}/${newest(a).n}`];
+  const day = (a: Artifact) => madeWhen(newest(a).at || a.created);
   function toggleFind() {
     finding = !finding;
     if (finding) queueMicrotask(() => find?.focus());
@@ -72,15 +82,15 @@
 
 <svelte:window onkeydown={keys} />
 
-{#snippet paper(a: Artifact, big = false)}
-  <span class="paper" class:deck={a.kind === "deck"} class:big class:stack={a.versions.length > 1} class:on={app.sheet?.id === a.id}>
+{#snippet paper(a: Artifact)}
+  <span class="paper" class:deck={a.kind === "deck"} class:stack={a.versions.length > 1} class:on={app.sheet?.id === a.id}>
     {#if a.versions.length > 1}<i class="leaf two"></i><i class="leaf one"></i>{/if}
-    <span class="face">{#if cover(a)}<img src={cover(a)} alt="" />{:else if !newest(a).preview.length}<span class="ext mono">{ext(a)}</span>{/if}</span>
+    <span class="face">{#if cover(a)}<img src={cover(a)} alt="" />{:else if text(a)}<span class="lines">{text(a)}</span>{/if}</span>
     {#if a.versions.length > 1}<span class="vs mono" title="{a.versions.length} versions">v{a.versions.length}</span>{/if}
   </span>
 {/snippet}
 
-<main class="made" class:rows={look === "rows"}>
+<main class="made">
   <header>
     <h1>Made</h1>
     <span class="count">{app.made.length}</span>
@@ -95,7 +105,7 @@
       <p class="none">Nothing made yet. Ask for a deck or a document and it lands here.</p>
     {:else if !shown.length}
       <p class="none">Nothing called “{query}”.</p>
-    {:else if look === "sheet"}
+    {:else}
       {#each shelves as s (s.kind)}
         <section>
           <h2>{s.label} <span>{s.items.length}</span></h2>
@@ -110,31 +120,6 @@
           </div>
         </section>
       {/each}
-    {:else}
-      <div class="split">
-        {#if hero}
-          <button class="hero" onclick={() => app.openSheet(hero.id)}>
-            {@render paper(hero, true)}
-            <span class="name">{hero.name}</span>
-            <span class="meta">{what(hero)} · {day(hero)}</span>
-          </button>
-        {/if}
-        <div class="list">
-          {#each shelves as s (s.kind)}
-            <section>
-              <h2>{s.label} <span>{s.items.length}</span></h2>
-              {#each s.items.filter((a) => a !== hero) as a (a.id)}
-                <button class="row" class:on={app.sheet?.id === a.id} onclick={() => app.openSheet(a.id)} title={a.name}>
-                  {@render paper(a)}
-                  <span class="name">{a.name}</span>
-                  <span class="meta">{what(a)}</span>
-                  <span class="meta when">{day(a)}</span>
-                </button>
-              {/each}
-            </section>
-          {/each}
-        </div>
-      </div>
     {/if}
   </div>
 </main>
@@ -168,11 +153,13 @@
   .leaf.two { transform: translate(10px, -10px); opacity: .6; }
   .paper.stack { margin: 10px 10px 0 0; }
   .paper.on .face { box-shadow: 0 0 0 2px var(--accent-fill), var(--shadow); }
-  .ext { font-size: 12px; letter-spacing: .08em; color: rgb(25 27 29 / .5); }
+  /* Its own first lines, set as a page at half size (small type renders cleaner scaled). */
+  .lines { position: absolute; top: 0; left: 0; width: 200%; height: 200%; padding: 22px 18px; transform: scale(.5); transform-origin: 0 0; font-size: 8px; line-height: 1.6; white-space: pre-line; overflow: hidden; color: rgb(25 27 29 / .5); }
+  .lines::first-line { font-weight: 600; font-size: 13px; color: rgb(25 27 29 / .9); }
   .vs { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; font-size: 11px; background: rgb(25 27 29 / .72); color: #fcf8f5; }
-  .thing:hover .paper, .hero:hover .paper { transform: translateY(-2px); }
+  .thing:hover .paper { transform: translateY(-2px); }
 
-  /* Look A, the contact sheet: every cover the same height, names under them. */
+  /* A contact sheet: every cover the same height, names under them. */
   .sheetgrid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 22px 26px; }
   .thing { display: grid; gap: 4px; justify-items: start; text-align: left; max-width: 260px; --h: 136px; }
   .thing .paper { margin: 10px 10px 0 0; }
@@ -180,24 +167,5 @@
   .meta { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
   .sheetgrid .thing:has(.paper:not(.deck)) { max-width: 160px; }
 
-  /* Look B: the newest large on the left, everything else as rows on shelves. */
-  .split { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.1fr); gap: 48px; padding-top: 22px; align-items: start; }
-  .hero { position: sticky; top: 0; display: grid; gap: 6px; justify-items: start; text-align: left; --h: 300px; }
-  .hero .paper:not(.deck) { --h: 380px; }
-  .hero .paper.deck { height: auto; width: min(100%, 560px); }
-  .hero .name { margin-top: 14px; font-size: 22px; line-height: 1.25; }
-  .list section:first-child { padding-top: 0; }
-  .row { display: grid; grid-template-columns: 72px 1fr auto auto; align-items: center; gap: 14px; width: 100%; padding: 6px 10px 6px 6px; border-radius: 10px; text-align: left; --h: 40px; }
-  .row:hover { background: var(--hover); }
-  .row.on { background: var(--sunk); }
-  .row .paper { justify-self: center; }
-  .row .paper.stack { margin: 4px 4px 0 0; }
-  .row .leaf.one { transform: translate(3px, -3px); }
-  .row .leaf.two { display: none; }
-  .row .vs { right: -6px; bottom: -6px; font-size: 10px; padding: 0 4px; }
-  .row .ext { font-size: 9px; }
-  .row .name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .when { min-width: 48px; text-align: right; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } .hero { position: static; } }
-  @media (prefers-reduced-motion: reduce) { .paper, .find { transition: none; } .find input { animation: none; } .thing:hover .paper, .hero:hover .paper { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .paper, .find { transition: none; } .find input { animation: none; } .thing:hover .paper { transform: none; } }
 </style>

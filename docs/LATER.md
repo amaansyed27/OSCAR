@@ -96,6 +96,11 @@ An OSCAR version, if we do it:
 - **Content checks for made things:** the wizards check layout, not what was asked. A "one-page" doc can be 2 pages, and an asked-for worked example can be missing. Report the page count against a stated length, and let the model see it as a problem to fix.
 - **Waterfall during live making runs:** a free model's quota can run out mid-run. Auto Free could move to the next free tool-capable model instead of waiting (Slice 12's engine).
 
+## Made library follow-ups (2026-12-02)
+- **Topic folders in Made** wait for Slice 08 Projects: the `project` field on each made thing is there and empty.
+- **Old LaTeX notes have no PDF** (early runs kept only the `.tex`). A one-off "render the missing PDF" in the box would give them real covers.
+- **Runs that made no image or text** would show an empty page; give them a file-type cover if that ever happens.
+
 ## A small polish model for made things (owner, 2026-12-02)
 - A small edge model (local or a cheap free one) whose only job is making decks, docs and sheets look better: it takes what the chat model wrote plus the rendered pages, and fixes layout, hierarchy, spacing, slide balance and wording density without changing the facts. The chat model decides *what*; the polish model decides *how it looks*.
 - Fits the Runner: one more pass after the wizard renders, before the card shows. Checks against the rendered previews, not just the source. Pick the model from live sources when it's scheduled (vision-capable small models, run locally or free). Unscheduled.

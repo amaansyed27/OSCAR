@@ -2,7 +2,7 @@
 // the decks and documents earlier live runs made into a fresh data folder in the old layout;
 // opening Made files them (names, shelves, earlier versions). Then an item is opened in the
 // sheet and Show in folder is clicked; the Explorer window is checked from Windows' side and
-// closed again. Screenshots of both looks in both themes go to .oscar/evidence/slice07/made-library/.
+// closed again. Screenshots in both themes go to .oscar/evidence/slice07/made-library/final/.
 // Usage: npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-made-library.cjs
 const desktop = require("./desktop-driver.cjs");
 const assert = require("node:assert/strict");
@@ -12,7 +12,7 @@ const { execFileSync } = require("node:child_process");
 
 const root = path.join(__dirname, "..");
 const data = path.join(root, ".oscar", `made-library-${Date.now()}`);
-const out = path.join(root, ".oscar", "evidence", "slice07", "made-library");
+const out = path.join(root, ".oscar", "evidence", "slice07", "made-library", "final");
 fs.mkdirSync(out, { recursive: true });
 execFileSync("python", [path.join(__dirname, "made-library-data.py"), data], { stdio: "inherit" });
 const creations = path.join(data, "OSCAR folder", "Creations");
@@ -47,12 +47,10 @@ const tree = (dir, at = "") =>
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, `${name}.png`) });
   };
-  const covers = async () => {
-    const want = await page.locator(".made .face").evaluateAll((faces) => faces.filter((f) => !f.querySelector(".ext")).length);
-    await until("the covers", async () => (await page.locator(".made .face img").evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length)) >= want);
-  };
-  const look = async (which) => {
-    await page.evaluate((w) => localStorage.setItem("oscar.madeLook", w), which);
+  // Every cover is a loaded page or image, or the thing's own first lines.
+  const covers = async () =>
+    until("the covers", () => page.locator(".made .face").evaluateAll((faces) => faces.every((f) => f.querySelector(".lines") || [...f.querySelectorAll("img")].some((i) => i.complete && i.naturalWidth > 0))));
+  const open = async () => {
     await page.reload();
     await page.locator("nav.rail").waitFor();
     await page.locator("nav.rail button", { hasText: "Made" }).click();
@@ -70,7 +68,7 @@ const tree = (dir, at = "") =>
     });
 
     await check("opening Made files the old layout: human names, shelves by kind, no number soup", async () => {
-      await look("sheet");
+      await open();
       const made = await core("made");
       const names = made.map((a) => a.name);
       console.log(`    ${names.join(" | ")}`);
@@ -86,16 +84,16 @@ const tree = (dir, at = "") =>
 
     for (const theme of ["light", "dark"]) {
       await core("setSettings", { theme });
-      for (const which of ["sheet", "rows"]) {
-        await look(which);
-        await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
-        await shot(`${which === "sheet" ? "A-contact-sheet" : "B-rows"}-${theme}`);
-      }
+      await open();
+      await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
+      await shot(`made-${theme}`);
+      await page.locator(".body").evaluate((b) => b.scrollTo(0, b.scrollHeight));
+      await shot(`made-${theme}-end`);
     }
     await core("setSettings", { theme: "light" });
 
     await check("an item opens in the sheet beside Made; Show in folder shows its place in Creations", async () => {
-      await look("sheet");
+      await open();
       const deck = page.locator(".thing", { has: page.locator(".paper.stack.deck") }).first();
       const name = await deck.locator(".name").innerText();
       await deck.click();
@@ -103,7 +101,7 @@ const tree = (dir, at = "") =>
       await sheet.locator(".title b", { hasText: name }).waitFor();
       await covers();
       await until("the page", async () => (await sheet.locator("img.page").count()) > 0);
-      await shot("A-contact-sheet-open-light");
+      await shot("made-open-light");
       const before = explorerAt();
       await sheet.getByRole("button", { name: "Show in folder" }).click();
       let shown = [];
@@ -128,6 +126,8 @@ const tree = (dir, at = "") =>
       assert.ok(tree(dir).some((f) => /^Earlier versions\/v1\/Exam sleep plan\./.test(f)), "earlier versions follow");
       await page.locator(".made .thing .name", { hasText: "Exam sleep plan" }).waitFor();
     });
+    // The day is said, not only the time.
+    assert.ok((await page.locator(".made .meta").allInnerTexts()).every((t) => /^(Today|Yesterday) \d\d:\d\d$|^\d{1,2} \w{3}/.test(t)), "every date says its day");
     assert.deepEqual(errors, []);
     console.log(`\n${results.length} checks passed. Data: ${data}\nShots: ${out}`);
   } catch (e) {

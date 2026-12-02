@@ -249,3 +249,8 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Live on the owner's real data: the box moved from Settings → Storage to D: and back to C:, about 72 s each way. A real `run_code` answered from each new place. Screenshots of the confirm, progress and result in both themes.
 - Fixed live: the move's progress bar now counts the whole new place, so it no longer stalls at the disk's 1.9 of 2.5 GB.
 - The arm64 box built under Docker Desktop's qemu (506 MB, about 36 min from cold). Its tools pass `box/smoke.sh` emulated: python with pptx, docx and openpyxl; node; typst; pdflatex; and a soffice convert. A real Windows-on-ARM import is still untried.
+
+## 2026-12-02: Slice 07, the Made library
+- Made things get human names from their content; a clash gets the subtitle or the day, not a number. Files carry the name.
+- Creations is filed by kind (Decks, Documents, From code), the newest files with earlier versions beside them. The old layout is migrated on first open, deleting only proven copies. Rename from the sheet moves everything and keeps versions linked.
+- Made in the Rail (option A, the contact sheet): real covers on shelves by kind, version stacks with a v-count, dates that say the day, fold-away find. Old LaTeX notes with no PDF show their first lines. Desktop test 4/4 on things live runs really made, both themes.
