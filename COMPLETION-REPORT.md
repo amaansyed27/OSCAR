@@ -159,6 +159,9 @@ Carried over: `rotate_keys` off; the per-key proxy stays the owner's; Search ope
 - A LaTeX ask also made a Typst PDF, so the panel showed "PDF TEX PDF". Now only LaTeX's own PDF is made.
 - A doc made twice in one reply became two artifacts; a same-title remake in one turn is now a new version.
 - A placeholder author ("Owner") printed as a byline, and a doubly escaped `\n` printed as text. Both are now cleaned before rendering.
+- A doc reply pasted the whole document into chat and called a 2-page doc "one-page" (planner review). Two fixes:
+  - Every made result now tells the model the owner sees a card, so the reply states only its facts (pages, files, problems), says plainly if it misses the ask, and never repeats the content.
+  - make_document takes `pages`. The Typst PDF is tightened in up to three steps (type, margins, spacing) to fit. If it still doesn't fit, a problem says "it is N pages but the owner asked for M" and tells the model to shorten it. On the real box (`a_page_limit_tightens_or_says_so`), a doc that is 2 pages loose came out at 1, and a 3-page one reported the problem.
 
 ## Known issues and risks
 - **A free provider's quota runs out in long live runs.** Groq's free `gpt-oss-120b` ran out after about three full runs (four asks each), and the wait grew from 21 to 29 minutes. Groq limits each model separately, so `gpt-oss-20b` stood in. The app's own Retry and the "Free quota comes back in N s" message worked as designed.
