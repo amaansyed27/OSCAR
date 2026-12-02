@@ -188,6 +188,24 @@ export interface ProviderUsage {
   mechanism: string;
   keys: { id: string; nickname: string; enabled: boolean; freeAccount?: boolean; rejected?: boolean; cooldownSeconds: number | null; models: ModelUsage[] }[];
   report: Record<string, any> | null;
+  limits: ProviderLimits;
+}
+type PerWindow<T> = { rpm: T; rpd: T; tpm: T; tpd: T };
+/** Key 1's use of each enabled model against its limits. A null limit is not published. */
+export interface ProviderLimits {
+  key: string | null;
+  models: {
+    id: string;
+    name: string;
+    used: PerWindow<number>;
+    limit: PerWindow<number | null>;
+    source: Partial<PerWindow<"headers" | "docs">>;
+    neurons: { today: number; perMillionIn: number; perMillionOut: number } | null;
+    note: string | null;
+    docs: { url: string; read: string } | null;
+    active: boolean;
+  }[];
+  neurons: { used: number; limit: number; reset: string; source: string; read: string } | null;
 }
 
 export type SearchMode = "auto" | "on" | "off";
@@ -292,7 +310,7 @@ export interface Task {
 
 export interface Check {
   probe: "chat" | "tools" | "vision";
-  status: "works" | "rate-limited" | "auth-failed" | "unsupported" | "billing" | "failed";
+  status: "works" | "rate-limited" | "auth-failed" | "unsupported" | "billing" | "failed" | "policy-blocked" | "gone" | "provider-down" | "tool-only" | "quota-used";
   detail: string;
   checked: number;
 }
@@ -345,6 +363,8 @@ export interface Provider {
   model_count: number;
   data_policy: string;
   bills_free_accounts: boolean;
+  /** Cloudflare's account ID comes from CLOUDFLARE_ACCOUNT_ID through the loader; the value isn't sent. */
+  account_from_environment?: boolean;
 }
 
 export interface Memory {
@@ -449,6 +469,7 @@ export interface Actions {
   setSettings: [Partial<Settings>, Settings];
   cloudProviders: [null, Provider[]];
   cloudModels: [{ provider?: string } | null, CatalogModel[]];
+  autoFree: [null, AutoFree];
   discoverModels: [{ provider: string }, { models: number }];
   saveCredential: [{ provider: string; nickname?: string; secret: string; id?: string }, { id: string }];
   credentialAction: [{ id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }, null];
@@ -680,3 +701,11 @@ export interface Described {
 /** A run today, or a time still due today, for the day ring. */
 export interface DayMark { automation: number; at: string; kind: string; run?: number }
 export interface Suggestion { text: string; memory: number; quote: string; worksBestWith: "google" | null }
+
+/** What Auto Free would pick now, and why, in a few words. */
+export interface AutoFree {
+  pick: { id: string; name: string; provider: string } | null;
+  reason: string;
+  next: { id: string; name: string; provider: string }[];
+  resting: string[];
+}

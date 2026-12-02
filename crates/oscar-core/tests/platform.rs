@@ -22,7 +22,7 @@ macro_rules! form {
 }
 fn platform() -> (tempfile::TempDir, Arc<Platform>) {
     let d = tempfile::tempdir().unwrap();
-    std::fs::write(d.path().join(".env.local"),"GROQ_API_KEY_1=test-environment-key-one\nGROQ_API_KEY_2=test-environment-key-one\nGROQ_API_KEY_3=test-environment-key-three\nZAI_CODING_API_KEY_1=test-restricted-coding-key\n").unwrap();
+    std::fs::write(d.path().join(".env.local"),"GROQ_API_KEY_1=test-environment-key-one\nGROQ_API_KEY_2=test-environment-key-one\nGROQ_API_KEY_3=test-environment-key-three\nZAI_CODING_API_KEY_1=test-restricted-coding-key\nOSCAR_KEY_ONE_ONLY=0\n").unwrap();
     let s = Store::open(&d.path().join("oscar.sqlite")).unwrap();
     let p = Platform::new(d.path(), Arc::new(Mutex::new(s))).unwrap();
     (d, p)
@@ -852,7 +852,7 @@ fn check_failures_are_named_honestly() {
     );
     assert_eq!(
         named("GroqCloud returned HTTP 404. model not found"),
-        Status::Unsupported
+        Status::Gone
     );
     assert_eq!(
         named("NVIDIA returned HTTP 401. Check this credential"),

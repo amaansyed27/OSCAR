@@ -24,21 +24,38 @@ const SQUARE: &[u8] = include_bytes!("../../../../tests/attachments/square.png")
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
     Works,
+    /// Busy for now: a per-minute limit or a provider saying it is overloaded.
     RateLimited,
     AuthFailed,
+    /// Refused the request for a reason none of the others name.
     Unsupported,
-    /// The provider wanted payment. Nothing further is tried on it.
+    /// The provider wanted payment, or the model needs a paid plan. Nothing further is tried.
     Billing,
+    /// OpenRouter's privacy setting leaves no host for this model.
+    PolicyBlocked,
+    /// The provider no longer serves it, or no longer for free.
+    Gone,
+    /// The host behind the provider failed: try later.
+    ProviderDown,
+    /// Answers only when given tools.
+    ToolOnly,
+    /// A plan's allowance is used up until it resets.
+    QuotaUsed,
     Failed,
 }
 impl Status {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Works => "works",
             Self::RateLimited => "rate-limited",
             Self::AuthFailed => "auth-failed",
             Self::Unsupported => "unsupported",
             Self::Billing => "billing",
+            Self::PolicyBlocked => "policy-blocked",
+            Self::Gone => "gone",
+            Self::ProviderDown => "provider-down",
+            Self::ToolOnly => "tool-only",
+            Self::QuotaUsed => "quota-used",
             Self::Failed => "failed",
         }
     }
@@ -64,34 +81,37 @@ pub fn classify(error: &anyhow::Error) -> Status {
     if rate_limited(error).is_some() {
         return Status::RateLimited;
     }
-    let text = error.to_string().to_lowercase();
-    if [
-        "402",
-        "billing",
-        "payment",
-        "insufficient balance",
-        "insufficient credit",
-        "add credits",
-    ]
-    .iter()
-    .any(|w| text.contains(w))
-    {
+    classify_text(&error.to_string())
+}
+
+/// What an error's words say happened. Order matters: the specific reasons come before the
+/// HTTP codes that carry them.
+pub fn classify_text(text: &str) -> Status {
+    let text = text.to_lowercase();
+    let any = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    // Z.ai's own codes, in the body of an HTTP 429 (docs.z.ai/api-reference/api-code).
+    let zai = |codes: &[&str]| codes.iter().any(|c| text.contains(&format!("code {c}")) || text.contains(&format!("\"code\":\"{c}\"")) || text.contains(&format!("\"code\":{c}")));
+    if any(&["data policy", "privacy setting"]) {
+        Status::PolicyBlocked
+    } else if zai(&["1113", "1311"]) {
         Status::Billing
-    } else if text.contains("401") || text.contains("403") || text.contains("check this credential")
-    {
+    } else if zai(&["1308", "1310"]) || any(&["quota used up", "usage limit reached"]) {
+        Status::QuotaUsed
+    } else if zai(&["1302", "1303", "1305"]) || any(&["overloaded", "too many requests"]) {
+        Status::RateLimited
+    } else if any(&["no longer available", "no provider serves", "unavailable for free", "is not a valid model", "model not found", "model does not exist", "no endpoints found"]) {
+        Status::Gone
+    } else if any(&["non-empty 'tools'", "non-empty \"tools\"", "tools array"]) {
+        Status::ToolOnly
+    } else if any(&["402", "billing", "payment", "insufficient balance", "insufficient credit", "add credits"]) {
+        Status::Billing
+    } else if any(&["401", "403", "check this credential"]) {
         Status::AuthFailed
-    } else if [
-        "404",
-        "400",
-        "422",
-        "not support",
-        "does not support",
-        "not found",
-        "invalid model",
-    ]
-    .iter()
-    .any(|w| text.contains(w))
-    {
+    } else if any(&["provider returned error", "http 500", "http 502", "http 503", "http 504", "http 529", "could not be reached", "dropped the stream", "before a word"]) {
+        Status::ProviderDown
+    } else if any(&["404", "not found"]) {
+        Status::Gone
+    } else if any(&["400", "422", "not support", "invalid model"]) {
         Status::Unsupported
     } else {
         Status::Failed
@@ -169,7 +189,7 @@ impl Platform {
         RUNNING.lock().unwrap().retain(|s| *s != scope);
         result
     }
-    fn record(
+    pub(crate) fn record(
         &self,
         model: &str,
         credential: &str,
@@ -183,10 +203,60 @@ impl Platform {
         )?;
         Ok(())
     }
+    /// Whether the model also takes private or background work (the strict path), without
+    /// another request: elsewhere it is the same path as chat; on OpenRouter only an error
+    /// already seen on the strict path, or the account's own policy, says it is blocked.
+    fn record_private(&self, model: &str, credential: &str, openrouter: bool, chat: Status, was_blocked: bool) -> Result<()> {
+        let blocked = chat == Status::PolicyBlocked || (openrouter && was_blocked);
+        if blocked {
+            return self.record(model, credential, "private", Status::PolicyBlocked, "No host for this model meets the no-data-collection rule.");
+        }
+        if !openrouter && matches!(chat, Status::Works) {
+            return self.record(model, credential, "private", Status::Works, "Same path as chat on this provider.");
+        }
+        Ok(())
+    }
+    /// A request on the strict path answered or was refused for data policy: remember it.
+    pub(crate) fn note_private(&self, model: &str, credential: &str, works: bool) -> Result<()> {
+        if works {
+            self.record(model, credential, "private", Status::Works, "Answered on the strict path in use.")
+        } else {
+            self.record(model, credential, "private", Status::PolicyBlocked, "Refused on the strict path in use: no host meets the no-data-collection rule.")
+        }
+    }
+    /// False only when the strict path is known to be refused for this model.
+    pub fn private_allowed(&self, model: &str) -> bool {
+        !self
+            .store()
+            .exists("SELECT 1 FROM model_checks WHERE model=? AND probe='private' AND status='policy-blocked'", [model])
+            .unwrap_or(false)
+    }
+    /// Older checks forced the strict path and lumped every refusal together as
+    /// "unsupported". The strict-path refusals move to the private probe, where they belong,
+    /// and the rest are named again from their own words.
+    pub fn relabel_checks(&self) -> Result<()> {
+        let s = self.store();
+        s.db.execute(
+            "UPDATE OR REPLACE model_checks SET probe='private',status='policy-blocked' WHERE probe='chat' AND status='unsupported' AND detail LIKE '%data policy%'",
+            [],
+        )?;
+        let old: Vec<(String, String, String)> = s.rows(
+            "SELECT model,probe,detail FROM model_checks WHERE status IN ('unsupported','failed') AND detail!=''",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        for (model, probe, detail) in old {
+            s.db.execute(
+                "UPDATE model_checks SET status=? WHERE model=? AND probe=?",
+                params![classify_text(&detail).as_str(), model, probe],
+            )?;
+        }
+        Ok(())
+    }
     fn fresh(&self, model: &str) -> bool {
         let since = chrono::Utc::now().timestamp() - FRESH_FOR;
         self.store()
-            .exists("SELECT 1 FROM model_checks WHERE model=? AND probe='chat' AND checked>? AND status NOT IN ('rate-limited','failed')", params![model, since])
+            .exists("SELECT 1 FROM model_checks WHERE model=? AND probe='chat' AND checked>? AND status NOT IN ('rate-limited','failed','provider-down','quota-used')", params![model, since])
             .unwrap_or(false)
     }
     /// Checks keys, then models, serially. `force` re-checks fresh results.
@@ -205,7 +275,11 @@ impl Platform {
             if only.is_some_and(|p| p != provider.id) || !conversational {
                 continue;
             }
-            let keys = self.credentials(&provider.id)?;
+            let mut keys = self.credentials(&provider.id)?;
+            if self.key_one_only() {
+                let one = self.slot_one(&provider.id)?;
+                keys.retain(|k| Some(&k.id) == one.as_ref());
+            }
             if keys.is_empty() {
                 continue;
             }
@@ -264,8 +338,12 @@ impl Platform {
                     provider: provider.clone(),
                     credential: Some(credential.clone()),
                     reasoning: model.spec.reasoning.iter().find(|l| *l == "low").cloned(),
-                    private: true,
+                    // The way a chat calls it. Forcing the strict path here hid models the
+                    // owner's own account policy allows (OpenRouter data_collection: deny).
+                    private: false,
                 };
+                // What the strict path said last time, before this check overwrites it.
+                let was_blocked = self.checks(&model.spec.id)?.iter().any(|c| c.probe == "chat" && c.detail.to_lowercase().contains("data policy"));
                 // Candidates are free through these keys (a free account on a provider that
                 // can't bill one costs nothing whatever its list price), so the check must
                 // not be refused by a $0 spending limit.
@@ -314,6 +392,7 @@ impl Platform {
                     break;
                 }
                 let status = chat.as_ref().map_or_else(classify, |_| Status::Works);
+                self.record_private(&model.spec.id, &credential, provider.id == "openrouter", status, was_blocked)?;
                 limited_in_a_row = if status == Status::RateLimited {
                     limited_in_a_row + 1
                 } else {

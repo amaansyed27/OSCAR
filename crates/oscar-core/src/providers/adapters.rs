@@ -470,6 +470,29 @@ async fn request(
             response.headers(),
         )?;
     }
+    if status == 429 && target.spec.provider.starts_with("zai") {
+        // Z.ai sends payment and plan refusals as HTTP 429 too; its body's code says which.
+        let raw = network::bounded(response, 16000).await.unwrap_or_default();
+        let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        let (code, message) = zai_error(&v);
+        let message = clean(&message, &key);
+        let said = format!("{} returned HTTP 429, code {code}. {message}", target.provider.name);
+        return Err(match code.as_str() {
+            "1113" | "1311" => {
+                platform.record_limit(&cid, &target.spec.id, 86_400)?;
+                anyhow!(said)
+            }
+            "1308" | "1310" => {
+                let wait = zai_reset(&message).unwrap_or(3600);
+                platform.record_limit(&cid, &target.spec.id, wait)?;
+                anyhow!("{said} Quota used up.")
+            }
+            _ => {
+                platform.record_limit(&cid, &target.spec.id, retry)?;
+                RateLimited { provider: target.provider.name.clone(), seconds: retry }.into()
+            }
+        });
+    }
     if status == 429 {
         platform.record_limit(&cid, &target.spec.id, retry)?;
         return Err(RateLimited {
@@ -479,16 +502,15 @@ async fn request(
         .into());
     }
     if !(200..300).contains(&status) {
-        let reason = if status == 400 || status == 404 || status == 422 {
+        let reason = if status == 400 || status == 404 || status == 422 || status >= 500 {
             let raw = network::bounded(response, 16000).await.unwrap_or_default();
             let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
-            let message = v["error"]["message"]
-                .as_str()
-                .unwrap_or("The request was rejected.")
-                .replace(&key, "[credential]");
-            re(r"(?i)(?:sk-|bearer )[a-z0-9_-]{8,}")
-                .replace_all(&truncate(&message, 400), "[credential]")
-                .into_owned()
+            let fallback = if status >= 500 { "The request was not completed." } else { "The request was rejected." };
+            let message = clean(v["error"]["message"].as_str().unwrap_or(fallback), &key);
+            if target.private && target.spec.provider == "openrouter" && message.to_lowercase().contains("data policy") {
+                platform.note_private(&target.spec.id, &cid, false)?;
+            }
+            message
         } else {
             match status { 429=>format!("Rate limited; retry after {retry} seconds. No quota-evading key rotation was attempted."),401|403=>"Check this credential and its product access.".into(),_=>"The request was not completed.".into() }
         };
@@ -499,7 +521,36 @@ async fn request(
             anyhow!(said)
         });
     }
+    if target.private && target.spec.provider == "openrouter" {
+        platform.note_private(&target.spec.id, &cid, true)?;
+    }
     Ok((response, cid, row))
+}
+/// A provider's message with any key in it masked, at most 400 characters.
+fn clean(message: &str, key: &str) -> String {
+    let message = if key.is_empty() { message.to_owned() } else { message.replace(key, "[credential]") };
+    re(r"(?i)(?:sk-|bearer )[a-z0-9_-]{8,}")
+        .replace_all(&truncate(&message, 400), "[credential]")
+        .into_owned()
+}
+/// Z.ai's error code and message, wherever its body puts them.
+pub fn zai_error(v: &Value) -> (String, String) {
+    let e = if v["error"].is_object() { &v["error"] } else { v };
+    let code = match &e["code"] {
+        Value::String(c) => c.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    (code, e["message"].as_str().or(e["msg"].as_str()).unwrap_or("").to_owned())
+}
+/// Seconds until the reset time a Z.ai quota message names ("…reset at 2026-12-02 09:05:56"),
+/// read as China Standard Time, which is what Z.ai's console uses.
+pub fn zai_reset(message: &str) -> Option<u64> {
+    let at = re(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})").captures(message)?;
+    let local = chrono::NaiveDateTime::parse_from_str(&at[1], "%Y-%m-%d %H:%M:%S").ok()?;
+    let utc = local - chrono::Duration::hours(8);
+    let left = utc.and_utc().timestamp() - chrono::Utc::now().timestamp();
+    (left > 0).then_some(left as u64)
 }
 pub async fn complete(
     platform: &Platform,
