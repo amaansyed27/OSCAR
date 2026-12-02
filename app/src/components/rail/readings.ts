@@ -1,7 +1,8 @@
 // What each sidebar place says about itself right now.
 import { app, utc, type Page } from "../../lib/state.svelte";
 import type { IconName } from "../Icon.svelte";
-import type { Project } from "../../lib/types";
+import type { Chat, Project } from "../../lib/types";
+import type { MenuRow } from "./RowMenu.svelte";
 
 export interface Place {
   page: Page | null;
@@ -64,3 +65,25 @@ export function goHome() {
 }
 export const atHome = () => app.page === "conversation" && app.chat === 0;
 export const inProject = (id: number) => app.page === "conversation" && app.project === id;
+
+/** A chat's name: its title, else its first words. */
+export const chatTitle = (c: Chat | undefined) => c?.title || c?.first?.split("\n")[0] || "New chat";
+
+/** What can be done with a chat: from a right-click in the sidebar or the header's ⋯. */
+export function chatMenu(c: Chat, rename: () => void): MenuRow[] {
+  return [
+    { label: "Rename chat", run: rename },
+    {
+      label: "Move to",
+      sub: app.projects.filter((p) => p.id !== c.project).map((p) => ({ label: p.name, color: tint(p), run: () => app.projectsDo("moveChat", { chat: c.id, project: p.id }) })),
+    },
+    { label: "Archive chat", run: () => app.projectsDo("archiveChat", { id: c.id }) },
+  ];
+}
+export function projectMenu(p: Project, rename: () => void): MenuRow[] {
+  return [
+    { label: "New chat", run: () => app.projectsDo("newChat", p.id) },
+    { label: "Rename project", run: rename, rule: true },
+    { label: "Archive project", run: () => app.projectsDo("archiveProject", { id: p.id }) },
+  ];
+}

@@ -635,6 +635,13 @@ impl Runtime {
                         .collect::<Vec<_>>(),
                 )
             }
+            Action::WorkTouched => output(
+                self.read(|s| s.touched(s.chat(), 60))
+                    .await?
+                    .into_iter()
+                    .map(|(path, how, created)| json!({ "path": path, "how": how, "created": created }))
+                    .collect::<Vec<_>>(),
+            ),
             Action::WorkRuns => output(self.read(|s| s.work_runs(s.chat(), 100)).await?),
             Action::WorkRun(command) => {
                 let command = command.trim().to_owned();

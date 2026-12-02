@@ -78,6 +78,7 @@ impl Runtime {
             open_artifact: None,
             chat: 0,
             work: None,
+            reach: false,
         };
         let mut gathered = Gathered {
             documents: vec![],

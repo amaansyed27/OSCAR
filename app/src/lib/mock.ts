@@ -559,6 +559,7 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   workRead: (path) => `// ${path}, in the preview
 `,
   workChanges: () => [],
+  workTouched: () => [],
   workRuns: () => [],
   workRun: (command) => ({ exit: 0, output: `ran ${command} in the preview
 `, place: "box", changed: [], timed_out: false }),

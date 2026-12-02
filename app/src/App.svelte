@@ -20,7 +20,7 @@
   <Rail />
   {#if app.page === "conversation"}
     <Conversation />
-    {#if app.canvas}<Canvas />{:else if app.sheet}<Sheet />{:else if app.workOpen && app.workFolder}<Work />{/if}
+    {#if app.canvas}<Canvas />{:else if app.sheet}<Sheet />{:else if app.workOpen}<Work />{/if}
   {:else if app.page === "made"}
     <Library />
     {#if app.sheet}<Sheet />{/if}

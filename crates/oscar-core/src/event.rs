@@ -40,6 +40,11 @@ pub enum Event {
     Work {
         chat: i64,
     },
+    /// OSCAR opened a page in the side panel's Browser tab for this chat.
+    OpenPage {
+        chat: i64,
+        url: String,
+    },
     /// An artifact was made or got a new version.
     Artifact {
         id: i64,
@@ -71,6 +76,12 @@ pub enum Event {
         /// The automation whose unattended run is waiting, if it is one.
         #[serde(skip_serializing_if = "Option::is_none")]
         automation: Option<String>,
+        /// Only "Allow once" or "Deny": a secret, or a mode that asks every time.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        once_only: bool,
+        /// A read outside the chat's folder: the owner may allow this folder for the chat.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<String>,
     },
     /// Every route is briefly rate limited; the reply resumes after `seconds`.
     Waiting {

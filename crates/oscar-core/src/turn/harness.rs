@@ -138,8 +138,8 @@ pub(crate) fn offered(
     if super::making::wants_making(&intake.text) {
         tools.extend(super::making::specs());
     }
-    if intake.work.is_some() {
-        tools.extend(crate::work::specs());
+    if intake.reach || intake.work.is_some() {
+        tools.extend(crate::work::specs(intake.work.is_some()));
     }
     tools
 }
@@ -309,10 +309,10 @@ impl Runtime {
                 Err(e) => finish(call, "Used a skill".into(), Err(e)),
             };
         }
-        if let Some(root) = intake.work.as_deref().filter(|_| crate::work::NAMES.contains(&call.name.as_str())) {
-            // The work tools gate and log themselves.
+        if (intake.reach || intake.work.is_some()) && crate::work::NAMES.contains(&call.name.as_str()) {
+            // The file tools gate and log themselves.
             let (label, outcome) = self
-                .work_call(&call.name, &call.arguments, root, intake.chat, found.turn, &mut found.tainted, cancel)
+                .work_call(&call.name, &call.arguments, intake.work.as_deref(), intake.chat, found.turn, &mut found.tainted, cancel)
                 .await;
             return finish(call, label, outcome);
         }

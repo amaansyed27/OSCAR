@@ -131,10 +131,10 @@
   <header>
     <ChatBar day={days.at(-1)?.label ?? "Conversation"} />
     {#if app.workFolder}
-      <button class="tool folder" class:on={app.workOpen} aria-pressed={app.workOpen} aria-label="Work folder {app.workFolder.split(/[\\/]/).filter(Boolean).pop()}" title={app.workOpen ? "Hide the work folder" : "Show the work folder"} onclick={() => app.showWork(!app.workOpen)}><Icon name="folder" size={14} /><span class="mono">{app.workFolder.split(/[\\/]/).filter(Boolean).pop()}</span></button>
+      <button class="tool folder" aria-label="Work folder {app.workFolder.split(/[\\/]/).filter(Boolean).pop()}" title={app.workFolder} onclick={() => ((app.workTab = "files"), app.showWork(true))}><Icon name="folder" size={14} /><span class="mono">{app.workFolder.split(/[\\/]/).filter(Boolean).pop()}</span></button>
     {/if}
-    {#if !empty}
-      <div class="right">
+    <div class="right">
+      {#if !empty}
         {#if confirmClear}
           <span class="ask">Hide these messages from view? OSCAR still remembers everything.</span>
           <button class="tool" onclick={() => (confirmClear = false)}>Keep</button>
@@ -145,8 +145,9 @@
           <button class="tool" onclick={() => (confirmClear = true)} title="Hides messages from this window only. Nothing is forgotten.">Clear view</button>
           {#if hasItems}<button class="tool icon-only" class:on={panel} aria-pressed={panel} onclick={() => (panelChoice = !panel)} title={panel ? "Hide sources" : "Show sources"}><Icon name="panel" size={16} /><span class="sr">Sources</span></button>{/if}
         {/if}
-      </div>
-    {/if}
+      {/if}
+      <button class="tool icon-only side" class:on={app.workOpen} aria-pressed={app.workOpen} aria-label="Side panel" aria-keyshortcuts="Control+\" title={app.workOpen ? "Hide the side panel (Ctrl+\\)" : "Show the side panel: files, changes, terminal, browser (Ctrl+\\)"} onclick={() => app.showWork(!app.workOpen)}><Icon name={app.workOpen ? "side-close" : "side"} size={17} /></button>
+    </div>
   </header>
 
   {#if empty && app.ready}
@@ -209,7 +210,9 @@
   .icon-only.on { color: var(--ink); }
   .folder { margin-left: auto; }
   .folder + .right { margin-left: 0; }
-  .folder.on { color: var(--ink); }
+  .side { margin-left: 4px; }
+  .side.on { background: var(--hover); }
+  .side:focus-visible { outline: 2px solid var(--accent-fill); }
   /* Narrow (the work panel open, or a small window): the header keeps its icons, drops its words. */
   @container (max-width: 620px) {
     header { gap: 4px; padding-right: 12px; }

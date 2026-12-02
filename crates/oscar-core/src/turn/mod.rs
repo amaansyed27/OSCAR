@@ -45,6 +45,8 @@ pub(crate) struct Intake {
     pub chat: i64,
     /// The chat's work folder, when it has one: the work tools are offered.
     pub work: Option<std::path::PathBuf>,
+    /// The owner is here: the file tools (reach any file, gated by the mode) are offered.
+    pub reach: bool,
 }
 
 /// What kind of work this is and which models may do it.

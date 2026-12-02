@@ -20,6 +20,10 @@ export interface Approval {
   reason: string;
   /** The automation whose unattended run is asking, if it is one. */
   automation?: string;
+  /** Only "Allow once" fits: a secret, a write outside the folder, or ask-every-time. */
+  once_only?: boolean;
+  /** The folder a read outside the chat's folder would open for this chat. */
+  folder?: string;
   /** When the request lapses, in ms since the epoch. */
   until: number;
 }
@@ -56,15 +60,19 @@ class App {
   project = $state<number | null>(null);
   /** The open project's chats, newest talk first. */
   chats = $state<Chat[]>([]);
+  /** Every project's chats for the sidebar, newest talk first; key 0 holds loose chats. */
+  chatsOf = $state<Record<number, Chat[]>>({});
   /** The chat a reply is streaming into, which may not be the open one. */
   streamChat = $state<number | null>(null);
   /** The project that reply belongs to (its moon pulses), if any. */
   streamProject = $state<number | null>(null);
   /** The side canvas for the open chat's work folder, and which of its views is up. */
-  workOpen = $state(localRead("oscar.work") !== "closed");
+  workOpen = $state(localRead("oscar.work") === "open");
   workTab = $state<"files" | "changes" | "terminal" | "browser">("changes");
   /** Bumps when the work folder changed or a command ran: the side canvas reads again. */
   workTick = $state(0);
+  /** A page OSCAR opened in the Browser tab ("open X in your browser"). */
+  workUrl = $state("");
   /** The open chat's work folder: its own, else its project's. */
   get workFolder() {
     const chat = this.chats.find((c) => c.id === this.chat);
@@ -202,11 +210,19 @@ class App {
   }
   async loadProjects() {
     this.#view(await this.#api.call("projects", null));
+    await this.loadChats();
+  }
+  /** The sidebar's chats under each project (and loose ones under home). */
+  async loadChats() {
+    const ids = [0, ...this.projects.map((p) => p.id)];
+    const lists = await Promise.all(ids.map((id) => this.#api.call("chats", id || null).catch(() => [] as Chat[])));
+    this.chatsOf = Object.fromEntries(ids.map((id, i) => [id, lists[i]!]));
   }
   /** Changes projects or chats; a change of chat brings its conversation. */
   async projectsDo<A extends "createProject" | "renameProject" | "archiveProject" | "openChat" | "newChat" | "renameChat" | "archiveChat" | "moveChat" | "moveHomeTail">(action: A, arg: Actions[A][0]) {
     const v = (await this.#api.call(action, arg as never)) as ProjectsView;
     if (this.#view(v) || action === "moveHomeTail") await this.reloadRows();
+    void this.loadChats();
     if (this.page !== "conversation" && action !== "renameProject" && action !== "renameChat") this.page = "conversation";
     return v;
   }
@@ -465,7 +481,20 @@ class App {
         void this.loadProjects();
         break;
       case "work":
-        if (e.chat === this.chat) this.workTick++;
+        if (e.chat !== this.chat) break;
+        this.workTick++;
+        // The first time the panel has something new, it opens once on its own; after that
+        // it stays where the owner put it.
+        if (!this.workOpen && localRead("oscar.workNudged") !== "yes") {
+          localWrite("oscar.workNudged", "yes");
+          this.showWork(true);
+        }
+        break;
+      case "open-page":
+        if (e.chat !== this.chat) break;
+        this.workUrl = e.url;
+        this.workTab = "browser";
+        this.showWork(true);
         break;
       case "delta":
         if (this.streaming?.id === e.id) {
@@ -499,6 +528,7 @@ class App {
         // A reply that finished in another chat waits there; its moon says so.
         if ((e.assistant.chat ?? 0) === this.chat) this.rows = [...this.rows.filter((r) => r.id !== e.user.id && r.id !== e.assistant.id), e.user, e.assistant];
         else void this.loadProjects();
+        void this.loadChats();
         this.streaming = null;
         this.streamChat = this.streamProject = null;
         void this.loadDetails(e.assistant.id);

@@ -7,7 +7,7 @@
   import { app, type Page } from "../../lib/state.svelte";
   import type { Project } from "../../lib/types";
   import Icon, { type IconName } from "../Icon.svelte";
-  import { groups, projectReading, tint } from "./readings";
+  import { groups, projectReading, tint, chatTitle } from "./readings";
 
   let { close }: { close: () => void } = $props();
   let query = $state("");
@@ -24,6 +24,10 @@
     const all: Row[] = [
       { key: "home", label: "Home", reading: "the main chat", icon: "chat", run: () => app.openChat(0) },
       ...app.projects.map((p) => ({ key: `p${p.id}`, label: p.name, reading: projectReading(p), color: tint(p), run: () => app.openProject(p.id) })),
+      ...Object.entries(app.chatsOf).flatMap(([pid, list]) => {
+        const p = app.projects.find((x) => x.id === Number(pid));
+        return list.map((c) => ({ key: `c${c.id}`, label: chatTitle(c), reading: p ? `chat in ${p.name}` : "chat", icon: "chat" as IconName, run: () => app.openChat(c.id) }));
+      }),
       ...groups.flatMap((g) => g.places.filter((p) => p.page).map((p) => ({ key: p.label, label: p.label, reading: p.reading(), icon: p.icon, run: () => (app.page = p.page as Page) }))),
       { key: "settings", label: "Settings", reading: "", icon: "settings" as IconName, run: () => (app.page = "settings") },
       ...archived.map((p) => ({ key: `a${p.id}`, label: p.name, reading: "archived · bring back", color: tint(p), run: () => void app.projectsDo("archiveProject", { id: p.id, archived: false }).then(() => app.openProject(p.id)) })),
@@ -52,7 +56,7 @@
 
 <div class="veil" role="presentation" onclick={close}></div>
 <div class="switch" role="dialog" aria-label="Go to">
-  <label class="q"><Icon name="search" size={16} /><input bind:this={box} bind:value={query} onkeydown={keys} placeholder="Go to a project or place" aria-label="Go to" /></label>
+  <label class="q"><Icon name="search" size={16} /><input bind:this={box} bind:value={query} onkeydown={keys} placeholder="Go to a chat, project or place" aria-label="Go to" /></label>
   <ul role="listbox" aria-label="Places">
     {#each rows as r, i (r.key)}
       <li role="option" aria-selected={i === at}>

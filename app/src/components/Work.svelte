@@ -1,21 +1,27 @@
 <!--
-  The side canvas for a chat with a work folder: what changed (diffs), the folder's files, a
-  terminal (the OSCAR Box, or here under Full access) and a browser to look at a page. The trace
-  card floats over it while OSCAR works and fades once it's idle, unless pinned or hidden.
+  The side panel for any chat: what changed (diffs), files, a terminal and a browser. With a
+  work folder, Files is the folder and the terminal runs there (the OSCAR Box, or here under
+  Full access). Without one, Files is what this chat touched, received and made. The trace card
+  floats over it while OSCAR works and fades once it's idle, unless pinned or hidden.
 -->
 <script lang="ts">
   import { app } from "../lib/state.svelte";
   import type { WorkChange, WorkEntry, WorkRun } from "../lib/types";
   import Icon from "./Icon.svelte";
-  import { talkWhen } from "./rail/readings";
+  import { talkWhen, chatTitle } from "./rail/readings";
 
   const folder = $derived(app.workFolder);
-  const name = $derived(folder.split(/[\\/]/).filter(Boolean).pop() ?? folder);
+  const chatName = $derived(app.chat === 0 ? "OSCAR" : chatTitle(app.chats.find((c) => c.id === app.chat)));
+  const name = $derived(folder ? (folder.split(/[\\/]/).filter(Boolean).pop() ?? folder) : chatName);
   const full = $derived(app.settings?.permission_mode === "full");
 
   let changes = $state<WorkChange[]>([]);
   let runs = $state<WorkRun[]>([]);
   let entries = $state<WorkEntry[]>([]);
+  let touched = $state<{ path: string; how: string; created: string }[]>([]);
+  // Without a folder: what came in with the owner's messages, and what OSCAR made in this chat.
+  const received = $derived(app.rows.flatMap((r) => (r.role === "user" ? r.attachments : [])));
+  const madeHere = $derived(app.made.filter((a) => a.turn !== null && app.rows.some((r) => r.id === a.turn)));
   let dir = $state("");
   let file = $state<{ path: string; text: string } | null>(null);
   let failed = $state("");
@@ -25,7 +31,9 @@
   async function load() {
     try {
       failed = "";
-      [changes, runs, entries] = await Promise.all([app.call("workChanges", null), app.call("workRuns", null), app.call("workFiles", dir)]);
+      [changes, runs] = await Promise.all([app.call("workChanges", null), app.call("workRuns", null)]);
+      if (folder) entries = await app.call("workFiles", dir);
+      else touched = await app.call("workTouched", null);
       // A new change opens itself; otherwise the one the owner opened stays open.
       if (changes[0]?.id !== newest || !changes.some((c) => c.id === open)) open = changes[0]?.id ?? null;
       newest = changes[0]?.id;
@@ -55,6 +63,7 @@
     }
   }
   const crumbs = $derived(dir ? dir.split("/") : []);
+  const tidy = (p: string) => p.replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
   const size = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`);
   const lines = (diff: string) => diff.split("\n").filter((l) => !l.startsWith("---") && !l.startsWith("+++"));
   const counted = (diff: string) => {
@@ -97,6 +106,13 @@
     address = page = u;
     try { localStorage.setItem("oscar.work.url", u); } catch {}
   }
+  // A page OSCAR opened for the owner shows here.
+  $effect(() => {
+    if (!app.workUrl) return;
+    address = app.workUrl;
+    app.workUrl = "";
+    go();
+  });
 
   // Trace: the steps of the reply working in this chat, else the last reply's.
   type Mode = "auto" | "pinned" | "hidden";
@@ -124,18 +140,18 @@
   const tabs = $derived([
     { id: "changes", label: "Changes", reading: changes.length ? String(changes.length) : "" },
     { id: "files", label: "Files", reading: "" },
-    { id: "terminal", label: "Terminal", reading: full ? "here" : "box" },
+    { id: "terminal", label: "Terminal", reading: !folder ? "" : full ? "here" : "box" },
     { id: "browser", label: "Browser", reading: "" },
   ] as const);
 </script>
 
-<aside class="work" aria-label="Work folder">
+<aside class="work" aria-label="Side panel">
   <header>
-    <span class="where" title={folder}><Icon name="folder" size={16} /><b>{name}</b></span>
+    <span class="where" title={folder || name}><Icon name={folder ? "folder" : "side"} size={16} /><b>{name}</b></span>
     <button class="trace-toggle" class:on={trace !== "hidden"} title={trace === "hidden" ? "Show the trace" : trace === "pinned" ? "Unpin the trace" : "Pin the trace"} onclick={() => setTrace(trace === "hidden" ? "auto" : trace === "pinned" ? "hidden" : "pinned")}>
       <Icon name={trace === "pinned" ? "pin" : "eye"} size={14} />{trace === "hidden" ? "Trace off" : trace === "pinned" ? "Trace pinned" : "Trace"}
     </button>
-    <button class="close" aria-label="Close the work folder" title="Close" onclick={() => app.showWork(false)}><Icon name="x" size={16} /></button>
+    <button class="close" aria-label="Close the side panel" title="Close (Ctrl+\)" onclick={() => app.showWork(false)}><Icon name="x" size={16} /></button>
   </header>
   <div class="tabs" role="tablist">
     {#each tabs as t (t.id)}
@@ -165,6 +181,31 @@
       {:else}
         <p class="empty">Nothing changed here yet. When OSCAR edits a file or a command changes one, the diff shows up here.</p>
       {/each}
+    {:else if app.workTab === "files" && !folder}
+      <h6>Touched</h6>
+      {#each touched as t (t.path)}
+        <div class="entry touched" title={t.path}>
+          <Icon name="file" size={15} /><span class="ename mono">{tidy(t.path)}</span><span class="size">{t.how} · {talkWhen(t.created)}</span>
+        </div>
+      {:else}
+        <p class="empty small">Files OSCAR reads or writes for this chat show here.</p>
+      {/each}
+      {#if received.length}
+        <h6>Received</h6>
+        {#each received as a (a.id)}
+          <div class="entry"><Icon name={a.mime.startsWith("image/") ? "image" : "file"} size={15} /><span class="ename">{a.name}</span><span class="size mono">{size(a.bytes)}</span></div>
+        {/each}
+      {/if}
+      {#if madeHere.length}
+        <h6>Made</h6>
+        {#each madeHere as a (a.id)}
+          <button class="entry" onclick={() => app.openSheet(a.id)}><Icon name="file" size={15} /><span class="ename">{a.title || a.name}</span><span class="size">{a.kind}</span></button>
+        {/each}
+      {/if}
+      <button class="add" onclick={() => app.addFolder()}><Icon name="folder" size={15} />Add a folder to work in</button>
+    {:else if app.workTab === "terminal" && !folder}
+      <p class="empty">The terminal runs in a chat's folder. Add one and commands run there: in the OSCAR Box, or in the folder itself under Full access.</p>
+      <button class="add" onclick={() => app.addFolder()}><Icon name="folder" size={15} />Add a folder</button>
     {:else if app.workTab === "files"}
       <nav class="crumbs mono">
         <button onclick={() => ((dir = ""), (file = null))}>{name}</button>
@@ -267,7 +308,13 @@
   .entry { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--ink-3); text-align: left; flex: none; }
   .entry:hover, .entry:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
   .ename { flex: 1; min-width: 0; font-size: 13.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .size { font-size: 11.5px; color: var(--ink-4); }
+  .size { font-size: 11.5px; color: var(--ink-4); white-space: nowrap; }
+  h6 { margin: 12px 10px 4px; font: 400 11px "Neuhade"; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-4); }
+  h6:first-child { margin-top: 4px; }
+  .touched .ename { font-size: 12.5px; }
+  .empty.small { margin: 4px 10px 8px; font-size: 13px; }
+  .add { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; height: 32px; margin: 14px 8px 0; padding: 0 12px; border-radius: 9px; font-size: 13.5px; color: var(--ink-2); box-shadow: 0 0 0 1px var(--rule-2); }
+  .add:hover { background: var(--hover); color: var(--ink); }
   .file { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--sunk); font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 
   .log { flex: 1; min-height: 0; overflow: auto; padding: 4px 8px; font-size: 12px; }

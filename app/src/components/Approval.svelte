@@ -21,6 +21,10 @@
   const total = $derived(Math.max(1, request.until - opened));
   const left = $derived(Math.max(0, request.until - now));
   const verb = $derived({ read: "read something", write: "change something", destructive: "change or delete something", egress: "look something up" }[request.risk]);
+  // OSCAR's own file tools read as a sentence: "OSCAR wants to look in ~/Downloads".
+  const files: Record<string, string> = { list_dir: "look in", read_file: "read", find: "search for", write_file: "change", open_page: "open the page" };
+  const fileVerb = $derived(request.server === "oscar" ? files[request.tool] : undefined);
+  const tidy = (p: string) => p.replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~").replaceAll("\\", "/");
   const source = $derived(request.server.startsWith("skill:") ? `the ${request.server.slice(6)} skill` : request.server);
   const args = $derived.by(() => {
     try {
@@ -38,12 +42,18 @@
 </script>
 
 <div class="ask" use:show class:danger={request.risk === "destructive"} role="alertdialog" aria-label="Allow {request.tool}?">
-  <p class="q"><b class="mono">{request.tool}</b> from {source} wants to {verb}.</p>
-  {#if request.reason}<p class="why">{request.reason}</p>{/if}
-  {#if args && args !== "{}"}<pre class="mono">{args}</pre>{/if}
+  {#if fileVerb && request.tool !== "write_file"}
+    <p class="q">OSCAR wants to {fileVerb} <b class="mono path">{tidy(request.arguments)}</b></p>
+  {:else}
+    <p class="q"><b class="mono">{request.tool}</b> from {source} wants to {verb}.</p>
+  {/if}
+  {#if request.reason}<p class="why" class:secret={request.once_only && request.reason.includes("secret")}>{request.reason}</p>{/if}
+  {#if args && args !== "{}" && !(fileVerb && request.tool !== "write_file")}<pre class="mono">{args}</pre>{/if}
   <div class="row" inert={!armed}>
     <button class="btn primary" onclick={() => app.answer(request.id, "once")}>Allow once</button>
-    {#if request.risk !== "destructive"}
+    {#if request.folder}
+      <button class="btn" onclick={() => app.answer(request.id, "session")}>Allow this folder for this chat</button>
+    {:else if request.risk !== "destructive" && !request.once_only}
       <!-- Ask mode asks every time, so a conversation-long answer would do nothing there. -->
       {#if app.settings?.permission_mode !== "ask"}<button class="btn" onclick={() => app.answer(request.id, "session")}>For this conversation</button>{/if}
       <button class="btn" onclick={() => app.answer(request.id, "always")}>Always</button>
@@ -59,6 +69,8 @@
   .q { margin: 0; }
   .q b { font-weight: 500; }
   .why { margin: 4px 0 0; font-size: 13px; color: var(--ink-3); }
+  .why.secret { color: var(--accent); }
+  .path { font-size: 13px; overflow-wrap: anywhere; }
   pre { margin: 10px 0 0; padding: 9px 11px; max-height: 160px; overflow: auto; border-radius: 8px; background: var(--sunk); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
   .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--rule-2); font-size: 13px; }

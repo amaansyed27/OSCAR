@@ -70,11 +70,11 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
 
     await check("the composer's + offers Add folder; at home it starts a project named after the folder", async () => {
       await page.locator('.composer button[aria-label="Add"]').click();
-      await shot("17-add-menu-light");
+      await shot("w17-add-menu-light");
       await page.locator(".addmenu button", { hasText: "Add folder" }).click();
       await until("the project", async () => (await page.locator(".chatbar .pname").innerText()) === "tip-calculator");
       await page.locator(".work").waitFor();
-      assert.equal(await page.locator(".rail .moon:not(.add)").count(), 1);
+      assert.equal(await page.locator(".rail .item.proj").count(), 1);
       assert.match(await page.locator("header .folder").getAttribute("aria-label"), /tip-calculator/);
     });
 
@@ -85,7 +85,7 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await page.locator(".work .entry", { hasText: "src" }).click();
       await page.locator(".work .entry", { hasText: "app.js" }).click();
       await until("the file", async () => (await page.locator(".work pre.file").innerText()).includes("function split"));
-      await shot("18-files-light");
+      await shot("w18-files-light");
     });
 
     await check("the Terminal runs in the OSCAR Box on a copy, and what it made comes back", async () => {
@@ -93,7 +93,7 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await terminal("ls src && printf '# Notes\\n\\nTip is a percent of the total.\\n' > NOTES.md && echo made notes", "made notes");
       assert.match(fs.readFileSync(path.join(folder, "NOTES.md"), "utf8"), /Tip is a percent/);
       assert.match(await page.locator(".work .ran").last().innerText(), /app\.js/);
-      await shot("19-terminal-box-light");
+      await shot("w19-terminal-box-light");
       await tab("Changes");
       await until("the change", async () => (await page.locator(".work .change .path").first().innerText()) === "NOTES.md");
     });
@@ -105,7 +105,7 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await until("the reply", async () => {
         const allow = page.getByRole("button", { name: "Allow once" });
         if (await allow.isVisible().catch(() => false)) {
-          if (!allowed) await shot("20-approval-light");
+          if (!allowed) await shot("w20-approval-light");
           await allow.click();
           allowed++;
         }
@@ -119,7 +119,7 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await until("the diff", async () => (await page.locator(".work .change .path").first().innerText()) === "src/app.js");
       assert.match(await page.locator(".work pre.diff").first().innerText(), /\+.*tip/);
       await page.locator(".work .trace").waitFor({ timeout: 3000 });
-      await shot("21-changes-trace-light");
+      await shot("w21-changes-trace-light");
     });
 
     await check("the trace pins, fades when idle and hides", async () => {
@@ -139,7 +139,17 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await page.locator(".work .bar input").fill(`127.0.0.1:${port}`);
       await page.keyboard.press("Enter");
       await until("the page", async () => (await page.frameLocator(".work iframe").locator("h1").innerText()) === "Tip calculator", 15000);
-      await shot("22-browser-light");
+      await shot("w22-browser-light");
+    });
+
+    await check("a live turn: \"open … in your browser\" opens the Browser tab on that page", async () => {
+      await tab("Changes");
+      await page.locator("textarea").first().fill(`Open 127.0.0.1:${port} in your browser. Use open_page, then reply in one short sentence.`);
+      await page.keyboard.press("Enter");
+      await until("the reply", async () => (await page.locator(".turn .reply").count()) > 1 && !(await page.locator(".send.stop").isVisible()), 120000);
+      await until("the Browser tab", async () => (await page.locator('.work [role="tab"][aria-selected="true"]').innerText()).startsWith("Browser"), 10000);
+      await until("the page", async () => (await page.frameLocator(".work iframe").locator("h1").innerText()) === "Tip calculator", 15000);
+      await shot("w22b-open-page-light");
     });
 
     await check("under Full access the Terminal runs in the folder itself", async () => {
@@ -151,7 +161,7 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await terminal("echo native> here.txt && echo done here", "done here");
       assert.match(fs.readFileSync(path.join(folder, "here.txt"), "utf8"), /native/);
       assert.match(await page.locator(".work .ran").last().locator(".place").innerText(), /here/);
-      await shot("23-terminal-here-light");
+      await shot("w23-terminal-here-light");
       await core("setSettings", { permission_mode: "secure" });
     });
 
@@ -162,21 +172,26 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await park();
       await tab("Changes");
       await page.locator(".work .change .row").nth(1).click();
-      await shot("24-changes-dark");
+      await shot("w24-changes-dark");
       await tab("Terminal");
-      await shot("25-terminal-dark");
+      await shot("w25-terminal-dark");
       await tab("Files");
-      await shot("26-files-dark");
+      await shot("w26-files-dark");
       await core("setSettings", { theme: "light" });
     });
 
-    await check("closing the panel leaves the folder chip to bring it back", async () => {
+    await check("closing the panel: the header toggle and the folder chip bring it back", async () => {
       await page.reload();
       await page.locator(".work").waitFor();
       await page.locator(".work .close").click();
       assert.equal(await page.locator(".work").count(), 0);
+      assert.equal(await page.locator("header .side").getAttribute("aria-pressed"), "false");
+      await page.locator("header .side").click();
+      await page.locator(".work").waitFor();
+      await page.locator(".work .close").click();
       await page.locator("header .folder").click();
       await page.locator(".work").waitFor();
+      assert.equal(await page.locator('.work [role="tab"][aria-selected="true"]').innerText(), "Files");
     });
 
     assert.deepEqual(errors, []);

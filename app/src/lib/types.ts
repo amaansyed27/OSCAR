@@ -136,6 +136,7 @@ export type OscarEvent =
   | { type: "stream-start"; id: number; user: number; chat: number }
   | { type: "projects" }
   | { type: "work"; chat: number }
+  | { type: "open-page"; chat: number; url: string }
   | { type: "delta"; id: number; chunk: string }
   | { type: "revise"; id: number }
   | { type: "activity"; id: number; tool: string; label: string | null; ok: boolean | null }
@@ -145,7 +146,7 @@ export type OscarEvent =
   | { type: "checking"; message: string }
   | { type: "moving"; what: "box" | "folder"; done: number; total: number }
   | { type: "artifact"; id: number }
-  | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number; automation?: string }
+  | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number; automation?: string; once_only?: boolean; folder?: string }
   | { type: "approval-end"; id: string; answer: string }
   | { type: "waiting"; id: number; provider: string; seconds: number }
   | { type: "automation-run"; automation: number; run: number; status: string }
@@ -484,6 +485,7 @@ export interface Actions {
   workFiles: [string | null, WorkEntry[]];
   workRead: [string, string];
   workChanges: [null, WorkChange[]];
+  workTouched: [null, { path: string; how: string; created: string }[]];
   workRuns: [null, WorkRun[]];
   workRun: [string, { exit: number | null; output: string; place: string; changed: string[]; timed_out: boolean }];
   branch: [number, { setAside: number }];

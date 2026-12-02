@@ -122,6 +122,8 @@ pub enum Action {
     WorkChanges,
     /// Commands run in this chat's work folder, oldest first.
     WorkRuns,
+    /// Files the open chat read or changed, newest first.
+    WorkTouched,
     /// The owner's own command in the work folder (the box, or natively under Full access).
     WorkRun(String),
 

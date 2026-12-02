@@ -71,3 +71,6 @@ CREATE TABLE IF NOT EXISTS work_changes(id INTEGER PRIMARY KEY, chat INTEGER NOT
 CREATE INDEX IF NOT EXISTS work_change_chat ON work_changes(chat, id);
 CREATE TABLE IF NOT EXISTS work_runs(id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, command TEXT NOT NULL, by TEXT NOT NULL DEFAULT 'oscar', place TEXT NOT NULL, exit INTEGER, output TEXT NOT NULL DEFAULT '', turn INTEGER, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 CREATE INDEX IF NOT EXISTS work_run_chat ON work_runs(chat, id);
+-- Slice 08 rework: files a chat read outside the box, for the side panel's Files.
+CREATE TABLE IF NOT EXISTS work_touched(id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, path TEXT NOT NULL, how TEXT NOT NULL, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE INDEX IF NOT EXISTS work_touched_chat ON work_touched(chat, id);

@@ -112,6 +112,7 @@ impl Runtime {
             model: request_model,
             open_artifact,
             chat: user.chat,
+            reach: true,
         };
         self.emit(Event::Submitted { user });
         Ok(intake)

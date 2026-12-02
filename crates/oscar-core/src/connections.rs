@@ -69,7 +69,7 @@ impl Connects {
 
 pub(crate) struct Approvals {
     waiting: Mutex<HashMap<String, oneshot::Sender<Answer>>>,
-    session: Mutex<HashSet<String>>,
+    pub(crate) session: Mutex<HashSet<String>>,
     wait: Mutex<Duration>,
     next: AtomicU64,
     /// Google calls in flight ("server.tool"): their turn, and whether OSCAR's own gate
@@ -708,6 +708,20 @@ impl Runtime {
         reason: &str,
         cancel: &CancellationToken,
     ) -> Option<Answer> {
+        self.ask_owner_as(record, risk, reason, false, None, cancel).await
+    }
+
+    /// Asks the owner, with a card that may offer only "Allow once" (`once_only`) or allowing
+    /// a folder for this chat (`folder`).
+    pub(crate) async fn ask_owner_as(
+        &self,
+        record: &ToolCallRecord,
+        risk: Risk,
+        reason: &str,
+        once_only: bool,
+        folder: Option<String>,
+        cancel: &CancellationToken,
+    ) -> Option<Answer> {
         let turn = record.turn.unwrap_or_default();
         let id = format!(
             "approval-{turn}-{}",
@@ -735,6 +749,8 @@ impl Runtime {
             risk: risk.as_str().into(),
             reason: reason.into(),
             seconds: wait.as_secs(),
+            once_only,
+            folder,
         });
         let answer = tokio::select! {
             _ = cancel.cancelled() => None,

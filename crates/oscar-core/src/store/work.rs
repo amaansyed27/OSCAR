@@ -75,4 +75,17 @@ impl Store {
         runs.reverse();
         Ok(runs)
     }
+    /// Notes a file the chat read, for the side panel.
+    pub fn touch(&self, chat: i64, path: &str, how: &str) -> Result<()> {
+        self.db.execute("INSERT INTO work_touched(chat,path,how) VALUES(?,?,?)", params![chat, path, how])?;
+        Ok(())
+    }
+    /// Every file the chat read or changed, newest first, each once: (path, how, when).
+    pub fn touched(&self, chat: i64, limit: i64) -> Result<Vec<(String, String, String)>> {
+        self.rows(
+            "SELECT path, how, MAX(created) AS at FROM (SELECT path, how, created FROM work_touched WHERE chat=?1 UNION ALL SELECT path, 'changed', created FROM work_changes WHERE chat=?1) GROUP BY path ORDER BY at DESC LIMIT ?2",
+            params![chat, limit],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
 }

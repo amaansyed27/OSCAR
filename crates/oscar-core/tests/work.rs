@@ -89,7 +89,9 @@ async fn adding_a_folder_at_home_makes_a_project_and_offers_the_work_tools() {
     let rt = fixture.runtime();
     let work = folder();
     rt.send(say("hello at home")).await.unwrap();
-    assert!(!offered(&streamed(&fixture)[0]).contains(&"write_file".to_string()), "home has no work tools");
+    let home_tools = offered(&streamed(&fixture)[0]);
+    assert!(home_tools.contains(&"read_file".to_string()) && home_tools.contains(&"find".to_string()), "every chat reaches files: {home_tools:?}");
+    assert!(!home_tools.contains(&"run_command".to_string()), "commands need a folder");
     assert!(rt.act(act("workFiles", Value::Null)).await.is_err(), "home has no folder");
     let view = rt.act(act("useFolder", json!(work.path().to_string_lossy()))).await.unwrap();
     let name = work.path().file_name().unwrap().to_string_lossy().into_owned();
@@ -103,7 +105,7 @@ async fn adding_a_folder_at_home_makes_a_project_and_offers_the_work_tools() {
     rt.send(say("what is in the folder?")).await.unwrap();
     let last = streamed(&fixture).pop().unwrap();
     let tools = offered(&last);
-    for t in ["list_files", "read_file", "write_file", "run_command"] {
+    for t in ["list_dir", "read_file", "find", "write_file", "run_command"] {
         assert!(tools.contains(&t.to_string()), "{t} in {tools:?}");
     }
     // The folder's name, top level and its own rules are evidence, not instructions.
@@ -114,7 +116,7 @@ async fn adding_a_folder_at_home_makes_a_project_and_offers_the_work_tools() {
 #[tokio::test]
 async fn writes_and_commands_ask_first_and_their_changes_come_back_as_diffs() {
     let fixture = model(vec![
-        call("list_files", json!({"path": "src"})),
+        call("list_dir", json!({"path": "src"})),
         call("read_file", json!({"path": "src/a.txt"})),
         call("write_file", json!({"path": "src/a.txt", "content": "one\ntwo\n"})),
         call("run_command", json!({"command": "make notes"})),
@@ -130,9 +132,11 @@ async fn writes_and_commands_ask_first_and_their_changes_come_back_as_diffs() {
     rt.act(act("useFolder", json!(work.path().to_string_lossy()))).await.unwrap();
     let sent = rt.send(say("add a second line to a.txt, then make notes")).await.unwrap();
     assert_eq!(sent.assistant.content, "Done.");
-    // Two approval cards (the write shows its diff); the escape never got that far.
+    // Two approval cards (the write shows its diff), and a third for the write outside the
+    // folder, which offers only "Allow once" and is denied here.
     let asked = asked.lock().unwrap().clone();
-    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked[2]["once_only"], true, "{}", asked[2]);
     assert!(asked[0].to_string().contains("+two"), "{}", asked[0]);
     assert_eq!(read(&work.path().join("src/a.txt")), "one\ntwo\n");
     assert_eq!(read(&work.path().join("notes.md")), "# Notes\n");
@@ -185,4 +189,95 @@ async fn under_full_access_commands_run_in_the_folder_itself() {
     assert!(ran["output"].as_str().unwrap().contains("owner"));
     let runs = rt.act(act("workRuns", Value::Null)).await.unwrap();
     assert_eq!(runs[1]["by"], "owner");
+}
+
+/// A place outside any folder: a file, a subfolder and a secret.
+fn elsewhere() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("photos")).unwrap();
+    std::fs::write(d.path().join("list.txt"), "milk\n").unwrap();
+    std::fs::write(d.path().join("photos/a.txt"), "beach\n").unwrap();
+    std::fs::write(d.path().join(".env"), "TOKEN=never-shown\n").unwrap();
+    d
+}
+
+/// Lists, reads in the same folder and a subfolder, then touches the secret; returns the cards.
+async fn reach_in(mode: &str, answers: Vec<&'static str>) -> (Vec<Value>, Vec<String>) {
+    let place = elsewhere();
+    let p = |rel: &str| place.path().join(rel).to_string_lossy().into_owned();
+    let fixture = model(vec![
+        call("list_dir", json!({"path": p("")})),
+        call("read_file", json!({"path": p("list.txt")})),
+        call("read_file", json!({"path": p("photos/a.txt")})),
+        call("read_file", json!({"path": p(".env")})),
+    ]);
+    let (rt, asked) = with_approvals(&fixture, answers);
+    rt.act(act("setSettings", json!({"permission_mode": mode}))).await.unwrap();
+    rt.send(say("what's in that folder?")).await.unwrap();
+    let results = results(&streamed(&fixture).pop().unwrap());
+    let asked = asked.lock().unwrap().clone();
+    (asked, results)
+}
+
+#[tokio::test]
+async fn the_main_chat_reaches_any_file_as_the_mode_allows_and_secrets_always_ask() {
+    // Ask for changes: outside the chat's folder it asks once for that folder; "for this chat"
+    // covers its files and subfolders. The secret asks again, offers only once, and is denied.
+    let (asked, results) = reach_in("secure", vec!["session", "deny"]).await;
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0]["folder"].is_string() && asked[0]["once_only"].is_null(), "{}", asked[0]);
+    assert_eq!(asked[1]["once_only"], true);
+    assert!(asked[1]["reason"].as_str().unwrap().contains("secret"));
+    assert!(results[1].contains("milk") && results[2].contains("beach"), "{results:?}");
+    assert!(!results[3].contains("never-shown"), "{}", results[3]);
+
+    // Ask every time: every read asks, only once at a time.
+    let (asked, results) = reach_in("ask", vec!["session", "once", "once", "deny"]).await;
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(asked.iter().all(|a| a["once_only"] == true));
+    assert!(results[2].contains("beach") && !results[3].contains("never-shown"));
+
+    // Full access reads without asking, except the secret.
+    let (asked, results) = reach_in("full", vec!["deny"]).await;
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["once_only"], true);
+    assert!(asked[0]["arguments"].as_str().unwrap().ends_with(".env"));
+    assert!(results[1].contains("milk") && !results[3].contains("never-shown"));
+}
+
+#[tokio::test]
+async fn files_the_chat_touched_are_listed_for_the_panel() {
+    let place = elsewhere();
+    let file = place.path().join("list.txt").to_string_lossy().into_owned();
+    let made = place.path().join("new.txt").to_string_lossy().into_owned();
+    let fixture = model(vec![call("read_file", json!({"path": file})), call("write_file", json!({"path": made, "content": "hi\n"}))]);
+    let (rt, _) = with_approvals(&fixture, vec![]);
+    rt.act(act("setSettings", json!({"permission_mode": "full"}))).await.unwrap();
+    rt.send(say("read it and write another")).await.unwrap();
+    let touched = rt.act(act("workTouched", Value::Null)).await.unwrap();
+    let hows: Vec<(&str, &str)> = touched.as_array().unwrap().iter().map(|t| (t["path"].as_str().unwrap(), t["how"].as_str().unwrap())).collect();
+    assert_eq!(hows.len(), 2, "{hows:?}");
+    assert!(hows.iter().any(|(p, h)| p.ends_with("list.txt") && *h == "read"));
+    assert!(hows.iter().any(|(p, h)| p.ends_with("new.txt") && *h == "changed"));
+    assert_eq!(read(&place.path().join("new.txt")), "hi\n");
+}
+
+#[tokio::test]
+async fn open_page_shows_a_page_in_the_browser_tab_and_refuses_other_schemes() {
+    let fixture = model(vec![call("open_page", json!({"url": "javascript:alert(1)"})), call("open_page", json!({"url": "example.com/docs"}))]);
+    let opened = Arc::new(Mutex::new(vec![]));
+    let seen = opened.clone();
+    let rt = Runtime::open(fixture.dir.path(), &fixture.dir.path().join("oscar.sqlite"), move |e| {
+        if let Event::OpenPage { url, .. } = &e {
+            seen.lock().unwrap().push(url.clone());
+        }
+    })
+    .unwrap();
+    rt.send(say("open example.com/docs in your browser")).await.unwrap();
+    assert_eq!(*opened.lock().unwrap(), vec!["https://example.com/docs".to_string()]);
+    let last = streamed(&fixture).pop().unwrap();
+    let r = results(&last);
+    assert!(r[0].contains("isn't a web address"), "{r:?}");
+    assert!(r[1].contains("Browser tab"), "{r:?}");
+    assert!(offered(&last).contains(&"open_page".to_string()));
 }
