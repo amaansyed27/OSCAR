@@ -246,6 +246,24 @@ impl Platform {
                 anyhow!("Model is disabled or unavailable. Turn it on in Settings → Models.")
             })
     }
+    /// Saved models with no levels take their provider's documented ones, once at start, so
+    /// they show without waiting for the next listing (no request is made).
+    pub fn rederive_levels(&self) -> Result<()> {
+        let s = self.store();
+        let saved: Vec<(String, String)> = s.rows("SELECT id,definition FROM cloud_models", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        for (id, definition) in saved {
+            let Ok(mut spec) = serde_json::from_str::<Spec>(&definition) else { continue };
+            if !spec.reasoning.is_empty() || spec.reasoning_parameter.is_some() {
+                continue;
+            }
+            if let Some((levels, parameter)) = super::levels::documented(&spec.provider, &spec.model) {
+                spec.reasoning = levels;
+                spec.reasoning_parameter = Some(parameter.into());
+                s.db.execute("UPDATE cloud_models SET definition=? WHERE id=?", params![serde_json::to_string(&spec)?, id])?;
+            }
+        }
+        Ok(())
+    }
     /// The provider refused this thinking level for the model: it is no longer offered.
     pub fn drop_level(&self, model: &str, level: &str) -> Result<()> {
         let mut spec = self.spec(model)?;
@@ -604,8 +622,17 @@ impl Platform {
                 continue;
             };
             listed.push(spec.id.clone());
-            if p.protocol == Protocol::Ollama && spec.context.is_none() {
-                spec.context = self.ollama_context(&p, &key, &spec.model).await;
+            // Ollama lists neither context nor thinking; its show endpoint has both. Asked once
+            // per model (a set parameter, even with no levels, means it was asked).
+            if p.protocol == Protocol::Ollama && (spec.context.is_none() || spec.reasoning_parameter.is_none()) {
+                if let Some(show) = self.ollama_show(&p, &key, &spec.model).await {
+                    spec.context = spec.context.or_else(|| {
+                        show["model_info"].as_object()?.iter().find(|(k, _)| k.ends_with("context_length")).and_then(|(_, v)| v.as_u64()).map(|n| n as usize)
+                    });
+                    let (levels, parameter) = super::levels::ollama(&show).unwrap_or((vec![], "ollama.think"));
+                    spec.reasoning = levels;
+                    spec.reasoning_parameter = Some(parameter.into());
+                }
             }
             // The account ID stays with the loader, out of the stored evidence.
             let shown = if p.account.is_empty() { url.clone() } else { url.replace(&p.account, "{account}") };
@@ -641,8 +668,8 @@ impl Platform {
 }
 
 impl Platform {
-    /// Ollama lists models without their context window; its show endpoint has it.
-    async fn ollama_context(&self, p: &Provider, key: &str, model: &str) -> Option<usize> {
+    /// Ollama's show endpoint: a model's context window and thinking, which its list lacks.
+    async fn ollama_show(&self, p: &Provider, key: &str, model: &str) -> Option<Value> {
         let url = format!("{}/show", p.base);
         let client = network::client_for(&url).await.ok()?;
         let response = client
@@ -652,14 +679,7 @@ impl Platform {
             .send()
             .await
             .ok()?;
-        let info: Value =
-            serde_json::from_slice(&network::bounded(response, 2_000_000).await.ok()?).ok()?;
-        info["model_info"]
-            .as_object()?
-            .iter()
-            .find(|(k, _)| k.ends_with("context_length"))
-            .and_then(|(_, v)| v.as_u64())
-            .map(|n| n as usize)
+        serde_json::from_slice(&network::bounded(response, 2_000_000).await.ok()?).ok()
     }
 }
 
@@ -683,6 +703,8 @@ fn reasoning_parameter(p: &Provider, parameter: &str) -> Result<String> {
         "ollama.think" => p.protocol == Ollama,
         "bedrock.thinking" => p.protocol == Bedrock,
         "reasoning_effort" => matches!(p.protocol, OpenAi | Cloudflare | Cohere),
+        "chat_template_kwargs.enable_thinking" => matches!(p.protocol, OpenAi | Cloudflare),
+        "zai.thinking" => p.protocol == OpenAi,
         _ => {
             return Err(anyhow!(
                 "Choose the provider's documented reasoning parameter."
@@ -929,13 +951,15 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
         spec.structured = has(parameters, "response_format")
             .zip(has(parameters, "structured_outputs"))
             .map(|(a, b)| a || b);
-        if let Some(efforts) = item["reasoning"]["supported_efforts"].as_array() {
-            spec.reasoning = efforts
-                .iter()
-                .filter_map(|e| e.as_str().map(String::from))
-                .collect();
-            spec.reasoning_parameter =
-                (!spec.reasoning.is_empty()).then(|| "reasoning.effort.openrouter".into());
+        let (levels, parameter) = super::levels::openrouter(item).map_or((vec![], None), |(l, p)| (l, Some(p.to_owned())));
+        spec.reasoning = levels;
+        spec.reasoning_parameter = parameter;
+    }
+    // Elsewhere, a model the listing said nothing about takes its provider's documented levels.
+    if spec.reasoning.is_empty() && spec.reasoning_parameter.is_none() && provider != "gemini" {
+        if let Some((levels, parameter)) = super::levels::documented(provider, model) {
+            spec.reasoning = levels;
+            spec.reasoning_parameter = Some(parameter.into());
         }
     }
     spec.free = spec.input_price == Some(0.) && spec.output_price == Some(0.);

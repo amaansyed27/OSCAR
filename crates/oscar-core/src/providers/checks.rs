@@ -16,6 +16,8 @@ use tokio_util::sync::CancellationToken;
 const FRESH_FOR: i64 = 7 * 86_400;
 /// Most models checked per provider in one run.
 const MODELS_PER_PROVIDER: usize = 40;
+/// Bumped when listings carry something new to read (2: thinking levels), so each is fetched again once.
+const LEVELS_LISTED: &str = "2";
 /// Pause between requests, well under free per-minute limits.
 const PAUSE: Duration = Duration::from_millis(2_500);
 const SQUARE: &[u8] = include_bytes!("../../../../tests/attachments/square.png");
@@ -182,6 +184,10 @@ impl Platform {
             }
             running.push(scope.clone());
         }
+        // Thinking levels now come from each listing: every list is fetched again once (a free
+        // request per provider), so levels show without the owner refreshing anything. Marked
+        // per provider once its list came back (one whose key is off is listed when it's on).
+        let listed = |id: &str| self.store().get(&format!("levels_listed:{id}"), "0") == LEVELS_LISTED;
         let result = async {
             for provider in self.all_providers()? {
                 let conversational = provider.kind == Kind::Inference && provider.protocol.converses() && provider.enabled;
@@ -189,9 +195,11 @@ impl Platform {
                     continue;
                 }
                 crate::turn::stopped(cancel)?;
-                if relist || self.listing_stale(&provider.id) {
+                if relist || !listed(&provider.id) || self.listing_stale(&provider.id) {
                     progress(&format!("Updating {} models", provider.name));
-                    let _ = self.discover(&provider.id, None).await;
+                    if self.discover(&provider.id, None).await.is_ok() {
+                        self.store().set(&format!("levels_listed:{}", provider.id), LEVELS_LISTED)?;
+                    }
                 }
             }
             self.check(only, None, false, cancel, |message, _| progress(message)).await.map(|_| ())

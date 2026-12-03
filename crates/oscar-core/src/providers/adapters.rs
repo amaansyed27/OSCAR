@@ -314,7 +314,17 @@ pub fn request_body_with(
         match spec.reasoning_parameter.as_deref() {
             Some("reasoning_effort") => body["reasoning_effort"] = json!(level),
             Some("reasoning.effort") => body["reasoning"] = json!({"effort":level}),
+            // A model with no effort choice is switched on or off (OpenRouter's `enabled`).
+            Some("reasoning.effort.openrouter") if ["on", "off"].contains(&level.as_str()) => {
+                body["reasoning"] = json!({"enabled": level == "on"})
+            }
             Some("reasoning.effort.openrouter") => body["reasoning"] = json!({"effort":level}),
+            Some("chat_template_kwargs.enable_thinking") => {
+                body["chat_template_kwargs"] = json!({"enable_thinking": level != "off"})
+            }
+            Some("zai.thinking") => {
+                body["thinking"] = json!({"type": if level == "off" { "disabled" } else { "enabled" }})
+            }
             Some("thinking.budget") => {
                 body["generationConfig"]["thinkingConfig"] = json!({"thinkingBudget":if level=="off"{0}else if level=="high"{8192}else{1024}})
             }
@@ -613,7 +623,8 @@ async fn request(
         let reason = message;
         let said = format!("{} returned HTTP {status}. {reason}", target.provider.name);
         crate::trace::failed(row, &said);
-        if status == 400 && target.reasoning.is_some() && reason.to_lowercase().contains("think") {
+        let named = |w: &str| reason.to_lowercase().contains(w);
+        if matches!(status, 400 | 422) && target.reasoning.is_some() && (named("think") || named("reasoning") || named("chat_template_kwargs")) {
             return Err(ThinkingRefused(said).into());
         }
         return Err(if status >= 500 {

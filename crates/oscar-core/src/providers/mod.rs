@@ -6,6 +6,7 @@ mod catalog;
 pub use catalog::describe;
 pub mod checks;
 mod credentials;
+pub mod levels;
 pub mod limits;
 pub mod network;
 pub mod pool;
@@ -198,6 +199,7 @@ impl Platform {
         });
         platform.seed_catalog()?;
         platform.relabel_checks()?;
+        platform.rederive_levels()?;
         platform.seed_fixture()?;
         Ok(platform)
     }
