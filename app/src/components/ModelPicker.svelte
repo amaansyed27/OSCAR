@@ -19,6 +19,34 @@
     if (view) search?.focus();
   });
 
+  /** Opens up from the composer when it fits, else toward the side with more room, never taller
+   * than the space there, so the top bar (Back, search) always shows and the list scrolls. */
+  let box = $state<HTMLDivElement>();
+  let up = $state(true);
+  let room = $state(520);
+  function fit() {
+    const anchor = box?.parentElement;
+    if (!anchor) return;
+    const at = anchor.getBoundingClientRect();
+    let top = 0;
+    let bottom = window.innerHeight;
+    for (let el = anchor.parentElement; el; el = el.parentElement) {
+      if (getComputedStyle(el).overflowY === "visible") continue;
+      const r = el.getBoundingClientRect();
+      top = Math.max(top, r.top);
+      bottom = Math.min(bottom, r.bottom);
+    }
+    const above = at.top - top - 20;
+    const below = bottom - at.bottom - 20;
+    up = above >= 360 || above >= below;
+    room = Math.max(160, Math.min(520, up ? above : below));
+  }
+  $effect(() => {
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
+
   const selected = $derived(app.settings?.model ?? "");
   const profiles = $derived(app.settings?.waterfall_profiles ?? []);
   const usable = $derived(app.models.filter((m) => m.enabled));
@@ -74,7 +102,7 @@
 </script>
 
 <button class="scrim" aria-label="Close model list" onclick={close}></button>
-<div class="picker" role="dialog" aria-label="Choose what answers" tabindex="-1" onkeydown={keys}>
+<div class="picker" class:down={!up} style:max-height="{room}px" bind:this={box} role="dialog" aria-label="Choose what answers" tabindex="-1" onkeydown={keys}>
   {#if !view}
     <div class="list">
       <h5>Waterfalls</h5>
@@ -177,6 +205,9 @@
 <style>
   .scrim { position: fixed; inset: 0; z-index: 30; cursor: default; }
   .picker { position: absolute; z-index: 31; bottom: calc(100% + 8px); right: 0; width: min(380px, calc(100vw - 32px)); max-height: min(520px, 70vh); display: flex; flex-direction: column; border-radius: 14px; background: var(--raised); box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }
+  .picker.down { bottom: auto; top: calc(100% + 8px); animation-name: drop; }
+  .top, .levels { flex-shrink: 0; }
+  .list { min-height: 0; }
   .top { display: flex; align-items: center; gap: 6px; padding: 8px 12px 8px 6px; border-bottom: 1px solid var(--rule); color: var(--ink-3); }
   .back { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--ink-2); }
   .back:hover { background: var(--hover); color: var(--ink); }
@@ -220,5 +251,6 @@
   .own:hover .edit, .edit:focus-visible { opacity: 1; }
   .edit:hover { background: var(--sunk); color: var(--ink); }
   @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
   @media (prefers-reduced-motion: reduce) { .picker { animation: none; } }
 </style>
