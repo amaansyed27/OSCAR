@@ -93,7 +93,7 @@ impl Platform {
         };
         let (mut dollars, mut unpriced) = (std::collections::BTreeMap::new(), false);
         for (model, provider, input, output, free_account) in rows {
-            if free_account && !routing::bills_free_accounts(&provider) {
+            if free_account && !self.bills_free(&provider) {
                 continue;
             }
             match self.spec(&model).ok().and_then(|s| routing::estimate(&s, input.max(0) as usize, output.max(0) as usize)) {

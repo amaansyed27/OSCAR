@@ -261,10 +261,33 @@ pub const PROVEN_CONTEXT: usize = 8192;
 // Cloudflare joined on 2026-12-03: on the Workers Free plan, use past the daily neurons
 // "will fail with an error"; only Workers Paid is charged (workers-ai/platform/pricing,
 // dateModified 2026-11-18).
-const CANNOT_BILL_FREE_ACCOUNTS: [&str; 4] = ["groq", "gemini", "nvidia", "cloudflare"];
+// The relays give free accounts a daily allowance and bill only bought credit (owner, 2026-12-04).
+const CANNOT_BILL_FREE_ACCOUNTS: [&str; 8] = ["groq", "gemini", "nvidia", "cloudflare", "moonmath", "apinex", "orcarouter", "infron"];
+
+/// A model whose id or name says it is free: "…:free", "…-free", "free/…", "(Free)".
+pub fn marked_free(spec: &Spec) -> bool {
+    let id = spec.model.to_lowercase();
+    id.ends_with(":free") || id.ends_with("-free") || id.starts_with("free/") || id.contains("/free/") || spec.name.to_lowercase().contains("(free)")
+}
 
 pub fn bills_free_accounts(provider: &str) -> bool {
     !CANNOT_BILL_FREE_ACCOUNTS.contains(&provider)
+}
+
+impl Platform {
+    /// Whether a priced or unpriced model here could charge a free-account key: the owner's own
+    /// answer for this provider ("Never bills my free key"), else the built-in list.
+    pub fn bills_free(&self, provider: &str) -> bool {
+        match self.store().get(&format!("never_bills:{provider}"), "").as_str() {
+            "1" => false,
+            "0" => true,
+            _ => bills_free_accounts(provider),
+        }
+    }
+    pub fn set_never_bills(&self, provider: &str, on: bool) -> Result<()> {
+        self.provider(provider)?;
+        self.store().set(&format!("never_bills:{provider}"), if on { "1" } else { "0" })
+    }
 }
 
 /// How a model has done in OSCAR's own requests: from the usage ledger, the last 7 days.
@@ -417,7 +440,20 @@ impl Platform {
         let free_key = self
             .free_credentials(&spec.provider)
             .is_ok_and(|k| !k.is_empty());
-        free_key && !bills_free_accounts(&spec.provider)
+        free_key && !self.may_charge(spec)
+    }
+    /// Whether a model not priced at zero could cost money through a free-account key: on a
+    /// provider that can bill one, yes; on a relay, which lists free and paid (credit) models
+    /// side by side, unless its id or name marks it free.
+    fn may_charge(&self, spec: &Spec) -> bool {
+        if spec.input_price == Some(0.) && spec.output_price == Some(0.) {
+            return false;
+        }
+        if self.bills_free(&spec.provider) {
+            return true;
+        }
+        let relay = self.provider(&spec.provider).is_ok_and(|p| p.is_relay());
+        relay && !marked_free(spec)
     }
     /// The model as it costs through a key on a free account. On a provider that can bill
     /// free accounts, only a known price of zero is free; a priced or unpriced model is not.
@@ -428,7 +464,7 @@ impl Platform {
             .into_iter()
             .filter(|id| chosen.is_none_or(|c| c == id))
             .find(|id| self.credential(&spec.provider, Some(id)).is_ok());
-        let charged = !zero && bills_free_accounts(&spec.provider);
+        let charged = !zero && self.may_charge(&spec);
         if let (Some(key), false) = (key, charged) {
             spec.input_price = Some(0.);
             spec.output_price = Some(0.);

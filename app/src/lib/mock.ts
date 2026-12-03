@@ -172,6 +172,32 @@ const models: CatalogModel[] = [
   model("openrouter::anthropic/claude-fable-5.2", "Claude Fable 5.2", { input_price: 3, output_price: 15, free_here: false, verified: false }),
   model("zai::glm-5.3-flash", "GLM 5.3 Flash", { verified: false, context: null }),
 ];
+// Real-sized catalogs, as the owner's: hundreds of models on one provider, every check outcome,
+// some switched off by hand, non-chat kinds, and an unpriced relay.
+{
+  const check = (status: CatalogModel["checks"][number]["status"], detail = "", days = 1): CatalogModel["checks"] => [{ probe: "chat", status, detail, checked: Math.floor(Date.now() / 1000) - days * 86_400 }];
+  const outcome = (i: number): Partial<CatalogModel> => {
+    switch (i % 7) {
+      case 0: case 1: return { verified: true, checks: check("works") };
+      case 2: return { verified: false, checks: check("failed", "HTTP 500: upstream error") };
+      case 3: return { verified: false, checks: check("unsupported", "HTTP 400: model does not support chat") };
+      case 4: return { verified: false, checks: check("auth-failed", "HTTP 401: key refused") };
+      default: return { verified: false, checks: [] };
+    }
+  };
+  for (let i = 0; i < 52; i++) {
+    const kind = i % 13 === 12 ? "embedding" : i % 13 === 11 ? "image" : "chat";
+    models.push(model(`cloudflare::@cf/fam-${i % 9}/model-${i}`, `Workers model ${String(i).padStart(2, "0")}`, { kind, enabled: kind === "chat" && i % 5 !== 0, input_price: null, output_price: null, ...(kind === "chat" ? outcome(i) : { verified: false }) }));
+  }
+  for (let i = 0; i < 430; i++) {
+    const free = i % 6 === 0;
+    models.push(model(`openrouter::vendor-${i % 23}/model-${i}${free ? ":free" : ""}`, `Vendor ${i % 23} model ${i}${free ? " (free)" : ""}`, { input_price: free ? 0 : 0.2 + (i % 9) / 10, output_price: free ? 0 : 0.8 + (i % 7) / 5, free_here: free, enabled: free && i % 4 !== 0, ...(free ? outcome(i) : { verified: false }) }));
+  }
+  for (let i = 0; i < 320; i++) {
+    const kind = i % 9 === 8 ? "audio" : "chat";
+    models.push(model(`infron::relay/model-${i}`, `Relay model ${i}`, { kind, enabled: kind === "chat", input_price: null, output_price: null, ...(kind === "chat" && i < 40 ? outcome(i) : { verified: false }) }));
+  }
+}
 
 // "paid": the providers that bill keys carry credit, so spending and its limits show.
 const paid = scene === "paid";
@@ -186,6 +212,7 @@ const providers: Provider[] = [
   provider("gemini", "Google AI Studio", "Unpaid use: Google may use content to improve products, and people may review it.", 3),
   provider("openrouter", "OpenRouter", "Follows your OpenRouter privacy setting. Background work asks for hosts that don't collect data.", 4, true),
   provider("zai", "Z.ai", "No policy checked.", 2, true),
+  provider("cloudflare", "Cloudflare Workers AI", "Agreement bars training on requests.", 1),
   { ...provider("tavily", "Tavily Search", "Search queries are sent to Tavily.", 3), kind: "search" },
   { ...provider("brave", "Brave Search", "Search queries are sent to Brave.", 1), kind: "search" },
   { ...provider("exa", "Exa", "Search queries are sent to Exa.", 0), kind: "search" },
@@ -193,7 +220,7 @@ const providers: Provider[] = [
   provider("mistral", "Mistral", "Free tier: content may be used to improve models.", 0),
   provider("anthropic", "Anthropic", "API content is not used for training by default.", 0, true),
   { ...provider("apinex", "Apinex", "Unofficial relay. The owner says it doesn't sell data.", 0), relay: true, in_waterfalls: true },
-  { ...provider("infron", "Infron (OneRouter)", "Unofficial relay. The owner says it doesn't sell data.", 0), relay: true, in_waterfalls: true },
+  { ...provider("infron", "Infron (OneRouter)", "Unofficial relay. The owner says it doesn't sell data.", 1), relay: true, in_waterfalls: true },
 ];
 // One Groq key answered a moment ago (its dot breathes); another is resting for five minutes.
 if (scene !== "nokey") {
@@ -513,6 +540,15 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     p.credentials.push({ id, nickname: f.nickname || `${p.name} key`, source: "saved", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: null });
     return { id };
   },
+  setNeverBills: (b) => {
+    providers.find((p) => p.id === b.provider)!.bills_free_accounts = !b.on;
+    return null;
+  },
+  toggleModels: (t) => {
+    const hit = models.filter((m) => (!t.provider || m.provider === t.provider) && (m.kind ?? "chat") === "chat");
+    hit.forEach((m) => (m.enabled = t.enabled));
+    return hit.length;
+  },
   setRelayWaterfalls: (r) => {
     providers.find((p) => p.id === r.provider)!.in_waterfalls = r.on;
     return null;
@@ -531,13 +567,23 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   },
   discoverModels: (d) => ({ models: models.filter((m) => m.provider === d.provider).length }),
   checkModels: async (run) => {
-    const some = models.filter((x) => (!run?.provider || x.provider === run.provider) && (!run?.model || x.id === run.model)).slice(0, 4);
+    // As the core: switched-on free chat models; one asked for by name even when off; nothing
+    // to check is said.
+    const scope = models.filter((x) => (!run?.provider || x.provider === run.provider) && (!run?.model || x.id === run.model) && (x.kind ?? "chat") === "chat");
+    const ids = [...new Set(scope.map((m) => m.provider))];
+    const stopped = ids.filter((id) => !scope.some((m) => m.provider === id && (m.enabled || run?.model) && m.free_here)).map((id) => {
+      const name = providers.find((p) => p.id === id)?.name ?? id;
+      const on = scope.some((m) => m.provider === id && (m.enabled || run?.model));
+      return `${name}: ${run?.model ? "it may cost money on this key, so it isn't checked" : on ? "no switched-on model is free on this key" : "every model is switched off; switch some on to check them"}`;
+    });
+    const some = scope.filter((m) => (m.enabled || run?.model) && m.free_here).slice(0, 4);
     for (const [i, m] of some.entries()) {
       emit({ type: "checking", message: `Checking ${m.name}`, provider: m.provider, done: i, total: some.length });
       await wait(500);
     }
     emit({ type: "checking", message: "", done: 0, total: 0 });
-    return { keys: [], models: some.map((m) => ({ model: m.id, chat: "works" })), skipped_fresh: 0, stopped: [] };
+    some.forEach((m) => ((m.verified = true), (m.checks = [{ probe: "chat" as const, status: "works", detail: "", checked: Math.floor(Date.now() / 1000) }])));
+    return { keys: [], models: some.map((m) => ({ model: m.id, chat: "works" })), skipped_fresh: 0, stopped };
   },
   clearChat: () => ({ boundary: nextId }),
   branch: () => ({ setAside: 0 }),

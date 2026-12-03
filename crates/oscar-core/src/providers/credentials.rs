@@ -134,7 +134,8 @@ impl Platform {
         vars.sort_by_key(|(k, _)| *k);
         for (name, secret) in vars {
             self.store().db.execute(
-                "INSERT INTO cloud_credentials(id,provider,nickname,source,fingerprint) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET free_account=free_account AND fingerprint=excluded.fingerprint,fingerprint=excluded.fingerprint",
+                // A new key joins the owner's answer for the others: free if every loader key is.
+                "INSERT INTO cloud_credentials(id,provider,nickname,source,fingerprint,free_account) VALUES(?,?,?,?,?,(SELECT coalesce(min(free_account),0) FROM cloud_credentials WHERE source LIKE 'environment:%')) ON CONFLICT(id) DO UPDATE SET free_account=free_account AND fingerprint=excluded.fingerprint,fingerprint=excluded.fingerprint",
                 params![
                     format!("{}:{name}", provider.id),
                     provider.id,
