@@ -1,6 +1,6 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
-import { bridge, type Bridge } from "./bridge";
-import type { Actions, Chat, Project, ProjectsView, Artifact, Storage, Canvas, Activity, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import { bridge, type Bridge, type PanelBrowser } from "./bridge";
+import type { Actions, Chat, Project, ProjectsView, Artifact, Storage, Canvas, Activity, AttachmentRef, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "made" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -179,6 +179,7 @@ class App {
 
   async start() {
     this.#api = await bridge;
+    this.panelBrowser = this.#api.browser;
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => (this.systemDark = e.matches));
     this.#api.listen((e) => this.#on(e));
     const [settings, status, rows, tasks, models, providers] = await Promise.all([
@@ -359,6 +360,30 @@ class App {
   }
   /** Text a page or tool offered for the composer; the composer takes it and clears it. */
   prefill = $state("");
+  /** A file the composer should take: the open page, read because the owner asked. */
+  attachThis = $state<(AttachmentRef & { page?: string }) | null>(null);
+  /** The side panel's browser; null outside the desktop app (and until the bridge is up). */
+  panelBrowser = $state.raw<PanelBrowser | null>(null);
+  /** Reads the panel's open page now and attaches it to the next message as a text file. */
+  async askAboutPage() {
+    const b = this.panelBrowser;
+    if (!b) return;
+    const p = await b.read();
+    const host = new URL(p.url).hostname;
+    const body = `# ${p.title || host}
+
+Source: ${p.url}
+Read from the page open in OSCAR's browser on ${new Date().toLocaleString()}.${p.cut ? " The page is longer; this is its start." : ""}
+
+${p.text}
+`;
+    const name = `${(p.title || host).replace(/[\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Page"}.md`;
+    const bytes = new TextEncoder().encode(body);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    const ref = await this.#api.call("importAttachment", { name, data: btoa(binary) });
+    this.attachThis = { ...ref, page: p.title || host };
+  }
   async saveCanvas(content: string, note: string) {
     if (this.canvas) this.canvas = await this.#api.call("canvasSave", { canvas: this.canvas.id, content, note });
   }

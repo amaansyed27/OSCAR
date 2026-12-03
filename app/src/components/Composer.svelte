@@ -12,7 +12,8 @@
   import Permission from "./Permission.svelte";
 
   let { text = $bindable(""), picking = $bindable(false) }: { text?: string; picking?: boolean } = $props();
-  let files = $state<AttachmentRef[]>([]);
+  // A page from the panel's browser carries its title, shown instead of the file name.
+  let files = $state<(AttachmentRef & { page?: string })[]>([]);
   let uploading = $state(0);
   let box: HTMLTextAreaElement;
   let input: HTMLInputElement;
@@ -34,6 +35,16 @@
     if (!app.prefill) return;
     text = app.prefill;
     app.prefill = "";
+    box?.focus();
+  });
+  // The open page, read because the owner asked: it waits here as a chip they can remove.
+  $effect(() => {
+    const f = app.attachThis;
+    if (!f) return;
+    app.attachThis = null;
+    if (files.length >= 8) return void (app.notice = { kind: "info", text: "Attach at most eight files to one message." });
+    files = [...files.filter((x) => x.id !== f.id), f];
+    void app.call("saveDraftAttachments", files.map((x) => x.id)).catch(() => {});
     box?.focus();
   });
   let draftTimer: ReturnType<typeof setTimeout>;
@@ -114,9 +125,9 @@
   {#if files.length || uploading}
     <div class="files">
       {#each files as f (f.id)}
-        <span class="file">
-          <Icon name={f.mime.startsWith("image/") ? "image" : "file"} size={14} />
-          <span class="fname">{f.name}</span><span class="size">{kb(f.bytes)}</span>
+        <span class="file" class:page={!!f.page} title={f.page ? "This page's text goes with your next message" : undefined}>
+          <Icon name={f.page ? "globe" : f.mime.startsWith("image/") ? "image" : "file"} size={14} />
+          <span class="fname">{f.page ?? f.name}</span><span class="size">{f.page ? "page" : kb(f.bytes)}</span>
           <button aria-label="Remove {f.name}" onclick={() => (files = files.filter((x) => x.id !== f.id))}><Icon name="x" size={13} /></button>
         </span>
       {/each}

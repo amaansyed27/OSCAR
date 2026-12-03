@@ -16,6 +16,20 @@ export interface Bridge {
   artifactFile(artifact: number, version: number, file: string, how: "open" | "reveal" | "save"): Promise<string>;
   /** Opens one of OSCAR's places in Explorer. */
   openPlace(which: "folder" | "box" | "insides"): Promise<void>;
+  /** The side panel's browser, a real webview laid over the panel; null outside the desktop app. */
+  browser: PanelBrowser | null;
+}
+
+export type Box = { x: number; y: number; w: number; h: number };
+export type PageState = { url: string; title: string; loading: boolean; error: string };
+export type ReadPage = { url: string; title: string; text: string; cut: boolean };
+export interface PanelBrowser {
+  open(url: string, at: Box): Promise<void>;
+  place(at: Box, shown: boolean): Promise<void>;
+  go(to: "back" | "forward" | "reload" | "stop"): Promise<void>;
+  /** The open page's text, read now because the owner asked. */
+  read(): Promise<ReadPage>;
+  listen(callback: (state: PageState) => void): () => void;
 }
 
 const inDesktop = "__TAURI_INTERNALS__" in window;
@@ -25,6 +39,11 @@ async function desktop(): Promise<Bridge> {
   const { listen } = await import("@tauri-apps/api/event");
   const callbacks = new Set<(event: OscarEvent) => void>();
   await listen<OscarEvent>("oscar:event", (e) => callbacks.forEach((c) => c(e.payload)));
+  const pages = new Set<(state: PageState) => void>();
+  await listen<PageState>("oscar:browser", (e) => pages.forEach((c) => c(e.payload)));
+  const said = (fallback: string) => (error: unknown) => {
+    throw new Error(typeof error === "string" ? error : fallback);
+  };
   return {
     async call(action, arg) {
       try {
@@ -62,6 +81,16 @@ async function desktop(): Promise<Bridge> {
       } catch (error) {
         throw new Error(typeof error === "string" ? error : "Could not open it in Explorer.");
       }
+    },
+    browser: {
+      open: (url, at) => invoke<void>("browser_open", { url, ...at }).catch(said("That page couldn't be opened.")),
+      place: (at, shown) => invoke<void>("browser_place", { ...at, shown }).catch(() => {}),
+      go: (to) => invoke<void>("browser_go", { to }).catch(() => {}),
+      read: () => invoke<ReadPage>("browser_read").catch(said("The page couldn't be read.")),
+      listen(callback) {
+        pages.add(callback);
+        return () => pages.delete(callback);
+      },
     },
   };
 }

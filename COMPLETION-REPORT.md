@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-03 (Slice 08: sidebar feedback, the model fixes merged, custom endpoints) · **Where:** Slice 08 on `feat/slice-08`, not merged to main or pushed
+**Updated:** 2026-12-03 (Slice 08: sidebar feedback, the model fixes merged, custom endpoints, the browser fixed with Ask OSCAR) · **Where:** Slice 08 on `feat/slice-08`, not merged to main or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or a real free model), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -16,7 +16,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
 | 06 | Connections & Automations, finished as Orbit (Reach + Tricks) | Merged to main |
 | 07 | Files & artifacts: homes, the OSCAR Box, files in, the artifact panel, Doc and Deck Wizards, Storage, the Made library | Merged to main |
-| **08** | **Quiet sidebar, Projects, Work mode, the side panel for every chat, PC-wide file access by mode, custom endpoints; the model fixes merged in** | **Done on `feat/slice-08`; merge after owner review** |
+| **08** | **Quiet sidebar, Projects, Work mode, the side panel for every chat, PC-wide file access by mode, custom endpoints, a real browser with Ask OSCAR; the model fixes merged in** | **Done on `feat/slice-08`; merge after owner review** |
 | 09 + 10 | OSCAR Companion & personality; bring your memories from other assistants | |
 | 11a + 11b + 12 | Moons (Workers) and Harnesses; computer use and a Chrome extension; Hardening | |
 | 13 + 14b | Voice; Meet & calls | |
@@ -34,13 +34,20 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
 **The fixer branch merged** (`a36ee7f`): `claude/models-009cb0` into `feat/slice-08`, locally, owner-approved. Both sides kept. Its fixes are listed below.
 
-**B. Custom endpoints** (this commit), under Settings → Providers → **Your own endpoint → Add a custom endpoint**.
+**B. Custom endpoints** (`ee7aac7`), under Settings → Providers → **Your own endpoint → Add a custom endpoint**.
 - Asks for a name, a base URL, the protocol (**OpenAI Chat Completions**, **Anthropic Messages**, or **Gemini**), an optional key ("Not needed on this computer" for localhost), and models: **Fetch available models** (GET `/models`, embeddings left out) gives a checklist; **+ Add model by ID** adds one; each has an optional context window (2048 minimum).
 - Any number of endpoints, each with a generated `custom-…` id; **Edit** and **Delete** (asks first; takes its models, keys and checks with it).
 - Keys go through the existing encrypted credential store and loader. Key rows and **Check models** stay.
 - Its models join Models, the picker and the router. A server on this computer is priced at 0 ("On this computer · costs nothing"); Auto Free still doesn't pick it on its own.
 - The old empty "Custom OpenAI" / "Custom Anthropic" templates are gone (and removed from old data when unused).
 - **Safety:** loopback (localhost, 127.x, ::1, http allowed) only for an owner-made `custom-…` endpoint; never for a shipped provider; LAN, link-local/metadata, userinfo and query URLs stay blocked. Remote endpoints keep the public-IP pinning.
+
+**C. The browser, fixed, and Ask OSCAR** (this commit). Owner-approved.
+- **Root cause:** the Browser tab was an `<iframe>`. Most sites send `X-Frame-Options: deny` / `frame-ancestors 'none'`, so they showed a blank error page (`ERR_BLOCKED_BY_RESPONSE`, github.com in the app). Typed words became `https://openai%20docs`, a DNS error. And a cross-origin frame can't be read, so asking about it was impossible.
+- **Fix:** a native child webview laid over the panel (`src-tauri/src/browser.rs`, Tauri `unstable` feature). Every site opens. It has back, forward, reload/stop, a loading line, and "This page couldn't be reached" with Try again. Words search with the search setting: Brave if chosen, else your SearXNG, else DuckDuckGo (Tavily and Exa have no search page). It follows the panel and steps aside for a dialog, menu or Ctrl+K over it; a reloaded window puts it away.
+- **Ask OSCAR** (in the bar) reads the open page **now, once**: title, address (from the webview, not the page), main text (article/main, else body), up to 30,000 characters (~7.5k tokens). The page becomes a Markdown file attached to the next message: a globe chip with the page's title, removable before sending. It goes through the attachment path, so the turn counts it as untrusted. Pages never get read in the background.
+- **Safety:** the page never gets OSCAR's bridge. It shows only http(s) and never OSCAR's own `*.localhost` origins. Tauri refuses app commands from remote origins, and every browser command and `oscar` itself now refuse any webview but the main one.
+- **Two bugs found while testing, fixed:** the open command deadlocked (a sync command makes the child on the main thread); the address bar kept focus, so it stopped following the page.
 
 ## Model and provider fixes (from `claude/models-009cb0`)
 
@@ -72,13 +79,28 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - **Projects in use** (`tests/desktop-projects.cjs`, **15/15**). `npm run test:desktop` passes.
 - Earlier in the slice (unchanged by this run): reach 9/9, work 10/10 on Shelves, tools-ui 17/17, automations-ui 10/10, made-library 4/4.
 
+- **Ask OSCAR, live** (one free reply, `groq::openai/gpt-oss-120b`, key 1, scratch script): a fixture page that refuses framing → Ask OSCAR → "The code word … is Marigold‑58", taken from the page. Shot `b10`.
+
 **FIXTURE-TESTED**
+- **Browser and Ask OSCAR** (`tests/desktop-browser.cjs`, **11/11**). Run against fixture pages and a mock model on 127.0.0.1, in the real window at 1280×720 captured with the native page (`tests/win-window.ps1`). It covers:
+  - a framing-refusing page opens;
+  - link, back, forward and reload;
+  - search via the setting;
+  - an unreachable page;
+  - `tauri.localhost` refused;
+  - **no page text in model requests without Ask, or after removing the chip**, and the text present only in the asked message;
+  - the page steps aside for Ctrl+K;
+  - a reload puts it away.
+  - Shots `b01`–`b09`, light and dark, all read.
+- `oscar-desktop` unit test for the URL guard, 1/1. `desktop-work.cjs` now reads the native page (**not run**: live Groq turns).
 - **Custom endpoints, core** (`crates/oscar-core/tests/custom_endpoints.rs`, 2): a mock server on 127.0.0.1. Add with no key, list (embeddings dropped), pick with contexts, check (2 answer), chat setting, refresh keeps picks, rename and drop a model, a key sent as Bearer, delete; LAN/userinfo/query blocked, shipped providers can't take loopback or be deleted.
 - **Custom endpoints, desktop** (`tests/desktop-custom-endpoint.cjs`, **7/7**): add, Fetch (3 listed), tick one, add one by ID with 8192, Check models (2 answered), **a chat reply from the mock through the router** ("Hello from the desk GPU."), edit, delete with confirm. Light and dark, `c01`–`c07`, read.
 - **Core:** 345 passed, 0 failed (incl. `model_fixes.rs`, `platform.rs`). Log: `.oscar/evidence/slice08/core-final2.log`.
-- Type check: 0 errors.
+- Type check: 0 errors. Rerun after C: `test:desktop`, custom endpoint 7/7, sidebar shots 10/10.
 
 **NOT VERIFIED**
+- **Big real sites in the panel** (logins, heavy pages, downloads, pop-ups opened as the same page): only fixture pages and the live fixture. Search engines' own pages untried.
+- The browser on a second monitor with a different scale.
 - **Gemini protocol** for custom endpoints: no fixture, no live run.
 - **A remote custom endpoint, live.** Its models are unpriced, so Check models runs only if its key is marked as a free account; a spending ceiling may block it.
 - **A real local server** (LM Studio, Ollama, llama.cpp): only the mock.
@@ -89,10 +111,14 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - **Text-only active row:** the owner found the lens loud; weight and ink are enough.
 - **Loopback is allowed per endpoint, not globally:** the allowance is registered only when an owner-made `custom-…` provider is read. Shipped providers can't be pointed at the PC.
 - **Local models cost 0 but aren't "free" for Auto Free:** a local server may be off or slow; picking it is the owner's choice.
+- **A native webview, not a better iframe:** no header trick can make sites frame, and only a real webview can be read on request. Text comes back through `eval_with_callback`, so the page never gets IPC.
+- **The page rides as an attachment:** the attachment path already gives a removable chip, the untrusted taint, passage search for long pages, and a record in the chat of what was sent.
 - **Fetch saves a draft endpoint** so the list goes through the same loader and credential path; Cancel deletes the draft.
 - Carried: `rotate_keys` off; the per-key proxy stays the owner's.
 
 ## Known issues and risks
+- **The browser keeps its own cookies** in OSCAR's WebView profile; there's no "clear site data" yet. Native page corners are square. The trace card hides on the Browser tab, because the page would cover it.
+- **An asked page is saved** in Received (it's what was sent, like any attachment).
 - **The Full-access native command gap:** native commands aren't covered by the reach rules.
 - **Disk:** `target` once hit 299 GB. Now 17 GB (see the changelog).
 - The rate-limit card squeezes with the side panel open; box deletions don't come back; no undo of a change.
@@ -102,9 +128,10 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 
 ## Try first
 
-1. Click **Projects** to fold the section; restart; it stays folded.
-2. Run a local server (e.g. LM Studio on `http://localhost:1234/v1`), then **Settings → Providers → + → Your own endpoint → Add a custom endpoint**, Fetch, tick a model, Add endpoint, **Check models**, and pick it in a chat.
-3. Edit it, then Delete it.
+1. **Ctrl+\\ → Browser**: open a big site, search a few words, then **Ask OSCAR** and ask about the page. Remove the chip once to see it stay out.
+2. Click **Projects** to fold the section; restart; it stays folded.
+3. Run a local server (e.g. LM Studio on `http://localhost:1234/v1`), then **Settings → Providers → + → Your own endpoint → Add a custom endpoint**, Fetch, tick a model, Add endpoint, **Check models**, and pick it in a chat.
+4. Edit it, then Delete it.
 
 ## Commands
 
@@ -121,6 +148,9 @@ Type check:
 npm run ui:check
 ```
 Desktop suites, one at a time (close OSCAR first; build with `npm run ui:build` then `cargo build -p oscar-desktop -j 3`):
+```powershell
+node tests/desktop-browser.cjs
+```
 ```powershell
 node tests/desktop-custom-endpoint.cjs
 ```

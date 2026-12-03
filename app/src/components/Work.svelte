@@ -5,6 +5,7 @@
   floats over it while OSCAR works and fades once it's idle, unless pinned or hidden.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import { app } from "../lib/state.svelte";
   import type { WorkChange, WorkEntry, WorkRun } from "../lib/types";
   import Icon from "./Icon.svelte";
@@ -96,22 +97,114 @@
     if (app.workTab === "terminal") queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
   });
 
-  // Browser: look only. OSCAR doesn't drive it here.
+  // Browser: a real webview laid over `view` (src-tauri/src/browser.rs), not an iframe, so
+  // sites that refuse framing open too. OSCAR reads the page only when the owner asks.
+  const native = $derived(app.panelBrowser);
   let address = $state(localGet("oscar.work.url"));
-  let page = $state("");
-  function go() {
-    let u = address.trim();
-    if (!u) return;
-    if (!/^https?:\/\//.test(u)) u = (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(u) ? "http://" : "https://") + u;
-    address = page = u;
+  let shown = $state("");
+  let page = $state({ url: "", title: "", loading: false, error: "" });
+  let view = $state<HTMLDivElement>();
+  let bar = $state<HTMLInputElement>();
+  let covered = $state(false);
+  let asking = $state(false);
+  /** An address as typed: a URL, a local server, a domain, or else a search. */
+  function target(raw: string) {
+    const t = raw.trim();
+    if (/^https?:\/\//i.test(t)) return t;
+    if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(t)) return `http://${t}`;
+    if (/^[^\s/]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(t)) return `https://${t}`;
+    return search(t);
+  }
+  /** Searches with the owner's search setting where it has a page; DuckDuckGo otherwise. */
+  function search(q: string) {
+    const s = app.settings;
+    const e = encodeURIComponent(q);
+    if (s?.search_provider === "brave") return `https://search.brave.com/search?q=${e}`;
+    if (s?.searxng_url) return `${s.searxng_url.replace(/\/+$/, "")}/search?q=${e}`;
+    return `https://duckduckgo.com/?q=${e}`;
+  }
+  const at = () => {
+    const r = view!.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  async function go() {
+    if (!address.trim()) return;
+    const u = target(address);
+    address = shown = u;
+    // Off the bar, so the address follows the page from here on.
+    bar?.blur();
+    page = { url: u, title: "", loading: true, error: "" };
     try { localStorage.setItem("oscar.work.url", u); } catch {}
+    await tick();
+    if (!native || !view) return;
+    try {
+      await native.open(u, at());
+    } catch (e) {
+      page = { ...page, loading: false, error: (e as Error).message };
+    }
+  }
+  /** Keeps the page over its place, or out of the way of an error or a dialog. */
+  function place() {
+    if (native && view) void native.place(at(), !covered && !page.error);
+  }
+  $effect(() => {
+    void covered;
+    void page.error;
+    place();
+  });
+  /** Follows the panel as it moves and resizes; steps aside when the place goes away. */
+  function follow(node: HTMLDivElement) {
+    const ro = new ResizeObserver(place);
+    ro.observe(node);
+    addEventListener("resize", place);
+    document.addEventListener("animationend", place);
+    // A dialog, menu or the palette can sit over the panel; a native page would hide it.
+    const check = () => {
+      const v = node.getBoundingClientRect();
+      covered = [...document.querySelectorAll('[role="dialog"], [role="menu"], [role="alertdialog"], [role="listbox"]')].some((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.left < v.right && r.right > v.left && r.top < v.bottom && r.bottom > v.top;
+      });
+    };
+    const mo = new MutationObserver(check);
+    mo.observe(document.body, { childList: true, subtree: true });
+    check();
+    return {
+      destroy() {
+        ro.disconnect();
+        mo.disconnect();
+        removeEventListener("resize", place);
+        document.removeEventListener("animationend", place);
+        void native?.place({ x: 0, y: 0, w: 1, h: 1 }, false);
+      },
+    };
+  }
+  // A fresh panel (or a reloaded window) starts with no page shown: the native one steps aside.
+  $effect(() => {
+    if (!shown) void native?.place({ x: 0, y: 0, w: 1, h: 1 }, false);
+  });
+  $effect(() =>
+    native?.listen((s) => {
+      page = s;
+      if (s.url && document.activeElement !== bar) address = s.url;
+    }),
+  );
+  async function ask() {
+    asking = true;
+    try {
+      await app.askAboutPage();
+    } catch (e) {
+      app.notice = { kind: "info", text: (e as Error).message };
+    } finally {
+      asking = false;
+    }
   }
   // A page OSCAR opened for the owner shows here.
   $effect(() => {
     if (!app.workUrl) return;
     address = app.workUrl;
     app.workUrl = "";
-    go();
+    void go();
   });
 
   // Trace: the steps of the reply working in this chat, else the last reply's.
@@ -132,7 +225,8 @@
     clearTimeout(idleTimer);
     if (!live) idleTimer = setTimeout(() => (idle = true), 4000);
   });
-  const traceShown = $derived(trace !== "hidden" && steps.length > 0 && (trace === "pinned" || !!live || !idle));
+  // Not over the browser: the page is a native view, so the card would sit under it.
+  const traceShown = $derived(app.workTab !== "browser" && trace !== "hidden" && steps.length > 0 && (trace === "pinned" || !!live || !idle));
 
   function localGet(key: string) {
     try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
@@ -242,13 +336,33 @@
       </form>
     {:else}
       <form class="bar" onsubmit={(e) => (e.preventDefault(), go())}>
-        <Icon name="globe" size={15} />
-        <input class="mono" bind:value={address} placeholder="localhost:5173 or a page's address" aria-label="Address" />
+        <button type="button" class="nav" aria-label="Back" title="Back" disabled={!shown} onclick={() => native?.go("back")}><Icon name="left" size={15} /></button>
+        <button type="button" class="nav" aria-label="Forward" title="Forward" disabled={!shown} onclick={() => native?.go("forward")}><Icon name="right" size={15} /></button>
+        {#if page.loading}
+          <button type="button" class="nav" aria-label="Stop" title="Stop" onclick={() => native?.go("stop")}><Icon name="x" size={15} /></button>
+        {:else}
+          <button type="button" class="nav" aria-label="Reload" title="Reload" disabled={!shown} onclick={() => (page.error ? go() : native?.go("reload"))}><Icon name="retry" size={14} /></button>
+        {/if}
+        <input class="mono" bind:this={bar} bind:value={address} onfocus={() => bar?.select()} placeholder="Search, or a page's address" aria-label="Address" spellcheck="false" />
+        {#if shown && !page.error}
+          <button type="button" class="ask" disabled={asking || page.loading} title="Attach this page's text to your next message" onclick={ask}>{asking ? "Reading…" : "Ask OSCAR"}</button>
+        {/if}
+        {#if page.loading}<i class="loading" aria-hidden="true"></i>{/if}
       </form>
-      {#if page}
-        <iframe title="Page" src={page} sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer"></iframe>
+      {#if !native}
+        <p class="empty">The browser opens pages in the desktop app.</p>
+      {:else if shown}
+        <div class="view" bind:this={view} use:follow aria-label={page.title || "Page"} aria-busy={page.loading} data-shown={!covered && !page.error}>
+          {#if page.error}
+            <div class="failed" role="alert">
+              <b>{page.error}</b>
+              <span class="mono">{shown}</span>
+              <button class="add" onclick={() => go()}><Icon name="retry" size={14} />Try again</button>
+            </div>
+          {/if}
+        </div>
       {:else}
-        <p class="empty">Look at your dev server or a page beside the chat. OSCAR doesn't drive it here.</p>
+        <p class="empty">Open a page or search beside the chat. When you want OSCAR's take, press Ask OSCAR: only then does it read the page.</p>
       {/if}
     {/if}
   </div>
@@ -329,7 +443,21 @@
   .bar { margin: 0 0 10px; }
   .prompt:focus-within, .bar:focus-within { box-shadow: 0 0 0 1.5px var(--accent-fill); }
   .prompt input, .bar input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); }
-  iframe { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--rule); }
+  .bar { position: relative; gap: 2px; padding: 0 4px 0 6px; }
+  .bar input { margin-left: 6px; }
+  .nav { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--ink-3); flex: none; }
+  .nav:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .nav:disabled { opacity: .4; }
+  .ask { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; flex: none; }
+  .ask:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .ask:disabled { color: var(--ink-4); }
+  .loading { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 1px; background: var(--accent-fill); transform-origin: left; animation: load 1.2s var(--ease) infinite; }
+  @keyframes load { 0% { transform: scaleX(.05); opacity: 1; } 80% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+  .view { flex: 1; min-height: 0; border-radius: 10px; background: var(--sunk); box-shadow: 0 0 0 1px var(--rule); overflow: hidden; }
+  .failed { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 22px 20px; font-size: 13.5px; color: var(--ink-3); }
+  .failed b { font-weight: 400; color: var(--ink); }
+  .failed .mono { font-size: 12px; color: var(--ink-4); word-break: break-all; }
+  .failed .add { margin: 8px 0 0; }
 
   .trace.above { bottom: 66px; }
   .trace { position: absolute; right: 14px; bottom: 14px; width: min(300px, calc(100% - 28px)); padding: 8px 12px 10px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-pop); font-size: 12.5px; color: var(--ink-2); animation: in var(--fast) var(--ease); }
@@ -345,5 +473,5 @@
   .step.fail { color: var(--accent); }
   @keyframes blink { 50% { opacity: .3; } }
   @media (max-width: 900px) { .work { display: none; } }
-  @media (prefers-reduced-motion: reduce) { .work, .trace, .trace.fading, .step i.run { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .work, .trace, .trace.fading, .step i.run, .loading { animation: none; } }
 </style>

@@ -674,5 +674,6 @@ export function mock(): Bridge {
       return `Creations/${file}`;
     },
     async openPlace() {},
+    browser: null,
   };
 }

@@ -1,5 +1,6 @@
 //! OSCAR Desktop: a window onto oscar-core. No product logic lives here.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod browser;
 use oscar_core::{action::Action, documents, event::Event, runtime::Runtime};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
@@ -18,7 +19,12 @@ async fn oscar(
     action: String,
     arg: Option<Value>,
     runtime: tauri::State<'_, Arc<Runtime>>,
+    webview: tauri::Webview,
 ) -> Result<Value, String> {
+    // Only OSCAR's own window talks to the core; the panel's browser never does.
+    if webview.label() != "main" {
+        return Err("Not allowed here.".into());
+    }
     let action = Action::decode(&action, arg.unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
     runtime.act(action).await.map_err(|e| e.to_string())
 }
@@ -471,7 +477,11 @@ fn main() {
             save_download,
             pick_folder,
             artifact_file,
-            open_place
+            open_place,
+            browser::browser_open,
+            browser::browser_place,
+            browser::browser_go,
+            browser::browser_read
         ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")

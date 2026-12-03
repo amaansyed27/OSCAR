@@ -110,7 +110,8 @@ An OSCAR version, if we do it:
 - **Heavy folders stay out of the box copy** (`.git`, `node_modules`, `target`, `.venv`, `venv`, `__pycache__`). A command that needs them (a build that reads `node_modules`) works only under Full access for now. A cached per-project copy inside the box would fix it.
 - **Binary changes have no diff:** Changes lists them with no lines. A size line, or an image before/after, would say more.
 - **Undo a change:** Changes keeps each file's before, so "Put this back" is one write away. Not built; ask first, since it overwrites.
-- **The Browser tab only looks:** OSCAR can't drive it (11b). Pages that refuse framing (most big sites) show blank; a "Open in your browser" fallback would help.
+- **The Browser tab doesn't let OSCAR drive it** (11b). It reads a page only when the owner presses Ask OSCAR. Framing refusals are fixed (it's a native webview now). Still open: square corners on the page; the trace card hides on the Browser tab; the browser keeps its own cookies with no "clear site data" yet.
+- **The folded rail clips its Usage reading** ("$0.00 today") at 1280×720 (seen in the Slice 08 browser shots).
 - **Creations on project rename:** made things filed by project keep the old project name in their Creations path until they are made again.
 - **Folded dots cap at 8,** like the ring; projects past 8 are reached through the list or Ctrl+K.
 - **Home's composer waits while a project reply streams** (one turn at a time, as before). Parallel turns per chat belong with 11a.

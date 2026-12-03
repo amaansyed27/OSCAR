@@ -52,6 +52,7 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
   const core = (action, arg = null) => page.evaluate(([a, g]) => window.__TAURI_INTERNALS__.invoke("oscar", { action: a, arg: g }), [action, arg]);
   const park = () => page.mouse.move(700, 400);
   const tab = (name) => page.locator(".work .tabs button", { hasText: name }).click();
+  const panelPage = () => page.context().pages().find((p) => p !== page && p.url().includes(`:${port}`));
   const terminal = async (command, expect) => {
     await tab("Terminal");
     await page.locator(".work .prompt input").fill(command);
@@ -138,17 +139,22 @@ const server = http.createServer((_, res) => res.end("<!doctype html><body style
       await tab("Browser");
       await page.locator(".work .bar input").fill(`127.0.0.1:${port}`);
       await page.keyboard.press("Enter");
-      await until("the page", async () => (await page.frameLocator(".work iframe").locator("h1").innerText()) === "Tip calculator", 15000);
+      // The panel's page is a native webview: its own target over CDP.
+      await until("the page", async () => (await panelPage()?.locator("h1").innerText()) === "Tip calculator", 15000);
       await shot("w22-browser-light");
     });
 
     await check("a live turn: \"open … in your browser\" opens the Browser tab on that page", async () => {
+      // Somewhere else first, so the turn has to bring the page back.
+      await page.locator(".work .bar input").fill(`127.0.0.1:${port}/elsewhere`);
+      await page.keyboard.press("Enter");
+      await until("elsewhere", async () => panelPage()?.url().endsWith("/elsewhere"), 15000);
       await tab("Changes");
       await page.locator("textarea").first().fill(`Open 127.0.0.1:${port} in your browser. Use open_page, then reply in one short sentence.`);
       await page.keyboard.press("Enter");
       await until("the reply", async () => (await page.locator(".turn .reply").count()) > 1 && !(await page.locator(".send.stop").isVisible()), 120000);
       await until("the Browser tab", async () => (await page.locator('.work [role="tab"][aria-selected="true"]').innerText()).startsWith("Browser"), 10000);
-      await until("the page", async () => (await page.frameLocator(".work iframe").locator("h1").innerText()) === "Tip calculator", 15000);
+      await until("the page", async () => panelPage()?.url().endsWith(`:${port}/`) && (await panelPage().locator("h1").innerText()) === "Tip calculator", 15000);
       await shot("w22b-open-page-light");
     });
 
