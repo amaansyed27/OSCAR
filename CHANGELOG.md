@@ -309,3 +309,8 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - The 27 oscar-core integration test files are one binary (`tests/it`), so a change links once: rebuilding all tests after touching a source file fell from 50 s to 15 s. Filters keep working (`--test it model_fixes`).
 - `npm run build:dev` builds the UI and desktop app once; the `test:*` scripts use it, and `test:desktop:run` runs without rebuilding.
 - rust-lld was tried and dropped (12–13 s vs 15 s, not clearly faster). Full core suite: 353 passed, 0 failed. No behaviour changes.
+
+## 2026-12-03: Model picker, thinking levels, relays (`fix/model-picker`)
+- The picker fits beside the composer; Check again per provider and per model.
+- Thinking levels never fail a turn; per-provider levels from listings and docs (Gemini, Cloudflare, NVIDIA, Z.ai, OpenRouter, Ollama); for any other provider a protocol guess the model check confirms or drops; the owner's own Thinking setting per model wins.
+- Four unofficial relays as built-in providers on a Relays shelf, out of Auto until switched on; their key names in `.env.example`.

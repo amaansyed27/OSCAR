@@ -719,6 +719,7 @@ impl Runtime {
             Action::CheckEndpoint(id) => self.platform.check_endpoint(&id, &self.shutdown.child_token()).await,
             Action::ToggleModel(t) => output(self.platform.toggle_model(&t.id, t.enabled)?),
             Action::SetThinking(t) => output(self.platform.set_thinking(&t.id, &t.thinking)?),
+            Action::SetRelayWaterfalls(r) => output(self.platform.set_relay_waterfalls(&r.provider, r.on)?),
             Action::TestConnection(test) => self.test_connection(test).await,
             Action::CheckModels(run) => {
                 let cancel = self.shutdown.child_token();

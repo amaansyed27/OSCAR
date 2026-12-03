@@ -103,6 +103,13 @@ pub struct Provider {
     pub about: serde_json::Map<String, Value>,
 }
 
+impl Provider {
+    /// An unofficial relay reselling other providers' models (providers.json "relay").
+    pub fn is_relay(&self) -> bool {
+        self.about.get("relay") == Some(&Value::Bool(true))
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Spec {
     pub id: String,

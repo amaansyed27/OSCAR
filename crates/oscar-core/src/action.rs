@@ -160,6 +160,8 @@ pub enum Action {
     ToggleModel(ToggleModel),
     /// The owner's Thinking setting for one model.
     SetThinking(SetThinking),
+    /// Lets an unofficial relay into Auto Free, Efficient and Super, or keeps it out.
+    SetRelayWaterfalls(SetRelayWaterfalls),
     TestConnection(TestConnection),
     /// Live, free-only checks of keys and models. Slow; reports progress as events.
     #[serde(deserialize_with = "or_default")]
@@ -582,6 +584,12 @@ pub struct CustomModel {
     /// None is Automatic.
     #[serde(default)]
     pub thinking: Option<crate::providers::Thinking>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetRelayWaterfalls {
+    pub provider: String,
+    pub on: bool,
 }
 
 #[derive(Debug, Deserialize)]

@@ -31,9 +31,12 @@ export function price(m: CatalogModel): { text: string; free: boolean; known: bo
 }
 
 /** A short privacy note, from the provider's published terms. */
-export function privacy(provider: Provider | undefined): { trains: boolean; text: string } {
+export function privacy(provider: Provider | undefined): { trains: boolean; text: string; label: string } {
   const policy = provider?.data_policy ?? "No policy checked.";
-  return { trains: /improve|may use/i.test(policy), text: policy };
+  // An unofficial relay: its handling is unknown, so it's shown as a risk, never as "doesn't train".
+  if (provider?.relay) return { trains: true, text: policy, label: "Unofficial relay · may log prompts" };
+  const trains = /improve|may use/i.test(policy);
+  return { trains, text: policy, label: trains ? "May train on prompts" : "Doesn't train on prompts" };
 }
 
 export function quota(m: CatalogModel): { share: number; text: string } | null {

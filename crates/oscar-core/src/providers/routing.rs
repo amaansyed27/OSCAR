@@ -387,9 +387,11 @@ impl Platform {
     /// What Auto Free would pick now, and why, for Settings → Models.
     pub fn auto_free(&self) -> Result<Value> {
         let outcomes = self.outcomes();
+        let kept = self.kept_from_waterfalls()?;
         let free: Vec<Spec> = self
             .models(None)?
             .into_iter()
+            .filter(|m| !kept.contains(&m.spec.provider))
             .filter(|m| m.enabled && m.verified && self.credential(&m.spec.provider, None).is_ok())
             .map(|m| self.on_account(m.spec, None).map(|s| s.0))
             .collect::<Result<_>>()?;
@@ -520,8 +522,10 @@ impl Platform {
             // price, apply to both.
             let proven = self.proven_providers();
             let (mut checked, mut unchecked) = (vec![], vec![]);
+            // Relays the owner hasn't let in stay out; picking one by hand still works.
+            let kept = self.kept_from_waterfalls()?;
             for m in self.models(None)? {
-                if !m.enabled {
+                if !m.enabled || kept.contains(&m.spec.provider) {
                     continue;
                 }
                 if m.spec.provider == "fixture" || (self.verified(&m.spec.id) && self.credential(&m.spec.provider, None).is_ok()) {

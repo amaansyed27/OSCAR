@@ -45,8 +45,9 @@
 
 <style>
   .thinking { display: contents; }
-  select { height: 30px; padding: 0 8px; font-size: 12.5px; }
+  /* Beats Settings' own .field padding, which clipped the text at this height. */
+  .thinking select.field { height: 30px; padding: 0 6px 0 9px; font-size: 12.5px; line-height: normal; }
   .custom { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 2px 0 6px 26px; }
-  .custom input { height: 30px; }
+  .custom input.field { height: 30px; padding: 0 10px; }
   .mono { font-family: "DM Mono", monospace; font-size: 12.5px; }
 </style>

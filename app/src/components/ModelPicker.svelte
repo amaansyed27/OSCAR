@@ -167,14 +167,14 @@
           {@const policy = privacy(p.provider)}
           <button class="row next" onclick={() => (view = p.id)}>
             <span class="name">{p.provider?.name ?? p.id}</span>
-            <span class="sub"><span class="policy" class:trains={policy.trains} title={policy.text}>{policy.trains ? "May train on prompts" : "Doesn't train on prompts"}</span></span>
+            <span class="sub"><span class="policy" class:trains={policy.trains} title={policy.text}>{policy.label}</span></span>
             <span class="aside">{p.count}<Icon name="right" size={14} /></span>
           </button>
         {/each}
       {:else}
         {#if shelf && !query}
           {@const policy = privacy(shelf.provider)}
-          <h5>{shelf.provider?.name ?? shelf.id} <span class="policy" class:trains={policy.trains} title={policy.text}>{policy.trains ? "May train on prompts" : "Doesn't train on prompts"}</span></h5>
+          <h5>{shelf.provider?.name ?? shelf.id} <span class="policy" class:trains={policy.trains} title={policy.text}>{policy.label}</span></h5>
         {/if}
         {#each listed as m (m.id)}
           {@const cost = price(m)}

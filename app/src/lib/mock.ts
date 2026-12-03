@@ -177,7 +177,7 @@ const models: CatalogModel[] = [
 const paid = scene === "paid";
 const provider = (id: string, name: string, data_policy: string, keys: number, bills = false): Provider => ({
   id, name, base: "", protocol: "openai", auth: "bearer", kind: "inference", enabled: true, model_count: models.filter((m) => m.provider === id).length,
-  data_policy, bills_free_accounts: bills,
+  data_policy, bills_free_accounts: bills, in_waterfalls: true,
   credentials: Array.from({ length: scene === "nokey" ? 0 : keys }, (_, i) => ({ id: `${id}-${i}`, nickname: `${name} ${i + 1}`, source: "env", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: !(paid && bills), last_check: null, last_check_status: "works" })),
 });
 const providers: Provider[] = [
@@ -192,6 +192,8 @@ const providers: Provider[] = [
   provider("cerebras", "Cerebras", "Agreement bars training on requests.", 0),
   provider("mistral", "Mistral", "Free tier: content may be used to improve models.", 0),
   provider("anthropic", "Anthropic", "API content is not used for training by default.", 0, true),
+  { ...provider("apinex", "Apinex", "Unknown. An unofficial relay; it may log prompts.", 0), relay: true, in_waterfalls: false },
+  { ...provider("infron", "Infron (OneRouter)", "Unknown. An unofficial relay; it may log prompts.", 0), relay: true, in_waterfalls: false },
 ];
 // One Groq key answered a moment ago (its dot breathes); another is resting for five minutes.
 if (scene !== "nokey") {
@@ -510,6 +512,10 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     const id = `${f.provider}-saved-${p.credentials.length}`;
     p.credentials.push({ id, nickname: f.nickname || `${p.name} key`, source: "saved", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: null });
     return { id };
+  },
+  setRelayWaterfalls: (r) => {
+    providers.find((p) => p.id === r.provider)!.in_waterfalls = r.on;
+    return null;
   },
   setThinking: (t) => {
     const m = models.find((x) => x.id === t.id)!;

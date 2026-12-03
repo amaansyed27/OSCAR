@@ -449,6 +449,10 @@ export interface Provider {
   account_from_environment?: boolean;
   /** Dev builds only: the key slot this run uses here; `using` 1 when there's no key `wanted`. */
   key_slot?: { wanted: number; using: number };
+  /** An unofficial relay reselling other providers' models. */
+  relay?: boolean;
+  /** Whether Auto Free, Efficient and Super may use it (relays are off until switched on). */
+  in_waterfalls: boolean;
 }
 
 export interface Memory {
@@ -581,6 +585,7 @@ export interface Actions {
   listModels: [{ provider: string }, { model: string; name: string; context: number | null; reasoning: string[]; levels_source: string | null; added: boolean }[]];
   setCustomModels: [{ provider: string; models: { model: string; context?: number; thinking?: Thinking | null }[] }, unknown];
   setThinking: [{ id: string; thinking: Thinking }, CatalogModel];
+  setRelayWaterfalls: [{ provider: string; on: boolean }, null];
   removeProvider: [string, null];
   checkEndpoint: [string, { checked: number; works: number }];
   saveCredential: [{ provider: string; nickname?: string; secret: string; id?: string }, { id: string }];

@@ -466,5 +466,61 @@
     "kind": "inference",
     "documentation_checked": "2026-11-07",
     "notes": "Model-specific capabilities remain unknown until discovered or registered."
+  },
+  {
+    "id": "moonmath",
+    "name": "Moonmath",
+    "base": "https://zro.moonmath.ai/v1",
+    "protocol": "openai",
+    "env": "MOONMATH_API_KEY",
+    "docs": "",
+    "auth": "bearer",
+    "enabled": true,
+    "kind": "inference",
+    "relay": true,
+    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "documentation_checked": "2026-12-03"
+  },
+  {
+    "id": "apinex",
+    "name": "Apinex",
+    "base": "https://api.apinex.bond/v1",
+    "protocol": "openai",
+    "env": "APINEX_API_KEY",
+    "docs": "",
+    "auth": "bearer",
+    "enabled": true,
+    "kind": "inference",
+    "relay": true,
+    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "documentation_checked": "2026-12-03"
+  },
+  {
+    "id": "orcarouter",
+    "name": "OrcaRouter",
+    "base": "https://api.orcarouter.ai/v1",
+    "protocol": "openai",
+    "env": "ORCAROUTER_API_KEY",
+    "docs": "",
+    "auth": "bearer",
+    "enabled": true,
+    "kind": "inference",
+    "relay": true,
+    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "documentation_checked": "2026-12-03"
+  },
+  {
+    "id": "infron",
+    "name": "Infron (OneRouter)",
+    "base": "https://llm.onerouter.pro/v1",
+    "protocol": "openai",
+    "env": "INFRON_API_KEY",
+    "docs": "",
+    "auth": "bearer",
+    "enabled": true,
+    "kind": "inference",
+    "relay": true,
+    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "documentation_checked": "2026-12-03"
   }
 ]

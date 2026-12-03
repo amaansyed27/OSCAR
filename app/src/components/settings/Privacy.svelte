@@ -83,7 +83,7 @@
       <div class="line">
         <div class="what">
           <b>{p.name}</b>
-          <span class:trains={pol.trains}>{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span>
+          <span class:trains={pol.trains}>{pol.label}</span>
         </div>
         <Switch on={s.background_providers.includes(p.id)} disabled={!s.background_models} label="Allow {p.name}" change={(v) => approve(p.id, v)} />
       </div>

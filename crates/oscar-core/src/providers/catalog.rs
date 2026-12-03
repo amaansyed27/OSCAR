@@ -24,6 +24,8 @@ pub struct ProviderSummary {
     pub bills_free_accounts: bool,
     /// The account ID comes from the loader (CLOUDFLARE_ACCOUNT_ID); its value isn't sent.
     pub account_from_environment: bool,
+    /// A relay the owner let Auto Free, Efficient and Super use (off by default).
+    pub in_waterfalls: bool,
     /// Dev builds only: the key slot this run uses here, and whether it fell back to key 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_slot: Option<serde_json::Value>,
@@ -39,6 +41,8 @@ fn data_policy(provider: &str) -> &'static str {
         }
         "openrouter" => "Follows your OpenRouter privacy setting. Background work asks for hosts that don't collect data.",
         "nvidia" => "Trial terms are reported to allow using content to improve products.",
+        // Unofficial relays: nothing published that OSCAR could check (2026-12-03).
+        "moonmath" | "apinex" | "orcarouter" | "infron" => "Unknown. An unofficial relay; it may log prompts.",
         _ => "No policy checked.",
     }
 }
@@ -163,6 +167,7 @@ impl Platform {
                         && provider.account.is_empty()
                         && !self.with_environment(provider.clone()).account.is_empty(),
                     data_policy: data_policy(&provider.id),
+                    in_waterfalls: self.in_waterfalls(&provider),
                     key_slot: match self.key_slot() {
                         Some(n) => self
                             .slot_key(&provider.id, n)?
@@ -313,6 +318,21 @@ impl Platform {
         self.persist(&spec, enabled)?;
         self.heal_reasoning()?;
         self.spec(id)
+    }
+    /// Whether Auto Free, Efficient and Super may use this provider: every provider but an
+    /// unofficial relay, which takes part only once the owner switches it on.
+    pub fn in_waterfalls(&self, p: &Provider) -> bool {
+        !p.is_relay() || self.store().get(&format!("relay_waterfalls:{}", p.id), "0") == "1"
+    }
+    pub fn set_relay_waterfalls(&self, id: &str, on: bool) -> Result<()> {
+        if !self.provider(id)?.is_relay() {
+            return Err(anyhow!("Only relays are kept out of waterfalls."));
+        }
+        self.store().set(&format!("relay_waterfalls:{id}"), if on { "1" } else { "0" })
+    }
+    /// Providers the automatic waterfalls leave out.
+    pub fn kept_from_waterfalls(&self) -> Result<std::collections::HashSet<String>> {
+        Ok(self.all_providers()?.into_iter().filter(|p| !self.in_waterfalls(p)).map(|p| p.id).collect())
     }
     pub fn persist(&self, spec: &Spec, enabled: bool) -> Result<()> {
         let mut spec = spec.clone();

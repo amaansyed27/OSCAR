@@ -38,8 +38,9 @@
   let picked = $state<string | null>(null);
   const current = $derived(picked ?? connected[0]?.id ?? "add");
   const p = $derived(current === "add" ? null : app.providers.find((x) => x.id === current) ?? null);
-  let shelf = $state<"free" | "paid" | "own">("free");
-  const shelfList = $derived(others.filter((o) => (shelf === "free" ? FREE_TIERS.includes(o.id) : shelf === "own" ? OWN.includes(o.id) : !FREE_TIERS.includes(o.id) && !OWN.includes(o.id))));
+  let shelf = $state<"free" | "paid" | "own" | "relays">("free");
+  const shelfOf = (o: Provider) => (o.relay ? "relays" : FREE_TIERS.includes(o.id) ? "free" : OWN.includes(o.id) ? "own" : "paid");
+  const shelfList = $derived(others.filter((o) => shelfOf(o) === shelf));
   let adding = $state<string | null>(null);
   let secret = $state("");
   let nickname = $state("");
@@ -76,6 +77,7 @@
       app.checking = null;
     }
   }
+  const relayIn = async (p: Provider, on: boolean) => (await app.call("setRelayWaterfalls", { provider: p.id, on }), await app.refresh());
   async function act(change: { id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }) {
     await app.call("credentialAction", change).catch((e) => (message = { provider: "", text: (e as Error).message, ok: false }));
     await app.refresh();
@@ -177,7 +179,10 @@
                   <span>{onThisComputer(p) ? "On this computer · costs nothing" : "Your endpoint · its own terms"}</span>
                 {:else}
                   <span>{p.bills_free_accounts ? "Can bill a key with credit" : "Never bills a free key"}</span>
-                  <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span>
+                  <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.label}</span>
+                {/if}
+                {#if p.relay}
+                  <label class="tog wf" title="Auto Free, Efficient and Super leave a relay out until you let it in. Picking its models by hand always works.">Use in Auto <Switch on={p.in_waterfalls} label="Let Auto waterfalls use {p.name}" change={(v) => relayIn(p, v)} /></label>
                 {/if}
                 <span class="mono">{p.model_count} {p.model_count === 1 ? "model" : "models"}</span>
                 {#if p.account_from_environment}<span>Account ID from your environment</span>{/if}
@@ -234,6 +239,7 @@
               <button aria-pressed={shelf === "free"} onclick={() => (shelf = "free")}>Free tier</button>
               <button aria-pressed={shelf === "paid"} onclick={() => (shelf = "paid")}>Paid</button>
               <button aria-pressed={shelf === "own"} onclick={() => (shelf = "own")}>Your own endpoint</button>
+              <button aria-pressed={shelf === "relays"} onclick={() => (shelf = "relays")}>Relays</button>
             </div>
           </header>
           {#if shelf === "own"}
@@ -252,7 +258,7 @@
             <div class="orow" class:open={adding === o.id}>
               <div class="oh">
                 <span class="on">{o.name}</span>
-                <span class="meta pol" class:trains={pol.trains}>{pol.trains ? "May train" : "No training"}</span>
+                <span class="meta pol" class:trains={pol.trains} title={pol.text}>{o.relay ? pol.label : pol.trains ? "May train" : "No training"}</span>
                 <span class="push"></span>
                 {#if o.docs}<button class="link" onclick={() => app.openLink(o.docs!)}>Get a key</button>{/if}
                 {#if adding !== o.id}<button class="btn" onclick={() => ((adding = o.id), (secret = ""))}>Add key</button>{/if}

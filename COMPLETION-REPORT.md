@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-03 (build speed, after Slice 08) · **Where:** `chore/build-speed` from main (`0f259df`, Slice 08 merged and pushed); not merged or pushed
+**Updated:** 2026-12-03 (model picker, thinking levels, relays) · **Where:** `fix/model-picker` (not merged or pushed)
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or a real free model), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -25,20 +25,22 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 17b | First release (versioning, installer, updater, setup) | |
 | 18 | ZeroBook home server + local models | Last |
 
-## This run: build speed (no app behaviour changes)
+## This run: model picker, thinking levels, relays (`fix/model-picker`)
 
-- **One integration test binary.** The 27 files in `crates/oscar-core/tests/` now live in `tests/it/` as modules of `tests/it/main.rs`; `tests/common` stays. Test names keep their file as a prefix, so filters work: `cargo test -p oscar-core --test it model_fixes`.
-  - The shared runtime now writes `OSCAR_KEY_SLOT=1` into each test's own loader file instead of the process env, because all tests share one process.
-- **Build once for desktop scripts.** `npm run build:dev` (UI + desktop). Every `test:*` script uses it, so the old commands still work. `npm run test:desktop:run`, or `node tests/desktop-<name>.cjs`, runs without rebuilding.
-- **rust-lld tried and reverted.** A touched-file rebuild of all tests took 12–13 s against 15 s with the default linker; one file took 10 s against 9 s. Switching cost a 135 s full relink. Not clearly faster, so `.cargo/config.toml` isn't added.
-
-| Touch `src/text.rs`, then | Before | After |
+| Commit | What | Label |
 |---|---|---|
-| Build all core tests | 50 s | 15 s |
-| Build and run one test file (model_fixes) | 8 s | 9 s |
-| Full `cargo test -p oscar-core`, built | n/a | 18 s |
+| 9bd70e6 | The picker fits beside the composer (up or down), Back and search always show | VERIFIED-IN-APP (screenshots) |
+| 0c345dc | Check again per provider and per model; one check per provider at a time | FIXTURE-TESTED + screenshot |
+| 4ef07c1 | Thinking levels never fail a turn; the picker shows the model's own levels; the trace names asked/used | FIXTURE-TESTED |
+| e42c8f6 | Gemini thinking levels; a refused level is dropped and the turn asked again | VERIFIED-IN-APP (one free Gemini call) |
+| 63f409d | Documented levels for Cloudflare, NVIDIA, Z.ai; OpenRouter's reasoning object; Ollama's show | FIXTURE-TESTED; one free NVIDIA call |
+| 7f79eff | Generic layer for any provider: hand Thinking setting, listing fields, protocol guess confirmed by the check | FIXTURE-TESTED + screenshots |
+| (next) | Four unofficial relays (Moonmath, Apinex, OrcaRouter, Infron), Relays shelf, kept out of Auto until switched on | FIXTURE-TESTED + screenshots; NOT VERIFIED live |
 
-**Proof:** the full `cargo test -p oscar-core` passes: 353 (132 unit + 221 integration), 0 failed, 29 ignored (live). Earlier it was 345; the difference is Slice 08's new tests. FIXTURE-TESTED. No desktop suites or live tests were run.
+- **Order of truth for a model's levels:** the owner's Thinking setting → what the listing says → the provider's documented table → the protocol's usual field as a guess (OpenAI-compatible `reasoning_effort` low/medium/high, Anthropic `thinking` off/on, Gemini `thinkingLevel` low/medium/high).
+- **A guess is settled by the model check's existing call** (the field rides at low, or on): thought or reasoning tokens → confirmed; a quiet 200 → unconfirmed (kept, "not confirmed yet" in the model's details only); a 400 naming the field → no levels, the check asks again without it. Recorded as the model's `thinking` check.
+- **Thinking setting:** in the custom endpoint's fetched rows and "+ Add model by ID" row, and in Settings → Models (click a model's name). Automatic, None, Off·On, Low·Medium·High, Custom (names plus a field or dotted JSON path). It wins over every source and survives refusals.
+- **Relays:** built-in listed providers with keys `<NAME>_API_KEY_1/_2`; privacy "Unknown · may log prompts"; Auto Free/Efficient/Super skip them until "Use in Auto" is on in the provider's page. Owner-built waterfalls that name a relay model still use it (that's a hand pick).
 
 ## Slice 08 (merged)
 
@@ -158,7 +160,10 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - **A real local server** (LM Studio, Ollama, llama.cpp): only the mock.
 - Carried: the owner's real home paths; `find` on a big tree; the rest of `desktop-work` on Quiet (hit the free Groq limit).
 
-## Run after merge (NOT VERIFIED for E and F, per "test only what changed")
+## Run after merge (NOT VERIFIED, per "test only what changed")
+- This run: ran `thinking_generic`, `relays`, `reasoning_levels`, `custom_endpoints`, `platform`, `model_checks`, `model_fixes`, `memory_truth`, `fallback`, `actions`, `continuity` and the core lib tests (all pass). Not run: the full core suite, `npm run test:desktop`, `desktop-custom-endpoint.cjs`.
+- Relays live with the owner's keys: not run (no keys used by the builder).
+
 - Full `cargo test -p oscar-core`; `npm run test:desktop`; `desktop-browser.cjs`; `desktop-trace.cjs`; `desktop-sidebar-shots.cjs` (light Home row); `desktop-projects.cjs`; `desktop-custom-endpoint.cjs`; `desktop-work.cjs`.
 - The owner's app on key 2, live: not run (no live calls).
 
@@ -176,6 +181,9 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: `rotate_keys` off; the per-key proxy stays the owner's.
 
 ## Known issues and risks
+- **A guessed thinking field costs nothing extra but can be wrong** until a check runs: a model may show Low/Medium/High it doesn't take. The first chat that sends it learns from a refusal; a server that silently ignores it stays "not confirmed yet".
+- **Relays are unofficial resellers** with unknown data handling; they're kept out of Auto by default, but anything picked by hand goes to them.
+- **Routing may check cooldowns by the short model id** while they're recorded under the full id (seen while testing resting keys; not changed).
 - **Custom-endpoint models are never "free"** (unpriced), so "Answer with" never offers one, and a limit on a custom model offers Switch model instead.
 - **Traces are local but detailed:** model names, timings and error bodies (redacted). Delete history removes them on the next turn.
 - **The browser keeps its own cookies** in OSCAR's WebView profile; there's no "clear site data" yet. Native page corners are square. The trace card hides on the Browser tab, because the page would cover it.
@@ -188,6 +196,9 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: one flaky MCP test; spending is an estimate; `tests/desktop-mcp.cjs` drives retired pages; `LNK4098` on debug builds.
 
 ## Try first
+
+- **Thinking:** Settings → Providers → + → Your own endpoint → Add, Fetch, give one model Custom levels (e.g. `fast, deep` with `reasoning_effort`), Add endpoint; pick it in a chat and look at the levels under the picker. Then Settings → Models → click a model's name to see where its levels came from.
+- **Relays:** paste a relay key into `.env.local` (`APINEX_API_KEY_1=` etc.), restart, check its models, then try "Use in Auto" in its provider page.
 
 0. Ask anything, click the reply's **eye** → **Trace**: the calls, key label, tokens and parts; **Copy trace** to share it.
 1. **Ctrl+\\ → Browser**: open a big site, type a few words (Google), then **Ask OSCAR** and ask about the page. Remove the chip once to see it stay out.

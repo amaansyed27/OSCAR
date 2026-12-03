@@ -164,7 +164,7 @@
             {:else if here}
               {@const pol = privacy(here)}
               {@const on = busy[`p:${here.id}`]}
-              <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span> · {count(pool.length, "model")}{#if said[`p:${here.id}`]} · <span class="bad">{said[`p:${here.id}`]}</span>{/if}</small></h3>
+              <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.label}</span> · {count(pool.length, "model")}{#if said[`p:${here.id}`]} · <span class="bad">{said[`p:${here.id}`]}</span>{/if}</small></h3>
               <button class="again" disabled={on || running} onclick={() => checkOne(`p:${here.id}`, { provider: here.id })}>
                 {#if on}<i class="spinner" aria-hidden="true"></i>Checking…{:else}<Icon name="retry" size={14} />Check again{/if}
               </button>
@@ -212,7 +212,7 @@
     <div class="more-of">
       <span class="k">Thinking</span>
       <ThinkingSetting value={m.thinking} label={m.name} change={(t) => think(m, t)} />
-      <span class="lv">{lv.levels}{#if lv.from}<small> · {lv.from}</small>{/if}</span>
+      <span class="lv">{lv.levels}{#if lv.from}<small>{" · "}{lv.from}</small>{/if}</span>
     </div>
   {/if}
 {/snippet}
@@ -276,7 +276,7 @@
   .model.off .name { color: var(--ink-3); }
   /* A model's details, opened from its name: its thinking levels and the owner's own setting. */
   .more-of { display: grid; grid-template-columns: 70px 170px minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 4px 0 10px 24px; font-size: 12.5px; color: var(--ink-3); }
-  .more-of .lv { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .more-of .lv { grid-row: 1; grid-column: 3; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .more-of small { font-size: inherit; color: var(--ink-3); }
   .model > span, .model > .linked { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .st-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rule-2); }
