@@ -116,3 +116,107 @@ An OSCAR version, if we do it:
 - **Folded dots cap at 8,** like the ring; projects past 8 are reached through the list or Ctrl+K.
 - **Home's composer waits while a project reply streams** (one turn at a time, as before). Parallel turns per chat belong with 11a.
 - **Folder skills show on the Skills page only while their chat is open,** because they come with the open chat's work folder.
+
+## Slice 12 Hardening: token efficiency (owner, 2026-12-03)
+Scheduled in **Slice 12 Hardening** (run 11a + 11b + 12). The owner's words: "find methods to prevent this stupid ass token consumption".
+
+**Why.** Every turn re-sends the system prompt, the whole tool list, recalled memories and the conversation.
+
+Measured on the owner's own tools (token counts only, 2026-12-03):
+- **Codex chats with no project** (planning, drive clean-up): about 1.8M input per message, from about 8.5 model calls at about 210K context each, against about 4.6K output.
+- **The DeepSeek harness:** about 82K of tool definitions on every request.
+- **Overall:** output is under 1% of tokens. The waste is context sent over and over.
+- **Groq's free tier:** 8K TPM and 200K TPD per model.
+
+**Target for OSCAR as a PA:** about 15K context per call, 1–3 calls per message. That's about 70–90M input a month at about 60 messages a day, versus 1.8M per message today in a coding agent.
+
+**Methods, roughly in order of payoff:**
+1. **Measure first.** Log tokens per call, split into system / tools / memories / history / new input / output, plus the cached share. Show it in Usage per turn. Nothing else gets tuned without this.
+2. **A stable, cacheable prefix.** Order the request so the fixed parts come first:
+   - system prompt and tools first, byte-identical between calls;
+   - then slow-changing data (date to the day, profile);
+   - then recalled memories;
+   - then history and the new message last.
+   No timestamps, random IDs or reordered tools inside the prefix. Read each provider's cache report (Groq `prompt_tokens_details.cached_tokens`, Gemini `cached_content_token_count`, OpenRouter/Cloudflare session affinity) and show the hit rate.
+3. **Lazy tools.** Send only a small core set, plus one `find_tool` (or tool groups chosen by the Decision Model). Full schemas load only when a tool is picked. Keep schemas short, with no essays in descriptions.
+4. **Relevant memories only.** Top-k recall with a token budget, no dumping the profile, and summaries instead of raw notes.
+5. **History compaction.** Keep the last few turns verbatim and roll older ones into a running summary. Compaction stays invisible (LRA). Tool outputs get trimmed after use: keep the result's gist, not the raw page or file.
+6. **Model tiers.**
+   - Background work (memory extraction, titles, mail triage, routing) on the smallest model, in one batched call after the turn.
+   - Everyday chat on a mid model.
+   - Hard work on a big one, only when the Decision Model asks for it.
+7. **Fewer steps per message.** Plan once, then act. Stop agent loops that re-read the same context. Cap steps per message, with a visible "continue?".
+8. **Budget guards.**
+   - A per-message token ceiling and a daily budget per provider, read from the provider's real limits.
+   - Warn before a call that would blow the TPM.
+   - Pre-count tokens locally so a doomed request is never sent.
+9. **Output thrift.** No restating the question and no reasoning echoed in the answer. Low reasoning effort by default, raised only for hard tasks.
+10. **Later:** small local adapters take over the background jobs (next section).
+
+**Done means:** a Usage view that shows tokens per message by part and the cache hit rate, and a typical PA message under about 20K input on a cold cache.
+
+## Draft: OSCAR's own small model with task adapters (owner, 2026-12-03)
+**Status: DRAFT for discussion. Nothing is decided.** The owner and the planner will write the spec sheet together first. Model facts below were checked on 2026-12-03 and must be checked again when this is scheduled.
+
+**Idea.** One small open base model runs on the owner's laptop GPU (RTX 5060 Laptop, 8 GB VRAM), with several small LoRA adapters, one per OSCAR job. The base stays loaded, and an adapter is swapped in per call (milliseconds, a few MB each). It does the frequent, narrow work that now burns cloud tokens, and big cloud models are kept for real thinking.
+
+### Jobs for adapters (candidates)
+| Adapter | Job | Why local wins |
+|---|---|---|
+| `route` | Decision Model: kind of work, which tools, which tier | Runs every message; tiny output |
+| `recall` | Pick relevant memories, rewrite the query | Runs every message |
+| `remember` | Extract, merge and correct source-linked memories after a turn | Background; private data never leaves the PC |
+| `compact` | Summarise old history and trim tool outputs | Background; big inputs, short outputs |
+| `triage` | Mail and notification sorting, priority, draft-or-not (Slice 14a) | High volume, private |
+| `title` | Chat titles, Made-thing names and filing | Trivial, frequent |
+| `polish` | Layout fixes for decks and docs (see "A small polish model") | Needs a vision base; maybe later |
+| `voice` | OSCAR's tone for short replies (Slice 09) | Personality without a big model |
+
+### Base model: what fits in 8 GB
+- **Training on 8 GB means a dense model of about 2–9B in 4-bit (QLoRA)** with short sequences (1–2K) and batch 1 plus gradient accumulation.
+  - Unsloth officially supports RTX 50-series (Blackwell) cards.
+  - A secondary guide puts 8B QLoRA at about the 8 GB edge. 3–4B is comfortable.
+- **The big "small" MoEs don't fit for training here:**
+  - Inkling 2 Mini is 26.4B total / 3.4B active, Apache-2.0, about 20 GB checkpoint.
+  - Nemotron 3 Nano is about 31.6B total / 3.2–3.6B active, NVIDIA Open Model License; its LoRA recipes list 1–2 × 80 GB GPUs.
+  - Both are fast at inference *because* few parameters are active, but all experts still have to be in memory. On 8 GB that means CPU offload, which is slow. Use them through a cloud API, or on ZeroBook (Slice 18) with more memory.
+- **Candidates to check when scheduled:**
+  - **Qwen3.5 small** (0.8B / 2B / 4B / 9B, with base versions). I found no official Qwen 3.8 small sizes; "Qwen3.8-4B" on Hugging Face is a community fine-tune.
+  - **Gemma 4 small sizes**, if any (not checked).
+  - **Nemotron dense small models**, if any (not checked).
+  - **Inkling 2 Mini**, only if a smaller dense sibling appears.
+- **Leaning:** a 4B dense base for training on the laptop, with a 9B tried at the edge. Pick by measured quality on OSCAR's own evals, not leaderboards.
+
+### Data
+- **Source:** OSCAR's own traffic, with consent. Big-model answers to real `route` / `remember` / `compact` jobs become training pairs (distillation). Plus hand-checked fixes from the owner (memory corrections are perfect labels).
+- **Privacy:** data stays on the PC. Redact keys and tokens. Every example is source-linked so a Forget removes it from future training sets (LRA).
+- **Size per adapter:** a few hundred to a few thousand examples. The narrow jobs need little.
+- **A held-out eval per adapter**, built before training.
+
+### Training
+- Unsloth QLoRA (or PEFT) on Windows via WSL2 or the OSCAR Box with GPU passthrough. Check that CUDA in WSL works with the box before promising it.
+- LoRA rank 8–32 on the attention and MLP projections; 1–3 epochs; save adapters only.
+- Track VRAM, time per adapter and loss. Respect the disk rule: checkpoints go in a size-capped folder, and old ones get pruned.
+- Optional later: a small RL / preference pass for `route` (reward = the big model agreed and the turn succeeded).
+
+### Serving
+- **llama.cpp or vLLM with multi-LoRA** (a check is needed for which runs well on Windows with 8 GB): the base in 4-bit (Q4_K_M or similar), adapters hot-swapped per request, behind OSCAR's existing OpenAI-compatible custom endpoint (Slice 08 already allows loopback for owner-made endpoints).
+- **The router treats it as a provider tier,** "Local", with free cost and private data. It falls back to cloud when the GPU is busy (games, renders) or the adapter's confidence is low.
+- **VRAM sharing:** unload after idle, using the Dawnroom-style VRAM timer idea, and never fight the owner's apps for the GPU.
+
+### Success numbers (to agree in the spec sheet)
+- **Quality:** each adapter ≥ 95% agreement with the big model on its eval (`route`, `title`, `triage`); `remember` precision ≥ 0.9 with zero invented facts.
+- **Speed:** first token < 300 ms, `route` total < 500 ms.
+- **Cost:** cloud tokens per message down ≥ 50% versus the Slice 12 baseline.
+- **Footprint:** ≤ 6 GB VRAM while loaded, and zero after idle.
+
+### Open questions for the spec sheet
+1. Which jobs first? Planner's pick: `route` + `title` + `compact`, because they're the cheapest to label.
+2. Laptop only, or also ZeroBook (bigger MoE bases become possible)?
+3. Licence limits on the base (Apache-2.0 vs custom model licences) for a future release.
+4. Is vision needed (`polish`), which changes the base choice?
+5. Windows-native serving vs inside the OSCAR Box.
+6. How often to retrain, and who approves an adapter update. Never silently: show the eval delta.
+7. Which slice owns it: 18 (local models) or earlier, right after 12's measuring.
+
+Sources checked 2026-12-03: Inkling 2 Mini (letsdatascience.com, openrouter.ai), Nemotron 3 Nano technical report and Megatron Bridge docs (research.nvidia.com, docs.nvidia.com), Unsloth Blackwell docs (unsloth.ai), Qwen3.5/3.8 releases (github.com/QwenLM, huggingface.co).

@@ -18,7 +18,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 07 | Files & artifacts: homes, the OSCAR Box, files in, the artifact panel, Doc and Deck Wizards, Storage, the Made library | Merged to main |
 | **08** | **Quiet sidebar, Projects, Work mode, the side panel for every chat, PC-wide file access by mode, custom endpoints, a real browser with Ask OSCAR; the model fixes merged in** | **Done on `feat/slice-08`; merge after owner review** |
 | 09 + 10 | OSCAR Companion & personality; bring your memories from other assistants | |
-| 11a + 11b + 12 | Moons (Workers) and Harnesses; computer use and a Chrome extension; Hardening | |
+| 11a + 11b + 12 | Moons (Workers) and Harnesses; computer use and a Chrome extension; Hardening, including token efficiency (docs/LATER.md) | |
 | 13 + 14b | Voice; Meet & calls | |
 | 14a | Chief of Staff | |
 | 15 + 16 + 17a | Cloud Core on Oracle Always Free; OSCAR Mobile (Android); Android powers | |
