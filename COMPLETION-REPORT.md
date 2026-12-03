@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-03 (after the Slice 08 rework) · **Where:** Slice 08 (Sidebar, Projects, Work mode, PC access), on `feat/slice-08`, not merged or pushed
+**Updated:** 2026-12-03 (Slice 08: the Quiet sidebar) · **Where:** Slice 08 (Sidebar, Projects, Work mode, PC access), on `feat/slice-08`, not merged or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or a real free model), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -16,7 +16,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
 | 06 | Connections & Automations, finished as Orbit (Reach + Tricks) | Merged to main |
 | 07 | Files & artifacts: homes, the OSCAR Box, files in, the artifact panel, Doc and Deck Wizards, Storage, the Made library | Merged to main |
-| **08** | **Shelves sidebar, Projects, Work mode (a folder per project, box or native), the side panel for every chat, PC-wide file access by mode** | **Done on `feat/slice-08`; merge after owner review** |
+| **08** | **Quiet sidebar, Projects, Work mode (a folder per project, box or native), the side panel for every chat, PC-wide file access by mode** | **Done on `feat/slice-08`; merge after owner review** |
 | 09 + 10 | OSCAR Companion & personality; bring your memories from other assistants (read each assistant's own export where one exists, starting with Claude's memory zip, each format checked live at build time, or plain files; for assistants with no export, a deep prompt the owner runs there and pastes back). Each imported fact becomes a source-linked, correctable, forgettable memory he reviews before it's kept; Growth: Orbit's third ring | |
 | 11a + 11b + 12 | Moons (Workers) and Harnesses; computer use and a Chrome extension; Hardening: the dynamic Auto Free engine; the Decision Model acts on what the owner named | |
 | 13 + 14b | Voice; Meet & calls | |
@@ -27,12 +27,14 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
 ## Slice 08: what's in it
 
-**Sidebar: back to A, Shelves** (rework, `1339c26`). The owner tried B (Orb home with project moons) in use and it failed: chats were hard to find. B is gone; A is back, polished.
-- The Orb and OSCAR at the top are home.
-- **Talk:** home, then each project with its chats listed under it (newest first, 5 then "more", the open chat marked, "New chat" on hover), then New project.
-- **Things / Help / Reach** with live readings (Made, Memories, Moons, Automations, Orbit, Usage).
-- A reply landing in another project shows "working…", then "new reply", and its dot pulses (still under reduced motion). Leaving a chat mid-reply keeps that reply "new" when it lands.
-- Ctrl+K quick switch stays. The header shows project › chat and a ⋯ menu (rename, move, archive); the same menu on right-click of any sidebar row. Home talk still moves into a project from a message.
+**Sidebar: "Quiet"** (`b170193`, replaces Shelves). The planner's pick after Shelves.
+- Top: the Orb and OSCAR (home), Find (Ctrl+K) and New chat.
+- **Projects** (no other section labels, no "none yet"): each project folds. Its **colour moon fills in when open** and its chats sit one after another on a thread in the project's colour. Fold state is remembered; the active project opens itself.
+- **The lens:** a soft terracotta wash with a crescent springs to the active row (home, a chat, or a folded active project), instead of a grey box.
+- **The dock** for Made, Memories, Automations and Orbit: icons on a gentle arc; the hovered one grows (1.5×), its neighbours a little, the rest blur and fade; its name and reading appear above; a dot on the arc when a place has something new. Arrow keys and focus behave like hover. Moons are hidden until 11a.
+- **Foot:** Usage (ring + reading) and Settings, plus the pin.
+- Motion 160–240 ms with a slight spring; under reduced motion it's all still and the dock shows only the label. Letter spacing +0.01em, rows 34 px.
+- Unchanged: "working…" / "new reply" with a breathing moon; Ctrl+K; the header's project › chat and ⋯ menu, also on right-click; home talk moves into a project from a message.
 
 **Projects core** (`f284423`)
 - A project is a group of chats sharing the one memory. Clear and Reset are per chat; unread per chat.
@@ -69,13 +71,15 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 - **First-timer walkthrough** (`tests/desktop-reach.cjs`, **9/9**, stand-in home): open the app; start "Errands" and see its chat listed under it; open the panel; "What's in my Downloads folder?" under **Ask for changes** shows a card ("outside this chat's folder") → Allow this folder for this chat → it lists the files, and Files shows `~/Downloads` as listed; **Ask every time** asks for Documents with Allow once only; **Full access** lists the Desktop with no card; **a `.env` asks even under Full access**, Deny keeps it shut and the reply has no names or values; the same in dark (Pictures card, panel). I read every screenshot and fixed what a first-timer would trip on: the panel title said "New chat" in a named chat, a project said "new reply" while its chat was open, readings went stale after a reply, listed folders weren't recorded as touched. Screenshots `r01-…` to `r10-…`.
   - One run of three lost the page mid-turn in the dark step ("Target page closed"); the rerun passed. Flaky, not reproduced.
 - **Work mode** (`tests/desktop-work.cjs`, **10/10**): Add folder starts a project; Files; the Terminal in the real box; a live `write_file` with the diff card; trace auto/pinned/hidden; Browser; **a live "open … in your browser" opens the Browser tab**; Full access runs natively; dark; the header toggle and folder chip bring the panel back. Screenshots `w17-…` to `w26-…`.
-- **Shelves sidebar** (`tests/desktop-projects.cjs`, **15/15**): first run, New project named in place, a reply in another project while home (working…, new reply, pulse), New chat on hover (newest first), moving home talk, many projects with Talk scrolling, arrow keys, right-click rename, Ctrl+K, archive from the header ⋯ and back through Ctrl+K, the panel toggle and `Ctrl+\` for any chat, dark, folded with names on hover, narrow window, reduced motion. Screenshots `01-…` to `18-…`.
+- **Quiet sidebar shots** (`tests/desktop-sidebar-shots.cjs`, **8/8**, no model calls): home with projects folded and no labels; Thesis opened, its chats on the thread, the lens on a chat; the dock hovered (Memories grows to 1.5× and is named); arrow keys along the dock. Light and dark at 1280×720, screenshots `q01-…` to `q04-…`, all read.
+- **Quiet sidebar in use** (`tests/desktop-projects.cjs`, **15/15**, updated for folding rows and the icon-only New project): first run, New project named in place, a reply in another project while home (working…, new reply, pulse), New chat on hover (newest first), moving home talk, many projects with Talk scrolling, arrow keys, right-click rename, Ctrl+K, archive from the header ⋯ and back through Ctrl+K, the panel toggle and `Ctrl+\` for any chat, dark, folded with names on hover, narrow window, reduced motion. Screenshots `01-…` to `18-…`.
 
 **FIXTURE-TESTED**
 - **Reach core** (`reach.rs` unit tests): the mode × inside × secret table above, secret detection, `~` paths.
 - **Work core** (`crates/oscar-core/tests/work.rs`, 7): folders, writes and commands asking, escapes failing, Full access native, `open_page` showing a page and refusing other schemes.
 - **Core:** see the final count in the changelog entry (log: `.oscar/evidence/slice08/core-final.log`).
-- **Desktop suites, rerun after the rework, all passing:** `desktop`, `tools-ui` (17), `automations-ui` (10). Logs in `.oscar/evidence/slice08/`.
+- **Desktop suites rerun on the Quiet sidebar:** `desktop-reach` 9/9 (live), `desktop`, `desktop-chat` (live), `tools-ui` 17/17, `automations-ui` 10/10, `made-library` 4/4 pass. `desktop-work` passed its sidebar steps, then hit the free Groq limit on key 1 ("retry after 464 s") mid-run; not rerun to respect the limit. **NOT VERIFIED on Quiet:** the rest of `desktop-work` (passed 10/10 on Shelves). Logs in `.oscar/evidence/slice08/run-*.log`.
+- `ui-shots.cjs` and `ui-shots-automations.cjs` (browser mock) now find places by `data-place`; **not run**.
 - **Type check:** 0 errors, 0 warnings.
 
 **NOT VERIFIED**
@@ -86,7 +90,8 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
 ## Decisions (and why)
 
-- **Shelves over B:** B looked good in a screenshot but failed in use; chats must be findable in one glance.
+- **Quiet over Shelves:** the same findability (chats listed under their project) with less on screen: projects fold, places move to a dock, labels go.
+- **Clicking a project row folds it** rather than opening it; you open a chat. The active project can't stay folded out of sight of its open chat.
 - **The panel belongs to every chat,** not only folder chats: "what did OSCAR touch?" matters most when it reads the PC.
 - **Reads by mode, secrets always ask and never cache.** A folder allowance is per chat and in memory only, so it can't leak into another chat or outlive the session.
 - **`open_page` asks only when tainted:** an address the owner typed is his; one OSCAR read could be steered.
@@ -97,13 +102,14 @@ Carried over: `rotate_keys` off; the per-key proxy stays the owner's; Search's u
 ## Known issues and risks
 - **The Full-access native command gap.** Under Full access, `run_command` runs in the folder itself with the owner's own rights. The reach rules (outside-folder asks, secrets always ask) cover OSCAR's **file tools only**; a native command can still `type ~/.ssh/id_rsa` or read any file without a card. The untrusted-content warning still applies to the call. Closing this needs either sandboxing native commands or parsing them, both bigger than this slice. Ask for changes keeps commands in the box, which can't see outside the folder.
 - **Disk.** D: filled up mid-run (the `target` folder had grown to 299 GB) and an edit hit ENOSPC; `target/debug/incremental` (192 GB) was deleted. Builds use `-j 3`: full parallel linking ran out of memory.
+- **The rate-limit card squeezes** to a narrow column when the side panel is open (seen in `work-failure.png`). Out of this run's scope (the limits work belongs to another session).
 - **Deletions in the box don't come back**; binary changes show no diff; no undo of a change; the Terminal is one command at a time.
 - Home's composer waits while a project reply streams; folder skills show only while their chat is open; Creations keeps the old project name after a rename. All in LATER.
 - Carried over: one flaky MCP test; spending is an estimate; a stale `OPENROUTER_API_KEY` user variable; `tests/desktop-mcp.cjs` drives retired pages; the `LNK4098` warning on debug builds.
 
 ## Try first
 
-1. **New project** in the sidebar, name it, and talk. Its chats list under it; right-click one for rename, move, archive.
+1. **+ next to Projects**, name it, and talk. Click the project to fold it; hover the dock at the bottom; right-click a chat for rename, move, archive.
 2. Press **Ctrl+\\** (or the panel button, top right). Ask "what's in my Downloads folder?" in **Ask for changes**, allow it for this chat, and look at **Files**.
 3. Switch the mode to **Ask every time**, then **Full access**, and ask about another folder. Then ask it to read a `.env`: it always asks.
 4. Say "open example.com in your browser".
@@ -129,6 +135,9 @@ node tests/desktop-work.cjs
 ```
 ```powershell
 node tests/desktop-projects.cjs
+```
+```powershell
+node tests/desktop-sidebar-shots.cjs
 ```
 ```powershell
 npm run test:desktop

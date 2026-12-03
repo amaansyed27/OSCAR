@@ -268,3 +268,8 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Fixes from a first-timer walkthrough: panel title, stale project readings, listed folders as touched, a chat left mid-reply keeps its reply new.
 - Dev builds now carry line tables only, and dependencies no debug info. target/debug was wiped: 123.6 GB → 16.8 GB after a full rebuild and tests.
 - Live in the app with free gpt-oss-120b: walkthrough 9/9 (one flaky run), work 10/10, projects 15/15; desktop, tools-ui and automations-ui pass; core 327 passed, 0 failed.
+
+## 2026-12-03: Slice 08 Quiet sidebar
+- The sidebar becomes "Quiet": projects fold, each with a colour moon that fills when open and its chats on a thread; a terracotta lens springs to the active row; no section labels or "none yet".
+- Made, Memories, Automations and Orbit move to a watch-style dock on an arc: the hovered or focused place grows, its neighbours a little, the rest blur; its name and reading show; a dot marks something new. Still under reduced motion. Usage and Settings sit in the foot.
+- Tests: sidebar shots 8/8 (both themes, read), projects 15/15, reach 9/9, desktop, chat, tools-ui 17/17, automations-ui 10/10, made-library 4/4. desktop-work stopped on the free Groq limit after its sidebar steps.

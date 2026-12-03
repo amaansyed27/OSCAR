@@ -253,7 +253,7 @@
         {/each}
       </div>
       {#each places as p (p.label)}
-        <button class="item icon" data-place={p.label} aria-current={app.page === p.page ? "page" : undefined} onclick={() => place(p.page)} title={p.reading() ? `${p.label} · ${p.reading()}` : p.label} aria-label={p.label}><Icon name={p.icon} /></button>
+        <button class="item icon" data-place={p.label} aria-current={app.page === p.page ? "page" : undefined} onclick={() => place(p.page)} title={p.reading() ? `${p.label} · ${p.reading()}` : p.label} aria-label={p.reading() ? `${p.label}, ${p.reading()}` : p.label}><Icon name={p.icon} /></button>
       {/each}
       <span class="spacer"></span>
       <Meter left={76} label={false} compact />
