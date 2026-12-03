@@ -251,8 +251,9 @@
   .find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--sunk); color: var(--ink-3); flex: 1; max-width: 340px; }
   .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 14px; color: var(--ink); }
 
-  .split { max-width: 980px; display: grid; grid-template-columns: 240px 1fr; min-height: 360px; margin-bottom: 30px; border: 1px solid var(--rule); border-radius: 16px; overflow: hidden; position: relative; }
-  .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-right: 1px solid var(--rule); background: var(--sunk); overflow-y: auto; max-height: 560px; transition: opacity var(--fast); }
+  /* One scroll: the page. The provider list stays in view beside a long list of models. */
+  .split { max-width: 980px; display: grid; grid-template-columns: 240px 1fr; min-height: 360px; margin-bottom: 30px; border: 1px solid var(--rule); border-radius: 16px; overflow: clip; position: relative; background: linear-gradient(90deg, var(--sunk) 240px, var(--rule) 240px 241px, var(--paper) 241px); }
+  .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; scrollbar-width: thin; transition: opacity var(--fast); }
   .list.dim { opacity: .55; }
   .pick { display: grid; grid-template-columns: 10px 1fr; grid-template-rows: auto auto; align-items: center; column-gap: 11px; padding: 8px 10px; border-radius: 10px; text-align: left; color: var(--ink-2); transition: background var(--fast) var(--ease); }
   .pick:hover { background: var(--hover); color: var(--ink); }
@@ -264,7 +265,7 @@
   .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
   .pick .swatch { align-self: start; margin-top: 5px; } /* on the name's 20px line */
 
-  .detail { min-width: 0; background: var(--paper); overflow-y: auto; max-height: 560px; }
+  .detail { min-width: 0; }
   .in { padding: 16px 22px; animation: slide var(--mid) var(--ease); }
   @keyframes slide { from { opacity: 0; transform: translateX(10px); } }
   .dh h3 { margin: 0 0 8px; font-weight: 400; font-size: 19px; }
@@ -327,7 +328,8 @@
 
   @media (max-width: 900px) {
     .split { grid-template-columns: 1fr; }
-    .list { flex-direction: row; overflow-x: auto; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); }
+    .split { background: var(--paper); }
+    .list { position: static; flex-direction: row; overflow-x: auto; max-height: none; background: var(--sunk); border-bottom: 1px solid var(--rule); }
     .pn small, .mini { display: none; }
     .model { grid-template-columns: 10px 1fr auto 26px auto; }
     .model .qt, .model .st { display: none; }

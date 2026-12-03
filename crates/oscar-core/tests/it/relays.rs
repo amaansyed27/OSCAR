@@ -70,3 +70,17 @@ async fn auto_waterfalls_use_relays_unless_switched_off_and_a_hand_pick_always_w
 
     assert!(act(&rt, "setRelayWaterfalls", json!({"provider": "groq", "on": false})).await.is_err(), "only relays are kept out");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_model_without_a_price_is_free_on_a_free_key_and_gets_checked() {
+    let (_fixture, rt) = relay(json!({"data": [{"id": "free/some-model"}]}));
+    act(&rt, "discoverModels", json!({"provider": "apinex"})).await.unwrap();
+    act(&rt, "credentialAction", json!({"id": "apinex:APINEX_API_KEY_1", "free_account": true})).await.unwrap();
+    let models = act(&rt, "cloudModels", json!({"provider": "apinex"})).await.unwrap();
+    let m = models.as_array().unwrap().iter().find(|x| x["model"] == "free/some-model").cloned().unwrap();
+    assert_eq!(m["free_here"], true, "a relay never bills a free key: {m}");
+    act(&rt, "checkModels", json!({"model": m["id"]})).await.unwrap();
+    let models = act(&rt, "cloudModels", json!({"provider": "apinex"})).await.unwrap();
+    let m = models.as_array().unwrap().iter().find(|x| x["model"] == "free/some-model").cloned().unwrap();
+    assert_eq!(m["verified"], true, "the check reached it: {m}");
+}

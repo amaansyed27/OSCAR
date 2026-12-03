@@ -261,7 +261,8 @@ pub const PROVEN_CONTEXT: usize = 8192;
 // Cloudflare joined on 2026-12-03: on the Workers Free plan, use past the daily neurons
 // "will fail with an error"; only Workers Paid is charged (workers-ai/platform/pricing,
 // dateModified 2026-11-18).
-const CANNOT_BILL_FREE_ACCOUNTS: [&str; 4] = ["groq", "gemini", "nvidia", "cloudflare"];
+// The relays give free accounts a daily allowance and bill only bought credit (owner, 2026-12-04).
+const CANNOT_BILL_FREE_ACCOUNTS: [&str; 8] = ["groq", "gemini", "nvidia", "cloudflare", "moonmath", "apinex", "orcarouter", "infron"];
 
 pub fn bills_free_accounts(provider: &str) -> bool {
     !CANNOT_BILL_FREE_ACCOUNTS.contains(&provider)

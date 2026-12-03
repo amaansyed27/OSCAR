@@ -316,3 +316,4 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Four unofficial relays as built-in providers on a Relays shelf, out of Auto until switched on; their key names in `.env.example`.
 - Relays are in Auto Free, Efficient and Super by default (owner, 2026-12-04: they don't sell data); "Use in Auto" switches one off.
 - Models page: Find in every provider moved to the page header, the Answering/Free/All filter sits alone above the list, each provider gets its own Find, and model names get more room.
+- Relays count as unable to bill a free key, so their unpriced models are free on a free key and get checked; a new loader key takes the owner's free-account answer for the others; the Models page scrolls once, with the provider list held in view.
