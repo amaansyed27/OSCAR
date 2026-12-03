@@ -159,6 +159,9 @@ Measured on the owner's own tools (token counts only, 2026-12-03):
    - **Measure** tokens/s, first-token time and VRAM on the owner's RTX 5060 8 GB.
 11. **Later:** small local adapters take over the background jobs (next section).
 
+**Also in Hardening (owner, 2026-12-03):** the root causes behind free-limit hits and slow turns (a 74 s reply on GPT OSS 120B for a one-line message; qwen3.8-27b TPM/TPD hit with a fixed model). Slice 08 part D adds the per-turn trace log and an honest limit card. Hardening uses those traces to fix the causes.
+**Before scheduling the local-model work:** hear the owner's **ReVal**, a small-model solution he built with Codex.
+
 **Done means:** a Usage view that shows tokens per message by part and the cache hit rate, and a typical PA message under about 20K input on a cold cache.
 
 ## Draft: OSCAR's own small model with task adapters (owner, 2026-12-03)
