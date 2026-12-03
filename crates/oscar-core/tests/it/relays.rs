@@ -1,6 +1,6 @@
 //! Unofficial relays (Moonmath, Apinex, OrcaRouter, Infron) are built-in listed providers:
-//! their models come from GET /models with the generic thinking layer, their privacy is
-//! unknown, and Auto waterfalls leave them out until the owner lets one in. Picking a relay's
+//! their models come from GET /models with the generic thinking layer, and Auto waterfalls
+//! use them unless the owner switches one off. Picking a relay's
 //! model by hand always works. Against the loopback fixture standing in for Apinex.
 use crate::common::*;
 use oscar_core::{action::Action, runtime::Runtime, store::Store};
@@ -24,14 +24,14 @@ fn relay(listing: Value) -> (Fixture, std::sync::Arc<Runtime>) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_relay_is_listed_with_unknown_privacy_and_its_models_are_discovered() {
+async fn a_relay_is_listed_on_by_default_and_its_models_are_discovered() {
     let (_fixture, rt) = relay(json!({"data": [{"id": "deep/r1:free", "supported_parameters": ["reasoning"]}, {"id": "plain-chat"}]}));
     let providers = act(&rt, "cloudProviders", Value::Null).await.unwrap();
     for id in ["moonmath", "apinex", "orcarouter", "infron"] {
         let p = providers.as_array().unwrap().iter().find(|p| p["id"] == id).cloned().unwrap_or_else(|| panic!("{id} is built in"));
         assert_eq!(p["relay"], true, "{p}");
-        assert_eq!(p["in_waterfalls"], false, "off by default: {p}");
-        assert!(p["data_policy"].as_str().unwrap().starts_with("Unknown"), "{p}");
+        assert_eq!(p["in_waterfalls"], true, "on by default: {p}");
+        assert!(p["data_policy"].as_str().unwrap().contains("doesn't sell data"), "{p}");
         assert_eq!(p["protocol"], "openai");
     }
     let found = act(&rt, "discoverModels", json!({"provider": "apinex"})).await.unwrap();
@@ -44,7 +44,7 @@ async fn a_relay_is_listed_with_unknown_privacy_and_its_models_are_discovered() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn auto_waterfalls_skip_relays_until_let_in_and_a_hand_pick_always_works() {
+async fn auto_waterfalls_use_relays_unless_switched_off_and_a_hand_pick_always_works() {
     let (_fixture, rt) = relay(json!({"data": []}));
     act(&rt, "registerModel", json!({"provider": "apinex", "model": "free-x:free", "context": 32768, "output": 1000, "streaming": true, "input_price": 0, "output_price": 0})).await.unwrap();
     let used = |trace: &Value| trace["targets"].as_array().unwrap().iter().map(|t| t["model"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -57,14 +57,13 @@ async fn auto_waterfalls_skip_relays_until_let_in_and_a_hand_pick_always_works()
     };
 
     act(&rt, "setSettings", json!({"model": "auto:super"})).await.unwrap();
-    let off = used(&ask("Hello").await);
-    assert!(!off.is_empty() && !off.iter().any(|m| m.starts_with("apinex::")), "{off:?}");
-
-    act(&rt, "setRelayWaterfalls", json!({"provider": "apinex", "on": true})).await.unwrap();
-    let on = used(&ask("Hello again").await);
-    assert!(on.iter().any(|m| m == "apinex::free-x:free"), "let in: {on:?}");
+    let on = used(&ask("Hello").await);
+    assert!(on.iter().any(|m| m == "apinex::free-x:free"), "on by default: {on:?}");
 
     act(&rt, "setRelayWaterfalls", json!({"provider": "apinex", "on": false})).await.unwrap();
+    let off = used(&ask("Hello again").await);
+    assert!(!off.is_empty() && !off.iter().any(|m| m.starts_with("apinex::")), "switched off: {off:?}");
+
     act(&rt, "setSettings", json!({"model": "apinex::free-x:free"})).await.unwrap();
     let sent = act(&rt, "send", json!({"text": "Hi relay"})).await.unwrap();
     assert_eq!(sent["assistant"]["content"], "relay ok", "a hand pick works with the relay kept out of Auto: {sent}");

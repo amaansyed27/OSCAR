@@ -182,7 +182,7 @@
                   <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.label}</span>
                 {/if}
                 {#if p.relay}
-                  <label class="tog wf" title="Auto Free, Efficient and Super leave a relay out until you let it in. Picking its models by hand always works.">Use in Auto <Switch on={p.in_waterfalls} label="Let Auto waterfalls use {p.name}" change={(v) => relayIn(p, v)} /></label>
+                  <label class="tog wf" title="Auto Free, Efficient and Super use this relay while this is on. Picking its models by hand always works.">Use in Auto <Switch on={p.in_waterfalls} label="Let Auto waterfalls use {p.name}" change={(v) => relayIn(p, v)} /></label>
                 {/if}
                 <span class="mono">{p.model_count} {p.model_count === 1 ? "model" : "models"}</span>
                 {#if p.account_from_environment}<span>Account ID from your environment</span>{/if}

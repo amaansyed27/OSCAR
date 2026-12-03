@@ -33,8 +33,8 @@ export function price(m: CatalogModel): { text: string; free: boolean; known: bo
 /** A short privacy note, from the provider's published terms. */
 export function privacy(provider: Provider | undefined): { trains: boolean; text: string; label: string } {
   const policy = provider?.data_policy ?? "No policy checked.";
-  // An unofficial relay: its handling is unknown, so it's shown as a risk, never as "doesn't train".
-  if (provider?.relay) return { trains: true, text: policy, label: "Unofficial relay · may log prompts" };
+  // An unofficial relay: no published policy, but the owner says it doesn't sell data (2026-12-04).
+  if (provider?.relay) return { trains: false, text: policy, label: "Relay · doesn't sell data" };
   const trains = /improve|may use/i.test(policy);
   return { trains, text: policy, label: trains ? "May train on prompts" : "Doesn't train on prompts" };
 }

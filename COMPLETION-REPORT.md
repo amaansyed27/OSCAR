@@ -35,12 +35,12 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | e42c8f6 | Gemini thinking levels; a refused level is dropped and the turn asked again | VERIFIED-IN-APP (one free Gemini call) |
 | 63f409d | Documented levels for Cloudflare, NVIDIA, Z.ai; OpenRouter's reasoning object; Ollama's show | FIXTURE-TESTED; one free NVIDIA call |
 | 7f79eff | Generic layer for any provider: hand Thinking setting, listing fields, protocol guess confirmed by the check | FIXTURE-TESTED + screenshots |
-| (next) | Four unofficial relays (Moonmath, Apinex, OrcaRouter, Infron), Relays shelf, kept out of Auto until switched on | FIXTURE-TESTED + screenshots; NOT VERIFIED live |
+| (next) | Four unofficial relays (Moonmath, Apinex, OrcaRouter, Infron), Relays shelf, in Auto by default (owner: they don't sell data), switch off per provider | FIXTURE-TESTED + screenshots; NOT VERIFIED live |
 
 - **Order of truth for a model's levels:** the owner's Thinking setting → what the listing says → the provider's documented table → the protocol's usual field as a guess (OpenAI-compatible `reasoning_effort` low/medium/high, Anthropic `thinking` off/on, Gemini `thinkingLevel` low/medium/high).
 - **A guess is settled by the model check's existing call** (the field rides at low, or on): thought or reasoning tokens → confirmed; a quiet 200 → unconfirmed (kept, "not confirmed yet" in the model's details only); a 400 naming the field → no levels, the check asks again without it. Recorded as the model's `thinking` check.
 - **Thinking setting:** in the custom endpoint's fetched rows and "+ Add model by ID" row, and in Settings → Models (click a model's name). Automatic, None, Off·On, Low·Medium·High, Custom (names plus a field or dotted JSON path). It wins over every source and survives refusals.
-- **Relays:** built-in listed providers with keys `<NAME>_API_KEY_1/_2`; privacy "Unknown · may log prompts"; Auto Free/Efficient/Super skip them until "Use in Auto" is on in the provider's page. Owner-built waterfalls that name a relay model still use it (that's a hand pick).
+- **Relays:** built-in listed providers with keys `<NAME>_API_KEY_1/_2`; label "Relay · doesn't sell data" (owner's word, 2026-12-04, no published policy checked); Auto Free/Efficient/Super use them unless "Use in Auto" is switched off. Owner-built waterfalls that name a relay model still use it (that's a hand pick).
 
 ## Slice 08 (merged)
 

@@ -192,8 +192,8 @@ const providers: Provider[] = [
   provider("cerebras", "Cerebras", "Agreement bars training on requests.", 0),
   provider("mistral", "Mistral", "Free tier: content may be used to improve models.", 0),
   provider("anthropic", "Anthropic", "API content is not used for training by default.", 0, true),
-  { ...provider("apinex", "Apinex", "Unknown. An unofficial relay; it may log prompts.", 0), relay: true, in_waterfalls: false },
-  { ...provider("infron", "Infron (OneRouter)", "Unknown. An unofficial relay; it may log prompts.", 0), relay: true, in_waterfalls: false },
+  { ...provider("apinex", "Apinex", "Unofficial relay. The owner says it doesn't sell data.", 0), relay: true, in_waterfalls: true },
+  { ...provider("infron", "Infron (OneRouter)", "Unofficial relay. The owner says it doesn't sell data.", 0), relay: true, in_waterfalls: true },
 ];
 // One Groq key answered a moment ago (its dot breathes); another is resting for five minutes.
 if (scene !== "nokey") {

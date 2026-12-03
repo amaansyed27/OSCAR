@@ -478,7 +478,7 @@
     "enabled": true,
     "kind": "inference",
     "relay": true,
-    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "notes": "Unofficial relay reselling other providers' models. The owner says it doesn't sell data. In waterfalls unless switched off.",
     "documentation_checked": "2026-12-03"
   },
   {
@@ -492,7 +492,7 @@
     "enabled": true,
     "kind": "inference",
     "relay": true,
-    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "notes": "Unofficial relay reselling other providers' models. The owner says it doesn't sell data. In waterfalls unless switched off.",
     "documentation_checked": "2026-12-03"
   },
   {
@@ -506,7 +506,7 @@
     "enabled": true,
     "kind": "inference",
     "relay": true,
-    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "notes": "Unofficial relay reselling other providers' models. The owner says it doesn't sell data. In waterfalls unless switched off.",
     "documentation_checked": "2026-12-03"
   },
   {
@@ -520,7 +520,7 @@
     "enabled": true,
     "kind": "inference",
     "relay": true,
-    "notes": "Unofficial relay reselling other providers' models. Its data handling is unknown; it may log prompts. Off for waterfalls unless switched on.",
+    "notes": "Unofficial relay reselling other providers' models. The owner says it doesn't sell data. In waterfalls unless switched off.",
     "documentation_checked": "2026-12-03"
   }
 ]
