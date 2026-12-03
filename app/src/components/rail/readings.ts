@@ -23,18 +23,15 @@ export function talkWhen(stamp: string, now = new Date()): string {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-/** The main chat: what OSCAR is doing now, else when the owner last talked to it. */
+/** The main chat: what OSCAR is doing now, else nothing (no times in the sidebar). */
 export function homeReading(): string {
-  if (app.busy && (app.streamChat ?? app.chat) === 0) return app.narration;
-  const last = app.chat === 0 ? app.rows.findLast((r) => r.role === "user") : undefined;
-  return last ? talkWhen(last.created) : app.chat === 0 ? "Say hello" : "Home";
+  return app.busy && (app.streamChat ?? app.chat) === 0 ? app.narration : "";
 }
 
-/** A project's one live reading: working, a reply waiting, else when it was last used. */
+/** A project's live reading: working, or a reply waiting; else nothing. */
 export function projectReading(p: Project): string {
   if (app.streamProject === p.id && app.busy) return "working…";
-  if (p.unread) return "new reply";
-  return p.last ? talkWhen(p.last) : "new";
+  return p.unread ? "new reply" : "";
 }
 /** Something is happening in it: its moon pulses. */
 export const lively = (p: Project) => p.unread || (app.streamProject === p.id && app.busy);

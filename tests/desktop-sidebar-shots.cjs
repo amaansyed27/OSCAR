@@ -47,15 +47,45 @@ fs.mkdirSync(out, { recursive: true });
         await page.waitForTimeout(400);
         assert.equal(await page.locator(".rail h6").count(), 0);
         assert.ok(!/none yet/.test(await page.locator(".rail").innerText()));
+        assert.ok(!/\d{1,2}:\d{2}|Yesterday/.test(await page.locator(".rail .talk").innerText()), "no times in the top part");
         await shot(`q01-home-${theme}`);
       });
-      await check(`${theme}: open a project, its chats on the thread, the lens on a chat`, async () => {
+      await check(`${theme}: open a project, its chats on the thread, the open chat marked by its text alone`, async () => {
         const proj = page.locator(".rail .item.proj", { hasText: "Thesis" });
         if ((await proj.getAttribute("aria-expanded")) !== "true") await proj.click();
-        await page.locator(".rail .project.open .item.chat", { hasText: "Chapter 2 outline" }).click();
+        const chat = page.locator(".rail .project.open .item.chat", { hasText: "Chapter 2 outline" });
+        await chat.click();
         await page.mouse.move(700, 300);
         await page.waitForTimeout(500);
+        const look = await chat.evaluate((e) => {
+          const s = getComputedStyle(e);
+          return { bg: s.backgroundColor, img: s.backgroundImage, weight: s.fontWeight, current: e.getAttribute("aria-current") };
+        });
+        assert.equal(look.current, "page");
+        assert.ok(/rgba\(0, 0, 0, 0\)|transparent/.test(look.bg) && look.img === "none" && look.weight === "400", JSON.stringify(look));
+        assert.equal(await page.locator(".rail .lens").count(), 0);
+        const filled = (name) => page.locator(".rail .item.proj", { hasText: name }).locator(".moon").evaluate((e) => getComputedStyle(e, "::before").transform);
+        assert.notEqual(await filled("Thesis"), "matrix(0, 0, 0, 0, 0, 0)", "an open project's moon is filled");
+        assert.equal(await filled("Website"), "matrix(0, 0, 0, 0, 0, 0)", "a folded project's moon is empty");
         await shot(`q02-project-${theme}`);
+      });
+      await check(`${theme}: the Projects header folds the section, by keyboard too, and it's remembered`, async () => {
+        const head = page.locator(".rail .shelf-head");
+        await head.focus();
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(350);
+        assert.equal(await head.getAttribute("aria-expanded"), "false");
+        assert.equal(await page.locator(".rail .item.proj").first().isVisible(), false);
+        await shot(`q05-projects-folded-${theme}`);
+        await page.reload();
+        await page.locator(".rail.wide").waitFor();
+        assert.equal(await page.locator(".rail .shelf-head").getAttribute("aria-expanded"), "false", "remembered");
+        await page.locator(".rail .shelf-head").click();
+        await page.waitForTimeout(350);
+        assert.equal(await page.locator(".rail .item.proj").first().isVisible(), true);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        assert.equal(await page.locator(".rail .shelf").evaluate((e) => getComputedStyle(e).transitionDuration), "0s", "still under reduced motion");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
       });
       await check(`${theme}: the dock grows the hovered place and names it`, async () => {
         const made = page.locator('.dock .spot[data-place="Memories"]');

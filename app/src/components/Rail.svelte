@@ -1,14 +1,13 @@
 <!--
   The sidebar, "Quiet". At the top the Orb and OSCAR, with search and a new chat. Then home,
   and Projects: each folds open and shut (OSCAR remembers which), its moon in its own colour
-  fills as it opens, and its chats hang one after another on a thread in that colour. The
-  selection is a soft terracotta lens that springs to the open row. Made, Memories, Automations
+  fills as it opens, and its chats hang one after another on a thread in that colour. Projects
+  as a whole folds too. The open row is marked by its text alone. Made, Memories, Automations
   and Orbit sit in a dock on a gentle arc: the one under the pointer (or focus) grows and names
   itself, its neighbours grow a little, the rest blur back. Usage and settings at the foot.
   Folded (unpinned, or a narrow window) it keeps the Orb, the project moons and the icons.
 -->
 <script lang="ts">
-  import { tick } from "svelte";
   import { app } from "../lib/state.svelte";
   import type { Chat, Project } from "../lib/types";
   import Icon from "./Icon.svelte";
@@ -16,7 +15,7 @@
   import Meter from "./rail/Meter.svelte";
   import QuickSwitch from "./rail/QuickSwitch.svelte";
   import RowMenu, { type MenuRow } from "./rail/RowMenu.svelte";
-  import { places, goHome, atHome, inProject, homeReading, projectReading, lively, tint, talkWhen, chatTitle, chatMenu, projectMenu, type Place } from "./rail/readings";
+  import { places, goHome, atHome, inProject, homeReading, projectReading, lively, tint, chatTitle, chatMenu, projectMenu, type Place } from "./rail/readings";
 
   const SHOWN = 5;
   let hovered = $state(false);
@@ -108,7 +107,7 @@
   // Arrow keys walk the rows; Enter opens one (a button does that itself).
   function walk(e: KeyboardEvent) {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[data-walk]")].filter((r) => r.offsetHeight > 4);
+    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[data-walk]")].filter((r) => r.offsetHeight > 4 && getComputedStyle(r).visibility !== "hidden");
     const at = rows.indexOf(document.activeElement as HTMLElement);
     rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
     e.preventDefault();
@@ -123,26 +122,24 @@
   }
   const newChat = () => open(() => app.projectsDo("newChat", app.page === "conversation" ? app.project : null));
 
-  // The lens: it sits under the open row and springs to the next one.
-  let list = $state<HTMLElement>();
-  let lens = $state({ y: 0, h: 0, on: false, still: true });
-  function aim(still = false) {
-    const on = [...(list?.querySelectorAll<HTMLElement>('[aria-current="page"]') ?? [])].find((r) => r.offsetHeight > 4);
-    if (!list || !on) return void (lens.on = false);
-    const a = list.getBoundingClientRect(), b = on.getBoundingClientRect();
-    lens = { y: b.top - a.top + list.scrollTop, h: b.height, on: b.height > 4, still: still || !lens.on };
+  // The Projects section folds as a whole too; remembered across restarts.
+  const SHELF = "oscar.projects";
+  let shelf = $state(readShelf());
+  function readShelf(): boolean {
+    try {
+      return localStorage.getItem(SHELF) !== "folded";
+    } catch {
+      return true;
+    }
   }
-  $effect(() => {
-    void [app.page, app.chat, app.project, app.projects, app.chatsOf, fold, all, wide];
-    void tick().then(() => aim());
-  });
-  // Folding moves rows while it animates: follow them.
-  $effect(() => {
-    if (!list) return;
-    const r = new ResizeObserver(() => aim(true));
-    for (const el of list.children) r.observe(el);
-    return () => r.disconnect();
-  });
+  function toggleShelf(to = !shelf) {
+    shelf = to;
+    try {
+      localStorage.setItem(SHELF, shelf ? "open" : "folded");
+    } catch {
+      /* the choice just won't be remembered */
+    }
+  }
 
   // The dock: four places on an arc. `near` is the one under the pointer or focus.
   let near = $state<number | null>(null);
@@ -164,7 +161,6 @@
   {:else}
     <button class="item chat" data-walk data-chat={c.id} aria-current={hereChat(c) ? "page" : undefined} onclick={() => open(() => app.openChat(c.id))} oncontextmenu={(e) => chatMenuAt(e, c)}>
       <span class="label">{chatTitle(c)}</span>
-      <span class="reading">{c.last ? talkWhen(c.last) : "new"}</span>
     </button>
   {/if}
 {/snippet}
@@ -177,7 +173,7 @@
   {/if}
 {/snippet}
 
-<svelte:window onkeydown={keys} bind:innerWidth={width} onresize={() => aim(true)} />
+<svelte:window onkeydown={keys} bind:innerWidth={width} />
 <div class="slot" class:pinned={app.railPinned && !narrow}>
   <nav class="rail" class:wide class:floating={wide && !(app.railPinned && !narrow)} aria-label="Main" onmouseenter={() => (hovered = true)} onmouseleave={() => !naming && !renaming && !menu && (hovered = false)}>
     {#if wide}
@@ -190,20 +186,20 @@
         <button class="tool compose" onclick={newChat} title="New chat" aria-label="New chat"><Icon name="compose" size={16} /></button>
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <div class="talk" role="group" aria-label="Talk" onkeydown={walk} bind:this={list}>
-        <i class="lens" class:on={lens.on} class:still={lens.still} style:transform="translateY({lens.y}px)" style:height="{lens.h}px" aria-hidden="true"></i>
+      <div class="talk" role="group" aria-label="Talk" onkeydown={walk}>
         <div class="home-group">
           <button class="item home" data-walk aria-current={atHome() ? "page" : undefined} onclick={() => open(goHome)}>
             <span class="mark"><Orb size={15} /></span>
             <span class="label">OSCAR</span>
-            <span class="reading">{homeReading()}</span>
+            {#if homeReading()}<span class="reading">{homeReading()}</span>{/if}
           </button>
           {#if chatsOf(0).length}<div class="thread" style:--c="var(--ink-4)">{@render chatList(0)}</div>{/if}
         </div>
         <div class="section">
-          <span>Projects</span>
-          <button class="item new" onclick={() => ((name = ""), (naming = true))} title="New project" aria-label="New project"><Icon name="plus" size={14} /></button>
+          <button class="shelf-head" data-walk aria-expanded={shelf} onclick={() => toggleShelf()}><span>Projects</span><Icon name="chevron" size={12} /></button>
+          <button class="item new" onclick={() => ((name = ""), (naming = true), toggleShelf(true))} title="New project" aria-label="New project"><Icon name="plus" size={14} /></button>
         </div>
+        <div class="shelf" class:open={shelf}><div class="shelf-in">
         {#if naming}
           <input class="rename" use:focus bind:value={name} placeholder="Name the project" aria-label="New project name" onkeydown={(e) => (e.key === "Enter" ? create() : e.key === "Escape" && (naming = false))} onblur={() => (naming = false)} />
         {/if}
@@ -215,13 +211,14 @@
               <button class="item proj" data-walk data-project={p.id} aria-expanded={isOpen(p)} aria-current={inProject(p.id) && !isOpen(p) ? "page" : undefined} onclick={() => toggle(p)} oncontextmenu={(e) => projectMenuAt(e, p)}>
                 <i class="dot moon" class:lively={lively(p)}></i>
                 <span class="label">{p.name}</span>
-                <span class="reading" class:live={lively(p)}>{projectReading(p)}</span>
+                {#if projectReading(p)}<span class="reading" class:live={lively(p)}>{projectReading(p)}</span>{/if}
               </button>
               <button class="newchat" onclick={() => open(() => app.projectsDo("newChat", p.id))} title="New chat in {p.name}" aria-label="New chat in {p.name}"><Icon name="plus" size={14} /></button>
             {/if}
             <div class="kids"><div class="thread">{@render chatList(p.id)}</div></div>
           </div>
         {/each}
+        </div></div>
       </div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="dock" role="toolbar" aria-label="Places" tabindex="-1" onkeydown={dockKeys} onmouseleave={() => (near = null)}>
@@ -289,19 +286,11 @@
   /* The list scrolls on its own; the dock and foot stay put. */
   .talk { position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; gap: 1px; padding: 0 10px 8px; overflow-y: auto; scrollbar-width: thin; }
   .rail.wide :global(.item) { height: 34px; }
-  .talk > :not(.lens) { position: relative; z-index: 1; }
   .talk :global(.item), .talk :global(.item:hover), .talk :global(.item[aria-current="page"]) { background: none; }
   .talk .item:hover .label { transform: translateX(3px); color: var(--ink); }
   .talk .label { transition: transform var(--mid) var(--spring), color var(--fast) var(--ease); }
-
-  /* The lens: soft terracotta that fades to the right, with the Orb's small crescent. */
-  .lens { position: absolute; z-index: 0; left: 10px; right: 10px; top: 0; border-radius: 999px 12px 12px 999px; pointer-events: none; opacity: 0;
-    background: linear-gradient(90deg, var(--accent-soft), transparent 92%);
-    transition: transform var(--mid) var(--spring), height var(--mid) var(--spring), opacity var(--fast) var(--ease); }
-  .lens.on { opacity: 1; }
-  .lens.still { transition: opacity var(--fast) var(--ease); }
-  .lens::before { content: ""; position: absolute; left: 4px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent-fill); box-shadow: inset 2px -1px 0 0 var(--paper); }
-  .talk :global(.item[aria-current="page"]) { color: var(--ink); }
+  /* The open row is marked by its text alone: full ink, normal weight. Others stay ink-2. */
+  .talk :global(.item[aria-current="page"]) { color: var(--ink); font-weight: 400; }
 
   .home-group { display: flex; flex-direction: column; gap: 1px; }
   .home { grid-template-columns: 20px minmax(0, 1fr) auto; }
@@ -310,6 +299,18 @@
   .section .new { margin-left: auto; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); transition: transform var(--mid) var(--spring), color var(--fast) var(--ease); }
   .section .new:hover { color: var(--ink); transform: rotate(90deg); }
   .talk .section :global(.item.new) { height: 26px; }
+  /* The Projects header folds the whole section. */
+  .shelf-head { display: flex; align-items: center; gap: 6px; height: 26px; margin-left: -6px; padding: 0 6px; border-radius: 7px; color: inherit; letter-spacing: inherit; }
+  .shelf-head:hover { color: var(--ink); }
+  .shelf-head:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: -2px; }
+  .shelf-head :global(svg) { opacity: .7; transform: rotate(0deg); transition: transform var(--mid) var(--spring); }
+  .shelf-head[aria-expanded="true"] :global(svg) { transform: rotate(90deg); }
+  .shelf { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--mid) var(--ease), visibility 0s linear var(--mid); visibility: hidden; }
+  .shelf.open { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--mid) var(--ease); }
+  .shelf-in { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1px; }
+  /* Folded chats can't be reached by Tab or the arrows. */
+  .kids { visibility: hidden; transition: grid-template-rows var(--mid) var(--ease), visibility 0s linear var(--mid); }
+  .project.open > .kids { visibility: visible; transition: grid-template-rows var(--mid) var(--ease); }
 
   /* A project: its moon fills as it opens; its chats hang on a thread in its colour. */
   .project { position: relative; display: flex; flex-direction: column; margin-top: 2px; }
@@ -318,15 +319,15 @@
   .proj .reading.live { color: var(--accent); }
   .moon { position: relative; justify-self: center; display: block; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--c); transition: transform var(--mid) var(--spring); }
   .moon::before { content: ""; position: absolute; inset: 1.5px; border-radius: 50%; background: var(--c); transform: scale(0); transition: transform var(--mid) var(--spring); }
-  .open .moon::before { transform: scale(1); }
+  .project.open .moon::before { transform: scale(1); }
   .proj:hover .moon { transform: scale(1.15); }
   .kids { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--mid) var(--ease); }
-  .open > .kids { grid-template-rows: 1fr; }
+  .project.open > .kids { grid-template-rows: 1fr; }
   .kids > .thread { overflow: hidden; min-height: 0; }
   .thread { position: relative; display: flex; flex-direction: column; gap: 1px; }
   .thread::before { content: ""; position: absolute; left: 19.5px; top: 2px; bottom: 10px; width: 1px; background: linear-gradient(var(--c), transparent); opacity: .55; }
   .chat { grid-template-columns: minmax(0, 1fr) auto; padding-left: 34px; font-size: 14px; color: var(--ink-2); opacity: 0; transform: translateY(-4px); transition: opacity var(--mid) var(--ease), transform var(--mid) var(--spring); }
-  .home-group .chat, .open .chat { opacity: 1; transform: none; }
+  .home-group .chat, .project.open .chat { opacity: 1; transform: none; }
   .rail.wide .chat { height: 32px; }
   .chat .label { overflow: hidden; text-overflow: ellipsis; }
   .more .label { color: var(--ink-3); font-size: 12.5px; }
@@ -384,7 +385,7 @@
     .rail:not(.wide) { width: 52px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .slot, .rail, .newchat, .lens, .kids, .chat, .moon, .moon::before, .label, .tool, .spot, .section .new { transition: none; }
+    .slot, .rail, .newchat, .kids, .project.open > .kids, .shelf, .shelf.open, .shelf-head :global(svg), .chat, .moon, .moon::before, .label, .tool, .spot, .section .new { transition: none; }
     .lively::after { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
     .spot { transform: translateY(var(--y)); }
     .spot.back { filter: none; opacity: 1; }

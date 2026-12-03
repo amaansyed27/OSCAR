@@ -100,7 +100,7 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
       await unfold("Thesis");
       await project("Thesis").locator(".item.chat").first().click();
       await park();
-      await until("read", async () => (await row.locator(".reading").innerText()) !== "new reply");
+      await until("read", async () => (await row.locator(".reading").count()) === 0);
       assert.ok((await project("Thesis").locator(".item.chat").first().innerText()).length > 3, "the chat is named by its talk");
     });
 
@@ -146,11 +146,17 @@ const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
     await check("arrow keys walk the rows under Talk", async () => {
       await page.locator(".rail .talk .item.home").focus();
       await page.keyboard.press("ArrowDown");
-      const at = () => page.evaluate(() => [...document.querySelectorAll(".rail .talk [data-walk]")].indexOf(document.activeElement));
-      assert.equal(await at(), 1);
+      // Only rows you can see are walked; folded chats are skipped.
+      const walk = () =>
+        page.evaluate(() => {
+          const rows = [...document.querySelectorAll(".rail .talk [data-walk]")].filter((r) => r.offsetHeight > 4 && getComputedStyle(r).visibility !== "hidden");
+          return { at: rows.indexOf(document.activeElement), n: rows.length };
+        });
+      assert.equal((await walk()).at, 1);
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("ArrowUp");
-      assert.equal(await at(), await page.locator(".rail .talk [data-walk]").count() - 1);
+      const w = await walk();
+      assert.equal(w.at, w.n - 1);
       await shot("08-focus-light");
       await page.keyboard.press("Escape");
     });
