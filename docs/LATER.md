@@ -164,6 +164,20 @@ Measured on the owner's own tools (token counts only, 2026-12-03):
 
 **Done means:** a Usage view that shows tokens per message by part and the cache hit rate, and a typical PA message under about 20K input on a cold cache.
 
+## Slice 12 Hardening: provider and model management (owner, 2026-12-04)
+
+The owner calls it "a bit of a mess". On the night of 12-03/04, fixes piled up one after another and each one broke the next thing. Rework it as one design instead of more patches:
+
+- **One state model per model:** on/off (the owner's choice), free or paid here, checked, answering, failing (and why), resting. Every screen reads the same state, so a switch never contradicts the section it sits in.
+- **Error classification:** what counts as key-level, model-level or billing-level, per provider. A model-scoped 403 once set a whole relay key aside for 30 days. Use a table of real error wordings, with fixtures.
+- **Free vs paid:** one rule per provider: the listed price, the owner's "Never bills my free key", and name markers (`:free`, `free/`). Relays mix free and paid models.
+- **Bulk actions:** switch-all, restore picks and undo. Record changes to `enabled` so a lost set of picks can be recovered (12-04: everything switched off, no log, picks partly restored from a 12-03 backup).
+- **Checks:** what gets checked, when, and how it explains a skip. A reasoned per-provider schedule instead of "Check again" at three levels.
+- **Large catalogs:** relays list 400+ models. Search, state filters and sorting that stay quick, and a sensible default set switched on.
+- **Tests:** a realistic mock (hundreds of models, every check outcome) and a desktop test of the Models and Providers pages on a copy of real data, run before any merge that touches them.
+
+**Done means:** the owner can add a relay key, see within one check which of its models work on his free key, switch a set on or off without surprises, and nothing parks a good key.
+
 ## Draft: OSCAR's own small model with task adapters (owner, 2026-12-03)
 **Status: DRAFT for discussion. Nothing is decided.** The owner and the planner will write the spec sheet together first. Model facts below were checked on 2026-12-03 and must be checked again when this is scheduled.
 
