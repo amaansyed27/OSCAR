@@ -24,6 +24,9 @@ pub struct ProviderSummary {
     pub bills_free_accounts: bool,
     /// The account ID comes from the loader (CLOUDFLARE_ACCOUNT_ID); its value isn't sent.
     pub account_from_environment: bool,
+    /// Dev builds only: the key slot this run uses here, and whether it fell back to key 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_slot: Option<serde_json::Value>,
 }
 
 /// Read from the providers' own pages on 2026-11-26, unless marked otherwise.
@@ -160,6 +163,12 @@ impl Platform {
                         && provider.account.is_empty()
                         && !self.with_environment(provider.clone()).account.is_empty(),
                     data_policy: data_policy(&provider.id),
+                    key_slot: match self.key_slot() {
+                        Some(n) => self
+                            .slot_key(&provider.id, n)?
+                            .map(|(_, fell_back)| json!({"wanted": n, "using": if fell_back { 1 } else { n }})),
+                        None => None,
+                    },
                     bills_free_accounts: super::routing::bills_free_accounts(&provider.id),
                     credentials: self.credentials(&provider.id)?,
                     model_count: self.store().number(

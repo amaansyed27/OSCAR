@@ -113,6 +113,8 @@ async fn main() -> anyhow::Result<()> {
         println!("{out}");
         return Ok(());
     }
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &file, |_| {})?;
     rt.act(Action::decode(
         "credentialAction",

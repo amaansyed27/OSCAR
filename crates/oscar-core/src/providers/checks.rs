@@ -311,8 +311,8 @@ impl Platform {
                 continue;
             }
             let mut keys = self.credentials(&provider.id)?;
-            if self.key_one_only() {
-                let one = self.slot_one(&provider.id)?;
+            if self.key_slot().is_some() {
+                let one = self.key_in_use(&provider.id)?;
                 keys.retain(|k| Some(&k.id) == one.as_ref());
             }
             if keys.is_empty() {

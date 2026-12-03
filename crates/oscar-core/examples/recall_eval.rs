@@ -336,6 +336,8 @@ async fn main() -> anyhow::Result<()> {
         .ancestors()
         .nth(2)
         .unwrap();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(root, &file, |_| {})?;
     let free = json!({"id":"environment","free_account":true});
     rt.act(Action::decode("credentialAction", free)?).await?;

@@ -254,12 +254,12 @@ impl Platform {
                 updated + window as i64 > chrono::Utc::now().timestamp()
             })
     }
-    /// Key 1's use of each enabled chat model against its limits: requests and tokens per
+    /// The key in use's (key 1, or this dev run's slot) use of each enabled chat model against its limits: requests and tokens per
     /// minute and per day. A limit comes from the provider's headers, else the published
     /// table, else it is "not published" (null). Use is the provider's own count where its
     /// headers give one, else OSCAR's ledger.
     pub fn limits(&self, provider: &str) -> Result<Value> {
-        let key = match self.slot_one(provider)? {
+        let key = match self.key_in_use(provider)? {
             Some(k) => k,
             None => match self.credentials(provider)?.into_iter().next() {
                 Some(k) => k.id,

@@ -428,6 +428,8 @@ export interface Provider {
   bills_free_accounts: boolean;
   /** Cloudflare's account ID comes from CLOUDFLARE_ACCOUNT_ID through the loader; the value isn't sent. */
   account_from_environment?: boolean;
+  /** Dev builds only: the key slot this run uses here; `using` 1 when there's no key `wanted`. */
+  key_slot?: { wanted: number; using: number };
 }
 
 export interface Memory {

@@ -112,7 +112,9 @@
     [tally.wait && `${tally.wait} resting`, tally.bad && `${tally.bad} refused`, tally.off && `${tally.off} off`, tally.new && `${tally.new} not used yet`].filter(Boolean).join(" · ") || "All answering",
   );
   const working = (x: Provider) => x.credentials.filter((c) => health(c).tone === "ok").length;
-  const sub = (x: Provider) => (x.credentials.length ? `${working(x)} of ${x.credentials.length} working` : `No key · ${x.model_count} ${x.model_count === 1 ? "model" : "models"}`);
+  // Dev builds use one key slot; only a fallback is worth a word.
+  const keySlot = (x: Provider) => (x.key_slot && x.key_slot.using !== x.key_slot.wanted ? ` · Using key ${x.key_slot.using}, no key ${x.key_slot.wanted}` : "");
+  const sub = (x: Provider) => (x.credentials.length ? `${working(x)} of ${x.credentials.length} working${keySlot(x)}` : `No key · ${x.model_count} ${x.model_count === 1 ? "model" : "models"}`);
   async function remove(x: Provider) {
     await app.call("removeProvider", x.id).catch((e) => (message = { provider: x.id, text: (e as Error).message, ok: false }));
     deleting = null;

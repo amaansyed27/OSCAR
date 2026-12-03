@@ -37,6 +37,36 @@ fn fingerprint(secret: &str) -> String {
 fn is_environment(source: &str) -> bool {
     source.starts_with("environment:")
 }
+/// Dev-only key slots. Debug builds use one numbered key of each provider: 2 by default (the
+/// owner's `npm start`), 1 when a test harness or builder run sets `OSCAR_KEY_SLOT=1`; "0" or
+/// "all" uses every key. Release builds ignore the variable: every key, as normal.
+pub fn slot_setting(value: Option<&str>, debug: bool) -> Option<usize> {
+    if !debug {
+        return None;
+    }
+    match value.map(str::trim) {
+        None | Some("") => Some(2),
+        Some("0") | Some("all") => None,
+        // Anything unreadable means the safe slot: the builder's.
+        Some(v) => Some(v.parse::<usize>().ok().filter(|n| *n >= 1).unwrap_or(1)),
+    }
+}
+/// Key `n` among (id, source) rows: `<ENV>_n` (key 1 also the bare `<ENV>` or the first
+/// saved), else the n-th key saved in Settings. A missing key 2+ falls back to key 1
+/// (the bool says so).
+fn slot_of(env: &str, rows: &[(String, String)], n: usize) -> Option<(String, bool)> {
+    if n <= 1 {
+        return slot_one_of(env, rows).map(|id| (id, false));
+    }
+    let named = (!env.is_empty())
+        .then(|| rows.iter().find(|(_, s)| *s == format!("environment:{env}_{n}")))
+        .flatten();
+    let saved = || rows.iter().filter(|(_, s)| !s.starts_with("environment:")).nth(n - 1);
+    match named.or_else(saved) {
+        Some((id, _)) => Some((id.clone(), false)),
+        None => slot_one_of(env, rows).map(|id| (id, true)),
+    }
+}
 /// Key 1 among (id, source) rows in the order they were added.
 fn slot_one_of(env: &str, rows: &[(String, String)]) -> Option<String> {
     let named = |name: String| rows.iter().find(|(_, s)| *s == format!("environment:{name}"));
@@ -49,7 +79,28 @@ fn slot_one_of(env: &str, rows: &[(String, String)]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::slot_one_of;
+    use super::{slot_of, slot_one_of, slot_setting};
+    #[test]
+    fn key_slots_are_dev_only() {
+        assert_eq!(slot_setting(None, true), Some(2), "npm start uses key 2");
+        assert_eq!(slot_setting(Some("1"), true), Some(1));
+        assert_eq!(slot_setting(Some("all"), true), None);
+        assert_eq!(slot_setting(Some("nonsense"), true), Some(1));
+        for v in [None, Some("1"), Some("2"), Some("0")] {
+            assert_eq!(slot_setting(v, false), None, "a release build ignores {v:?}");
+        }
+    }
+    #[test]
+    fn slot_two_falls_back_to_key_one() {
+        let rows = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let r = rows(&[("g:K_1", "environment:K_1"), ("g:K_2", "environment:K_2")]);
+        assert_eq!(slot_of("K", &r, 1), Some(("g:K_1".into(), false)));
+        assert_eq!(slot_of("K", &r, 2), Some(("g:K_2".into(), false)));
+        let r = rows(&[("g:K_1", "environment:K_1")]);
+        assert_eq!(slot_of("K", &r, 2), Some(("g:K_1".into(), true)));
+        let r = rows(&[("u1", "settings"), ("u2", "settings")]);
+        assert_eq!(slot_of("K", &r, 2), Some(("u2".into(), false)));
+    }
     #[test]
     fn key_one_is_the_numbered_one_then_the_bare_one_then_the_first() {
         let rows = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
@@ -130,16 +181,17 @@ impl Platform {
         if self.provider(provider).is_ok_and(|p| p.auth == Auth::None) {
             return Ok(("anonymous".into(), String::new()));
         }
-        // Testing touches key 1 only; keys 2+ are the owner's own. No falling through.
-        let pinned = if self.key_one_only() {
-            let Some(one) = self.slot_one(provider)? else {
-                return Err(anyhow!("No key 1 is set for this provider."));
+        // Dev builds use one key slot (tests key 1, the owner's app key 2). No falling through.
+        let pinned = if let Some(n) = self.key_slot() {
+            let Some((one, fell_back)) = self.slot_key(provider, n)? else {
+                return Err(anyhow!("No key {n} or key 1 is set for this provider."));
             };
+            let used = if fell_back { 1 } else { n };
             if preferred.is_some_and(|p| p != one) {
-                return Err(anyhow!("Testing uses key 1 only, so this route's other key is not used."));
+                return Err(anyhow!("This run uses key {used} only, so this route's other key is not used."));
             }
             if let Some(why) = self.unavailable(&one, model.unwrap_or(ANY_MODEL))? {
-                return Err(anyhow!("Key 1 for this provider is {why}. Testing uses key 1 only, so keys 2 and up are not tried."));
+                return Err(anyhow!("Key {used} for this provider is {why}. This run uses key {used} only, so other keys are not tried."));
             }
             Some(one)
         } else {
@@ -171,13 +223,25 @@ impl Platform {
         }
         Err(anyhow!("No enabled credential is available for this provider. Check its keys in Settings → Providers and keys; a key may be resting after a limit."))
     }
-    /// Whether only key 1 of each provider may be used. On by default in debug builds,
-    /// which is where the owner tests; `OSCAR_KEY_ONE_ONLY=0` or `=1` in the loader decides.
-    pub fn key_one_only(&self) -> bool {
-        match self.env.get("OSCAR_KEY_ONE_ONLY").map(|v| v.trim()) {
-            Some("0") | Some("false") => false,
-            Some(_) => true,
-            None => cfg!(debug_assertions),
+    /// The one key slot this run may use (see `slot_setting`); None in release builds.
+    pub fn key_slot(&self) -> Option<usize> {
+        slot_setting(self.env.get("OSCAR_KEY_SLOT").map(String::as_str), cfg!(debug_assertions))
+    }
+    /// A provider's key in slot `n` and whether it fell back to key 1 (no key `n`).
+    pub fn slot_key(&self, provider: &str, n: usize) -> Result<Option<(String, bool)>> {
+        let env = self.provider(provider).map(|p| p.env).unwrap_or_default();
+        let rows: Vec<(String, String)> = self.store().rows(
+            "SELECT id,source FROM cloud_credentials WHERE provider=? ORDER BY rowid",
+            [provider],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(slot_of(&env, &rows, n))
+    }
+    /// The key this run uses for a provider: its slot's key in dev builds, else key 1.
+    pub fn key_in_use(&self, provider: &str) -> Result<Option<String>> {
+        match self.key_slot() {
+            Some(n) => Ok(self.slot_key(provider, n)?.map(|(id, _)| id)),
+            None => self.slot_one(provider),
         }
     }
     /// A provider's key 1: `<ENV>_1`, else the bare `<ENV>`, else the first key saved.

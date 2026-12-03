@@ -59,6 +59,8 @@ async fn what_each_provider_reports_about_usage() {
         .nth(2)
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &dir.path().join("oscar.sqlite"), |_| {}).unwrap();
     rt.act(
         Action::decode(
@@ -258,6 +260,8 @@ async fn which_openrouter_slot_answers() {
         .nth(2)
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &dir.path().join("oscar.sqlite"), |_| {}).unwrap();
     let provider = rt.platform.provider("openrouter").unwrap();
     // Listing models is free and does not check the key.
@@ -321,6 +325,8 @@ async fn which_openrouter_slot_answers_a_turn() {
         .nth(2)
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &dir.path().join("oscar.sqlite"), |_| {}).unwrap();
     let act = |name: &str, arg: Value| Action::decode(name, arg).unwrap();
     rt.act(act(
@@ -389,6 +395,8 @@ async fn usage_bars_match_what_the_providers_report() {
         .unwrap();
     let data = std::path::PathBuf::from(std::env::var("PROBE_DATA").expect("PROBE_DATA folder"));
     std::fs::create_dir_all(&data).unwrap();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &data.join("oscar.sqlite"), |_| {}).unwrap();
     let act = |name: &str, arg: Value| Action::decode(name, arg).unwrap();
     rt.act(act(

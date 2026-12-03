@@ -76,6 +76,8 @@ fn main() -> anyhow::Result<()> {
         };
         println!("{key} parses: {parses}");
     }
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let p = Platform::new(dir.path(), Arc::new(Mutex::new(s)))?;
     println!("providers parse: {}", p.providers()?.len());
     println!("models parse: {}", p.models(None)?.len());

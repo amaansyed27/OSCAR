@@ -14,6 +14,8 @@ use std::path::PathBuf;
 async fn a_chat_reads_a_page_by_its_address_through_search() {
     let data = PathBuf::from(std::env::var("OSCAR_LIVE_DATA").expect("set OSCAR_LIVE_DATA"));
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(&root, &data.join("oscar.sqlite"), |_| {}).unwrap();
     let sent = rt
         .send(SendMessage {

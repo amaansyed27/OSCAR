@@ -41,6 +41,8 @@ const SERVERS: [&str; 5] = ["gmail", "drive", "calendar", "tasks", "contacts"];
 #[tokio::test]
 #[ignore]
 async fn google_tools_as_served() {
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(&root(), &data().join("oscar.sqlite"), |_| {}).unwrap();
     rt.start_mcp().await;
     ready(&rt, &SERVERS).await;
@@ -163,6 +165,8 @@ async fn live_with(sends: &'static str) -> Live {
     let asked = Arc::new(Mutex::new(vec![]));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
     let seen = asked.clone();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(&root(), &data().join("oscar.sqlite"), move |e| {
         let v = serde_json::to_value(&e).unwrap();
         if v["type"] == "approval" {
@@ -362,6 +366,8 @@ async fn google_live_read_the_reply() {
     let asked = Arc::new(Mutex::new(vec![]));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
     let seen = asked.clone();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(&root(), &data().join("oscar.sqlite"), move |e| {
         let v = serde_json::to_value(&e).unwrap();
         if v["type"] == "approval" {

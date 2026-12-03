@@ -11,6 +11,8 @@ use std::{collections::BTreeMap, path::Path, time::Duration};
 async fn where_groq_streams_its_thinking() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
     let dir = tempfile::tempdir().unwrap();
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &dir.path().join("oscar.sqlite"), |_| {}).unwrap();
     rt.act(Action::decode("credentialAction", json!({"id": "environment", "free_account": true})).unwrap())
         .await

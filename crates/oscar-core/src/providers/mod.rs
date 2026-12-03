@@ -292,5 +292,9 @@ pub fn environment(root: &Path) -> Result<HashMap<String, String>> {
             }
         }
     }
+    // The run's own key slot (a test harness's OSCAR_KEY_SLOT=1) wins over the files.
+    if let Ok(slot) = std::env::var("OSCAR_KEY_SLOT") {
+        env.insert("OSCAR_KEY_SLOT".into(), slot);
+    }
     Ok(env)
 }

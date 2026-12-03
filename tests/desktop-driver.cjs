@@ -16,6 +16,8 @@ exports.launch = async ({ env, executablePath, args = [] }) => {
       cwd: path.join(__dirname, ".."),
       env: {
         ...env,
+        // Every desktop test uses each provider's key 1 only, never the owner's key 2 (dev-only).
+        OSCAR_KEY_SLOT: "1",
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`,
         // On the real data (no OSCAR_DATA_DIR) the test still gets a throwaway WebView profile.
         WEBVIEW2_USER_DATA_FOLDER: path.join(env.OSCAR_DATA_DIR || path.join(__dirname, "..", ".oscar", "real-data-webview"), "webview"),

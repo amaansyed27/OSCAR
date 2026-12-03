@@ -11,6 +11,8 @@ async fn main() -> anyhow::Result<()> {
         .nth(2)
         .unwrap();
     let dir = tempfile::tempdir()?;
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(root, &dir.path().join("oscar.sqlite"), |_| {})?;
     for provider in ["groq", "nvidia", "gemini", "ollama"] {
         let p = rt.platform.provider(provider)?;

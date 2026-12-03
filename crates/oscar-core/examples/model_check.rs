@@ -15,6 +15,8 @@ async fn main() -> anyhow::Result<()> {
     let own = std::env::var_os("OSCAR_DB").map(std::path::PathBuf::from);
     let kept = repo.join(".oscar/model-check-db");
     std::fs::create_dir_all(&kept)?;
+    // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
+    std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &own.clone().unwrap_or(kept.join("oscar.sqlite")), |_| {})?;
     let only: Vec<String> = std::env::args().skip(1).collect();
     // FORCE=1 asks again even for models checked within the week.

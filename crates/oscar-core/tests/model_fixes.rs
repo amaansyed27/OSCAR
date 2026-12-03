@@ -24,24 +24,45 @@ fn platform(env: &str) -> (tempfile::TempDir, Arc<Platform>) {
 const TWO_KEYS: &str = "GROQ_API_KEY_1=test-key-one\nGROQ_API_KEY_2=test-key-two\n";
 
 #[test]
-fn testing_uses_key_one_and_never_falls_through() {
-    let (_d, p) = platform(&format!("{TWO_KEYS}OSCAR_KEY_ONE_ONLY=1\n"));
-    assert!(p.key_one_only());
+fn slot_one_uses_key_one_and_never_falls_through() {
+    let (_d, p) = platform(&format!("{TWO_KEYS}OSCAR_KEY_SLOT=1\n"));
+    assert_eq!(p.key_slot(), Some(1));
     assert_eq!(p.slot_one("groq").unwrap().as_deref(), Some("groq:GROQ_API_KEY_1"));
     let (id, _) = p.credential("groq", None).unwrap();
     assert_eq!(id, "groq:GROQ_API_KEY_1");
     p.record_status("groq:GROQ_API_KEY_1", 429, 60).unwrap();
     let e = p.credential("groq", None).unwrap_err().to_string();
-    assert!(e.contains("Key 1") && e.contains("keys 2 and up are not tried"), "{e}");
+    assert!(e.contains("Key 1") && e.contains("other keys are not tried"), "{e}");
     assert!(p.credential("groq", Some("groq:GROQ_API_KEY_2")).is_err());
     p.record_status("groq:GROQ_API_KEY_1", 401, 0).unwrap();
     assert!(p.credential("groq", None).is_err(), "a rejected key 1 does not hand over to key 2");
 }
 
 #[test]
+fn slot_two_uses_key_two_and_never_touches_key_one() {
+    // A debug build with no OSCAR_KEY_SLOT is the owner's app: key 2.
+    let (_d, p) = platform(TWO_KEYS);
+    assert_eq!(p.key_slot(), Some(2));
+    let (id, _) = p.credential("groq", None).unwrap();
+    assert_eq!(id, "groq:GROQ_API_KEY_2");
+    p.record_status("groq:GROQ_API_KEY_2", 429, 60).unwrap();
+    let e = p.credential("groq", None).unwrap_err().to_string();
+    assert!(e.contains("Key 2"), "{e}");
+}
+
+#[test]
+fn slot_two_without_a_key_two_uses_key_one_and_says_so() {
+    let (_d, p) = platform("GROQ_API_KEY_1=test-key-one\nOSCAR_KEY_SLOT=2\n");
+    let (id, _) = p.credential("groq", None).unwrap();
+    assert_eq!(id, "groq:GROQ_API_KEY_1");
+    let groq = p.providers().unwrap().into_iter().find(|s| s.provider.id == "groq").unwrap();
+    assert_eq!(groq.key_slot, Some(serde_json::json!({"wanted": 2, "using": 1})));
+}
+
+#[test]
 fn the_pin_can_be_switched_off_in_the_loader() {
-    let (_d, p) = platform(&format!("{TWO_KEYS}OSCAR_KEY_ONE_ONLY=0\n"));
-    assert!(!p.key_one_only());
+    let (_d, p) = platform(&format!("{TWO_KEYS}OSCAR_KEY_SLOT=all\n"));
+    assert_eq!(p.key_slot(), None);
     p.record_status("groq:GROQ_API_KEY_1", 401, 0).unwrap();
     let (id, _) = p.credential("groq", None).unwrap();
     assert_eq!(id, "groq:GROQ_API_KEY_2");
