@@ -518,12 +518,13 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   },
   discoverModels: (d) => ({ models: models.filter((m) => m.provider === d.provider).length }),
   checkModels: async (run) => {
-    for (const m of models.filter((x) => !run?.provider || x.provider === run.provider).slice(0, 4)) {
-      emit({ type: "checking", message: `Checking ${m.name}` });
+    const some = models.filter((x) => (!run?.provider || x.provider === run.provider) && (!run?.model || x.id === run.model)).slice(0, 4);
+    for (const [i, m] of some.entries()) {
+      emit({ type: "checking", message: `Checking ${m.name}`, provider: m.provider, done: i, total: some.length });
       await wait(500);
     }
-    emit({ type: "checking", message: "" });
-    return { verified: models.filter((m) => m.verified).length };
+    emit({ type: "checking", message: "", done: 0, total: 0 });
+    return { keys: [], models: some.map((m) => ({ model: m.id, chat: "works" })), skipped_fresh: 0, stopped: [] };
   },
   clearChat: () => ({ boundary: nextId }),
   branch: () => ({ setAside: 0 }),

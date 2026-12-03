@@ -99,6 +99,8 @@ class App {
   ready = $state(false);
   /** The model check's latest progress line, while it runs. */
   checking = $state<string | null>(null);
+  /** Providers whose models are being checked now: how many are done out of how many. */
+  checks = $state<Record<string, { done: number; total: number }>>({});
   /** Tool calls waiting for the owner, keyed by request id. */
   approvals = $state<Approval[]>([]);
   usage = $state<ProviderUsage[]>([]);
@@ -577,6 +579,7 @@ ${p.text}
         break;
       case "checking":
         this.checking = e.message;
+        if (e.provider) this.checks = { ...this.checks, [e.provider]: { done: e.done, total: e.total } };
         break;
       case "approval": {
         const { type: _, seconds, ...rest } = e;

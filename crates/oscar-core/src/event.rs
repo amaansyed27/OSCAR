@@ -55,9 +55,14 @@ pub enum Event {
         done: u64,
         total: u64,
     },
-    /// Progress of a model check run.
+    /// Progress of a model check run. A step of one provider's models names it, with how many
+    /// of its models are done out of how many this run checks.
     Checking {
         message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
+        done: usize,
+        total: usize,
     },
     MaintenanceError {
         message: String,

@@ -77,6 +77,14 @@ pub struct Report {
     pub stopped: Vec<String>,
 }
 
+/// Runs its closure when dropped, however the scope ends.
+struct Release<F: FnMut()>(F);
+impl<F: FnMut()> Drop for Release<F> {
+    fn drop(&mut self) {
+        (self.0)()
+    }
+}
+
 pub fn classify(error: &anyhow::Error) -> Status {
     if rate_limited(error).is_some() {
         return Status::RateLimited;
@@ -186,7 +194,7 @@ impl Platform {
                     let _ = self.discover(&provider.id, None).await;
                 }
             }
-            self.check(only, false, cancel, progress).await.map(|_| ())
+            self.check(only, None, false, cancel, |message, _| progress(message)).await.map(|_| ())
         }
         .await;
         RUNNING.lock().unwrap().retain(|s| *s != scope);
@@ -294,14 +302,21 @@ impl Platform {
             .exists("SELECT 1 FROM model_checks WHERE model=? AND probe='chat' AND checked>? AND status NOT IN ('rate-limited','failed','provider-down','quota-used')", params![model, since])
             .unwrap_or(false)
     }
-    /// Checks keys, then models, serially. `force` re-checks fresh results.
+    /// Checks keys, then models, serially. `force` re-checks fresh results. `model` (a full
+    /// id) checks that one model only, fresh or not. One check per provider at a time, so a
+    /// key never gets two; different providers check side by side. `progress` gets each step,
+    /// and for a model step the provider with how many of its models are done out of how many.
     pub async fn check(
         &self,
         only: Option<&str>,
+        model: Option<&str>,
         force: bool,
         cancel: &CancellationToken,
-        progress: impl Fn(&str),
+        progress: impl Fn(&str, Option<(&str, usize, usize)>),
     ) -> Result<Report> {
+        static CHECKING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let only = only.or_else(|| model.and_then(|m| m.split_once("::")).map(|(p, _)| p));
+        let force = force || model.is_some();
         let mut report = Report::default();
         for provider in self.all_providers()? {
             let conversational = provider.kind == Kind::Inference
@@ -310,15 +325,37 @@ impl Platform {
             if only.is_some_and(|p| p != provider.id) || !conversational {
                 continue;
             }
+            {
+                let mut running = CHECKING.lock().unwrap();
+                if running.contains(&provider.id) {
+                    report.stopped.push(format!("{}: already being checked", provider.name));
+                    continue;
+                }
+                running.push(provider.id.clone());
+            }
+            let id = provider.id.clone();
+            let _done = Release(move || CHECKING.lock().unwrap().retain(|p| *p != id));
             let mut keys = self.credentials(&provider.id)?;
             if self.key_slot().is_some() {
                 let one = self.key_in_use(&provider.id)?;
                 keys.retain(|k| Some(&k.id) == one.as_ref());
             }
+            // A resting key would only be refused again: say so instead of asking it.
+            let wanted = model.unwrap_or("*");
+            let mut resting = vec![];
+            for key in std::mem::take(&mut keys) {
+                match self.unavailable(&key.id, wanted)? {
+                    Some(why) => resting.push(why),
+                    None => keys.push(key),
+                }
+            }
             if keys.is_empty() {
+                if let Some(why) = resting.first() {
+                    report.stopped.push(format!("{}: key {why}", provider.name));
+                }
                 continue;
             }
-            progress(&format!("Checking {} keys", provider.name));
+            progress(&format!("Checking {} keys", provider.name), Some((&provider.id, 0, 0)));
             // Keys that answered the listing. Some providers list models without checking
             // the key, so a key can still be refused on its first real request.
             let mut healthy: Vec<String> = vec![];
@@ -341,6 +378,7 @@ impl Platform {
                 tokio::time::sleep(PAUSE).await;
             }
             if healthy.is_empty() {
+                report.stopped.push(format!("{}: its key didn't answer, check it in Providers", provider.name));
                 continue;
             }
             let mut credential = healthy.remove(0);
@@ -349,11 +387,17 @@ impl Platform {
                 .into_iter()
                 .filter(|m| m.enabled && m.spec.kind.as_deref().is_none_or(|k| k == "chat") && looks_like_chat(&m.spec))
                 .filter(|m| self.free_here(&m.spec))
+                .filter(|m| model.is_none_or(|one| m.spec.id == one))
                 .collect();
+            if model.is_some() && candidates.is_empty() {
+                report.stopped.push(format!("{}: only free, switched-on chat models are checked", provider.name));
+            }
             // Models likeliest to be free on a billable provider go first.
             candidates.sort_by_key(|m| !m.spec.model.contains("flash") && !m.spec.free);
+            candidates.truncate(MODELS_PER_PROVIDER);
+            let total = candidates.len();
             let mut limited_in_a_row = 0;
-            for model in candidates.into_iter().take(MODELS_PER_PROVIDER) {
+            for (done, model) in candidates.into_iter().enumerate() {
                 // An account-wide limit shows as every model being limited: stop asking.
                 if limited_in_a_row >= 5 {
                     report.stopped.push(format!(
@@ -367,7 +411,7 @@ impl Platform {
                     report.skipped_fresh += 1;
                     continue;
                 }
-                progress(&format!("Checking {}", model.spec.name));
+                progress(&format!("Checking {}", model.spec.name), Some((&provider.id, done, total)));
                 let mut target = Target {
                     spec: model.spec.clone(),
                     provider: provider.clone(),
@@ -477,8 +521,11 @@ impl Platform {
                     }
                 }
                 report.models.push(outcome);
-                tokio::time::sleep(PAUSE).await;
+                if done + 1 < total {
+                    tokio::time::sleep(PAUSE).await;
+                }
             }
+            progress(&format!("Checked {}", provider.name), Some((&provider.id, total, total)));
         }
         Ok(report)
     }

@@ -143,7 +143,7 @@ export type OscarEvent =
   | { type: "complete"; user: Message; assistant: Message }
   | { type: "memory" }
   | { type: "maintenance-error"; message: string }
-  | { type: "checking"; message: string }
+  | { type: "checking"; message: string; provider?: string; done: number; total: number }
   | { type: "moving"; what: "box" | "folder"; done: number; total: number }
   | { type: "artifact"; id: number }
   | { type: "approval"; id: string; turn: number; tool: string; server: string; arguments: string; risk: Risk; reason: string; seconds: number; automation?: string; once_only?: boolean; folder?: string }
@@ -371,6 +371,14 @@ export interface Task {
   resolved_source: number | null;
 }
 
+/** What a check run did; `stopped` says why a provider or model was not asked. */
+export interface CheckReport {
+  keys: unknown[];
+  models: { model: string; chat?: string }[];
+  skipped_fresh: number;
+  stopped: string[];
+}
+
 export interface Check {
   probe: "chat" | "tools" | "vision";
   status: "works" | "rate-limited" | "auth-failed" | "unsupported" | "billing" | "failed" | "policy-blocked" | "gone" | "provider-down" | "tool-only" | "quota-used";
@@ -566,7 +574,7 @@ export interface Actions {
   saveCredential: [{ provider: string; nickname?: string; secret: string; id?: string }, { id: string }];
   credentialAction: [{ id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }, null];
   toggleModel: [{ id: string; enabled: boolean }, null];
-  checkModels: [{ provider?: string; force?: boolean } | null, unknown];
+  checkModels: [{ provider?: string; model?: string; force?: boolean } | null, CheckReport];
   mcpServers: [null, McpOverview];
   connectors: [null, { connectors: Connector[]; shelf: Shelf[]; runtimes: Record<string, boolean>; githubReady: boolean }];
   searchRegistry: [string, { results: RegistryHit[]; hidden: number }];

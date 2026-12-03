@@ -23,6 +23,7 @@ mod making;
 mod market;
 mod mcp;
 mod memory_truth;
+mod model_checks;
 mod model_fixes;
 mod platform;
 mod projects;

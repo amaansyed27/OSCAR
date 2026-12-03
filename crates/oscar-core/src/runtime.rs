@@ -137,7 +137,7 @@ impl Runtime {
                         _ = tokio::time::sleep(wait) => {}
                     }
                     let cancel = me.shutdown.child_token();
-                    let _ = me.platform.refresh(None, false, &cancel, |message| me.emit(Event::Checking { message: message.into() })).await;
+                    let _ = me.platform.refresh(None, false, &cancel, |message| me.emit(Event::Checking { message: message.into(), provider: None, done: 0, total: 0 })).await;
                     // OSCAR_REFRESH_EVERY (seconds) shortens the wait for tests.
                     let every = std::env::var("OSCAR_REFRESH_EVERY").ok().and_then(|s| s.parse().ok()).unwrap_or(6 * 3600);
                     wait = Duration::from_secs(every);
@@ -706,7 +706,7 @@ impl Runtime {
                     let provider = form.provider.clone();
                     tokio::spawn(async move {
                         let cancel = me.shutdown.child_token();
-                        let _ = me.platform.refresh(Some(&provider), true, &cancel, |message| me.emit(Event::Checking { message: message.into() })).await;
+                        let _ = me.platform.refresh(Some(&provider), true, &cancel, |message| me.emit(Event::Checking { message: message.into(), provider: None, done: 0, total: 0 })).await;
                     });
                 }
                 Ok(json!({"id": id, "saved": true}))
@@ -723,9 +723,13 @@ impl Runtime {
                 let cancel = self.shutdown.child_token();
                 let report = self
                     .platform
-                    .check(run.provider.as_deref(), run.force, &cancel, |message| {
+                    .check(run.provider.as_deref(), run.model.as_deref(), run.force, &cancel, |message, step| {
+                        let (provider, done, total) = step.map_or((None, 0, 0), |(p, d, t)| (Some(p.to_owned()), d, t));
                         self.emit(Event::Checking {
                             message: message.into(),
+                            provider,
+                            done,
+                            total,
                         })
                     })
                     .await?;

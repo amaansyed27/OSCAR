@@ -54,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
     for provider in targets {
         let part = rt
             .platform
-            .check(provider, force, &cancel, |m| eprintln!("{m}"))
+            .check(provider, None, force, &cancel, |m, _| eprintln!("{m}"))
             .await?;
         report.keys.extend(part.keys);
         report.stopped.extend(part.stopped);

@@ -627,6 +627,8 @@ mod tests {
 #[serde(default)]
 pub struct CheckModels {
     pub provider: Option<String>,
+    /// One model only (its full id); checked even when its last check is fresh.
+    pub model: Option<String>,
     pub force: bool,
 }
 

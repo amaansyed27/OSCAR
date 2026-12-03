@@ -255,7 +255,7 @@ impl Platform {
         Ok(slot_one_of(&env, &rows))
     }
     /// Why a key can't be used now, in a few words; None when it can.
-    fn unavailable(&self, id: &str, model: &str) -> Result<Option<String>> {
+    pub(crate) fn unavailable(&self, id: &str, model: &str) -> Result<Option<String>> {
         let row: Option<(i64, i64)> = self.store().row(
             "SELECT enabled,cooldown_until FROM cloud_credentials WHERE id=?",
             [id],

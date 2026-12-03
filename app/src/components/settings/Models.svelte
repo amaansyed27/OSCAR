@@ -60,8 +60,35 @@
     } finally {
       running = false;
       app.checking = null;
+      app.checks = {};
     }
   }
+  /** Providers and models checked on their own, each with what the check said when it didn't ask. */
+  let busy = $state<Record<string, boolean>>({});
+  let said = $state<Record<string, string>>({});
+  const why = (r: { stopped: string[] }) => r.stopped[0]?.replace(/^[^:]*:\s*/, "") ?? "";
+  async function checkOne(key: string, arg: { provider?: string; model?: string }) {
+    busy = { ...busy, [key]: true };
+    const { [key]: _, ...rest } = said;
+    said = rest;
+    try {
+      const report = await app.call("checkModels", { ...arg, force: true });
+      const note = why(report);
+      if (note) said = { ...said, [key]: note.charAt(0).toUpperCase() + note.slice(1) };
+      await app.refresh();
+      await loadAuto();
+    } catch (e) {
+      said = { ...said, [key]: (e as Error).message };
+    } finally {
+      const { [key]: _b, ...left } = busy;
+      busy = left;
+      if (arg.provider) {
+        const { [arg.provider]: _c, ...others } = app.checks;
+        app.checks = others;
+      }
+    }
+  }
+  const progress = (id: string) => app.checks[id];
   const PRIVACY = "https://openrouter.ai/settings/privacy";
   // Z.ai gives its reset in China time (UTC+8); shown in the owner's own.
   function resets(detail: string) {
@@ -115,10 +142,11 @@
   <div class="split" class:sweeping={running}>
     <nav class="list" aria-label="Providers" class:dim={!!q}>
       {#each providers as p (p.id)}
+        {@const on = busy[`p:${p.id}`] ? (progress(p.id) ?? { done: 0, total: 0 }) : null}
         <button class="pick" aria-current={!q && current === p.id ? "true" : undefined} onclick={() => ((picked = p.id), (query = ""), (folded = false))}>
-          <i class="swatch" style:background={colorOf(p.id)}></i>
-          <span class="pn">{p.name}<small>{p.checked ? `${p.ok} of ${p.checked} checked` : "Not checked yet"}</small></span>
-          <span class="mini" aria-hidden="true"><i style:width="{p.checked ? (p.ok / p.checked) * 100 : 0}%" style:background={colorOf(p.id)}></i></span>
+          {#if on}<i class="spinner" aria-hidden="true"></i>{:else}<i class="swatch" style:background={colorOf(p.id)}></i>{/if}
+          <span class="pn">{p.name}<small>{on ? (on.total ? `Checking ${Math.min(on.done + 1, on.total)} of ${on.total}…` : "Checking…") : p.checked ? `${p.ok} of ${p.checked} checked` : "Not checked yet"}</small></span>
+          <span class="mini" aria-hidden="true"><i style:width="{on ? (on.total ? (on.done / on.total) * 100 : 0) : p.checked ? (p.ok / p.checked) * 100 : 0}%" style:background={colorOf(p.id)}></i></span>
         </button>
       {/each}
     </nav>
@@ -131,7 +159,11 @@
               <h3>“{query.trim()}”<small>{pool.length} {pool.length === 1 ? "model" : "models"} across every provider</small></h3>
             {:else if here}
               {@const pol = privacy(here)}
-              <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span> · {pool.length} models</small></h3>
+              {@const on = busy[`p:${here.id}`]}
+              <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span> · {pool.length} models{#if said[`p:${here.id}`]} · <span class="bad">{said[`p:${here.id}`]}</span>{/if}</small></h3>
+              <button class="again" disabled={on || running} onclick={() => checkOne(`p:${here.id}`, { provider: here.id })}>
+                {#if on}<i class="spinner" aria-hidden="true"></i>Checking…{:else}<Icon name="retry" size={14} />Check again{/if}
+              </button>
             {/if}
           </header>
           <div class="rows">
@@ -164,8 +196,11 @@
     {#if q}<i class="swatch" style:background={colorOf(m.provider)} title={m.provider}></i>{:else}<span class="st-dot {s.tone}"></span>{/if}
     <b title={m.model}>{m.name}</b>
     <span class:free={cost.free} class:paid={!cost.free && cost.known} title={cost.text}>{cost.free ? "Free" : cost.known ? cost.text.replace(" per 1M", "") : "Price unknown"}</span>
-    {#if s.href}<button class="st {s.tone} linked" title="Open your OpenRouter privacy settings" onclick={() => app.openLink(s.href!)}>{s.text}</button>{:else}<span class="st {s.tone}" title={m.checks.find((c) => c.probe === "chat")?.detail || s.text}>{s.text}</span>{/if}
+    {#if busy[m.id] || busy[`p:${m.provider}`] && app.checking === `Checking ${m.name}`}<span class="st checking"><i class="spinner" aria-hidden="true"></i>Checking…</span>
+    {:else if said[m.id]}<span class="st bad" title={said[m.id]}>{said[m.id]}</span>
+    {:else if s.href}<button class="st {s.tone} linked" title="Open your OpenRouter privacy settings" onclick={() => app.openLink(s.href!)}>{s.text}</button>{:else}<span class="st {s.tone}" title={m.checks.find((c) => c.probe === "chat")?.detail || s.text}>{s.text}</span>{/if}
     <span class="qt" title={left?.text}>{#if left}<i style:width="{left.share * 100}%"></i>{/if}</span>
+    <button class="one" aria-label="Check {m.name}" title="Check {m.name}" disabled={busy[m.id] || busy[`p:${m.provider}`] || running} onclick={() => checkOne(m.id, { model: m.id })}><Icon name="retry" size={14} /></button>
     <Switch on={m.enabled} label="Offer {m.name}" change={(v) => toggle(m, v)} />
   </div>
 {/snippet}
@@ -209,7 +244,21 @@
   .dh small { display: block; font-size: 12.5px; color: var(--ink-3); }
   .pol { color: var(--sage); }
   .pol.trains { color: var(--warn); }
-  .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 96px 190px 56px auto; align-items: center; gap: 14px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
+  .dh { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .dh .bad { color: var(--accent); }
+  .again { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--ink-2); }
+  .again:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .again:disabled { color: var(--ink-3); }
+  .one { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: var(--ink-3); opacity: 0; transition: opacity var(--fast) var(--ease); }
+  .model:hover .one, .one:focus-visible { opacity: 1; }
+  .one:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .one:disabled { opacity: 0; }
+  .st.checking { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); }
+  /* A small turning ring while a check runs; still under reduced motion, where the words carry it. */
+  .spinner { display: inline-block; width: 10px; height: 10px; flex: none; border-radius: 50%; border: 1.5px solid var(--rule-2); border-top-color: var(--sage); animation: spin 800ms linear infinite; }
+  .pick .spinner { align-self: start; margin-top: 5px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 96px 190px 56px 26px auto; align-items: center; gap: 14px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
   .model b { font-weight: 400; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .model.off b { color: var(--ink-3); }
   .model > span, .model > .linked { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -248,10 +297,10 @@
     .split { grid-template-columns: 1fr; }
     .list { flex-direction: row; overflow-x: auto; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); }
     .pn small, .mini { display: none; }
-    .model { grid-template-columns: 10px 1fr auto auto; }
+    .model { grid-template-columns: 10px 1fr auto 26px auto; }
     .model .qt, .model .st { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .gauge.spin svg, .in, .sweeping .model::after, .sweeping .pick .mini i { animation: none; }
+    .gauge.spin svg, .in, .sweeping .model::after, .sweeping .pick .mini i, .spinner { animation: none; }
   }
 </style>

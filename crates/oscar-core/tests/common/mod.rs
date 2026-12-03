@@ -164,6 +164,15 @@ data: "
                     );
                     continue;
                 }
+                // "RAW " before a JSON body sends just that body (a model list, say).
+                if let Some(body) = text.strip_prefix("RAW ") {
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                }
                 // "SILENT " before an answer streams it without usage, as some providers do.
                 let (text, usage) = match text.strip_prefix("SILENT ") {
                     Some(rest) => (rest.to_string(), Value::Null),
