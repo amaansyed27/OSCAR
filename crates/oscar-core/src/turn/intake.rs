@@ -152,6 +152,9 @@ impl Runtime {
             self.platform
                 .targets(&selection, &intake.text, false, documents, None)?;
         let mut plan = Plan::new(only_free(targets)?, decision);
+        // One model the owner picked: a long limit on it is said at once, not waited out.
+        let fixed = selection.contains("::") && plan.targets.iter().all(|t| t.spec.id == selection);
+        plan.fixed = fixed;
         if !routing::ambiguous(&intake.text, &plan.decision) {
             return Ok(plan);
         }
@@ -162,6 +165,7 @@ impl Runtime {
             if let Ok((targets, decision)) = again {
                 if let Ok(targets) = only_free(targets) {
                     plan = Plan::new(targets, decision);
+                    plan.fixed = fixed;
                 }
             }
         }
@@ -211,6 +215,7 @@ impl Plan {
             budget: targets[0].spec.input_budget(),
             targets,
             decision,
+            fixed: false,
         }
     }
 }

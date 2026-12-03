@@ -17,6 +17,9 @@ use tokio_util::sync::CancellationToken;
 const CHECKPOINT: Duration = Duration::from_millis(500);
 const NO_TOOLS: &str = "You have no tools in this answer: you cannot read or write files, use connections, store memories or open web pages. Never say you did; tell the user plainly what you could not do.";
 
+/// The longest a model the owner picked waits out its limit before OSCAR says so.
+const FIXED_WAIT: u64 = 15;
+
 impl Runtime {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn generate(
@@ -71,6 +74,7 @@ impl Runtime {
         if may_connect {
             offered.push(crate::accounts::chat::spec());
         }
+        crate::trace::part("tools", crate::text::count(&serde_json::to_string(&offered).unwrap_or_default()));
         let ceiling = self.settings().await?.ceiling();
         let mut messages = prompt.messages.clone();
         let mut found = Found {
@@ -161,6 +165,8 @@ impl Runtime {
                 &offered[..]
             };
             let revision = found.revision.unwrap_or(prompt.context.revision);
+            let fixed = plan.fixed;
+            let mut fixed_waited = 0;
             let mut saved: Option<Instant> = None;
             *requests += 1;
             let done = adapters::stream_with(
@@ -184,11 +190,18 @@ impl Runtime {
                     Ok(())
                 },
                 |provider, seconds| {
+                    // A model the owner picked: wait a few seconds at most, else say so now
+                    // and let them choose (the Notice offers another model for this message).
+                    if fixed && fixed_waited + seconds > FIXED_WAIT {
+                        return false;
+                    }
+                    fixed_waited += seconds;
                     self.emit(Event::Waiting {
                         id,
                         provider: provider.into(),
                         seconds,
-                    })
+                    });
+                    true
                 },
             )
             .await?;

@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-03 (Slice 08: sidebar feedback, the model fixes merged, custom endpoints, the browser fixed with Ask OSCAR) · **Where:** Slice 08 on `feat/slice-08`, not merged to main or pushed
+**Updated:** 2026-12-03 (Slice 08: sidebar feedback, the model fixes merged, custom endpoints, the browser with Ask OSCAR, D: memory markers, limit card, turn traces) · **Where:** Slice 08 on `feat/slice-08`, not merged to main or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or a real free model), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -42,12 +42,30 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 - The old empty "Custom OpenAI" / "Custom Anthropic" templates are gone (and removed from old data when unused).
 - **Safety:** loopback (localhost, 127.x, ::1, http allowed) only for an owner-made `custom-…` endpoint; never for a shipped provider; LAN, link-local/metadata, userinfo and query URLs stay blocked. Remote endpoints keep the public-IP pinning.
 
-**C. The browser, fixed, and Ask OSCAR** (this commit). Owner-approved.
+**C. The browser, fixed, and Ask OSCAR** (`61f6687`, Google default `f01747f`). Owner-approved.
 - **Root cause:** the Browser tab was an `<iframe>`. Most sites send `X-Frame-Options: deny` / `frame-ancestors 'none'`, so they showed a blank error page (`ERR_BLOCKED_BY_RESPONSE`, github.com in the app). Typed words became `https://openai%20docs`, a DNS error. And a cross-origin frame can't be read, so asking about it was impossible.
 - **Fix:** a native child webview laid over the panel (`src-tauri/src/browser.rs`, Tauri `unstable` feature). Every site opens. It has back, forward, reload/stop, a loading line, and "This page couldn't be reached" with Try again. Words typed in the bar search **Google** (owner's call). OSCAR's own web-search tool is unchanged. It follows the panel and steps aside for a dialog, menu or Ctrl+K over it; a reloaded window puts it away.
 - **Ask OSCAR** (in the bar) reads the open page **now, once**: title, address (from the webview, not the page), main text (article/main, else body), up to 30,000 characters (~7.5k tokens). The page becomes a Markdown file attached to the next message: a globe chip with the page's title, removable before sending. It goes through the attachment path, so the turn counts it as untrusted. Pages never get read in the background.
 - **Safety:** the page never gets OSCAR's bridge. It shows only http(s) and never OSCAR's own `*.localhost` origins. Tauri refuses app commands from remote origins, and every browser command and `oscar` itself now refuse any webview but the main one.
 - **Two bugs found while testing, fixed:** the open command deadlocked (a sync command makes the child on the main thread); the address bar kept focus, so it stopped following the page.
+
+**D. Memory markers, the limit card, turn traces** (this commit). Owner-reported.
+- **"[#31 + new memory]" in a reply.** Source: the prompt says to cite as `[#12]`, but change_memory's result (`{"saved": id, "words": …}`) gave nothing to cite, so the model invented a notation. The grounding only matched `[#\d+]`.
+  - **Fixed at the source:** the prompt now says a citation is only one id in its own brackets, and never to cite the current message or a just-saved memory or to write memory bookkeeping. The change_memory result says "Saved. Say so in plain words; it needs no citation."
+  - **Leftovers are tidied** (`text::tidy_markers`): `[#31 + new memory]` → `[#31]`, `[Memory #3, #40]` → `[#3][#40]`, `[new memory]` / `[memory saved]` dropped. This runs before saving and on old replies when they enter history, so the model never sees its own notation again. The chip renderer shows old saved text as a plain `#31` chip.
+- **The 74 s turn** (read-only from the owner's ledger): gpt-oss-120b's Groq TPM is 8,000 (Groq's headers), the turn made 4 requests of 5–7k tokens, and it waited out two 429s (14 s + 55 s). It wasn't a hang, but it was invisible. Tools alone are ~1.1–2.5k tokens per request; that's Slice 12's token work.
+- **Picked-model limit card.** A model the owner picked now waits out at most 15 s in total (shown on screen); a longer limit gets one card at once. Auto and waterfalls still wait out short limits as before.
+  - The card names the limit (TPM/TPD/RPM/RPD) from Groq's 429 body or headers and when it resets ("…tokens per day (TPD) on qwen3.8-27b is used up. It resets in 7 min.").
+  - **Answer with {model}** answers this message with a free model that isn't resting. Your chosen model stays.
+  - Retry is enabled when the limit resets. Copy trace is on every error card.
+  - No silent switch. Rotation is untouched (`rotate_keys` off, the proxy not touched).
+- **Turn traces** (`crate::trace`, table `turn_traces`). Every turn, answered or failed, keeps:
+  - each model call: provider, model, the key slot's **label** (e.g. `groq:GROQ_API_KEY_1`, never the key), send/end ms, status, all `x-ratelimit-*` and `retry-after` headers, the provider's token usage (incl. cached/reasoning), and the redacted error body;
+  - waits, tools with ms, recalled memory ids;
+  - estimated prompt parts: system / tools / memories / history / other evidence / input.
+  - Keys, bearer tokens and `org_…` ids are redacted. No message text is stored.
+  - Kept 30 days and 20 MB, and dropped with deleted messages. Format `version: 1`.
+  - Shown under the reply's eye (**Trace**): the calls, a parts bar, **Copy trace** and **Export** (JSON to Downloads). Nothing leaves the PC.
 
 ## Model and provider fixes (from `claude/models-009cb0`)
 
@@ -81,7 +99,17 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 
 - **Ask OSCAR, live** (one free reply, `groq::openai/gpt-oss-120b`, key 1, scratch script): a fixture page that refuses framing → Ask OSCAR → "The code word … is Marigold‑58", taken from the page. Shot `b10`.
 
+- **A real trace, live** (one free turn, gpt-oss-120b, key 1, `.oscar/live-trace.cjs`): one call, `groq:GROQ_API_KEY_1`, 200, 939 ms, 1,789 in / 40 out, Groq's TPM 8,000 / 5,826 left, parts (tools 1,137, system 734). Shot `t05`.
+
 **FIXTURE-TESTED**
+- **Part D, desktop** (`tests/desktop-trace.cjs`, **5/5**, a mock model on 127.0.0.1):
+  - a reply with `[#1 + new memory] [new memory]` shows and saves only a `#1` chip;
+  - the eye's trace (1,840 in · 21 out · 1,024 cached, parts);
+  - a picked model's Groq-style TPD 429 gives the card in under 10 s ("Back in 7 min"), with no other model called;
+  - the failed turn's trace has the 429, `retry-after` 423, and no `org_` id;
+  - **Answer with** answers via the free fixture model, and the chosen model stays.
+  - Shots `t01`–`t04`, light and dark, read.
+- **Part D, core:** the marker tidy (5 cases), redaction, a turn's trace (calls, usage, parts), and a picked model's TPD limit (no wait, the message, the trace).
 - **Browser and Ask OSCAR** (`tests/desktop-browser.cjs`, **11/11**). Run against fixture pages and a mock model on 127.0.0.1, in the real window at 1280×720 captured with the native page (`tests/win-window.ps1`). It covers:
   - a framing-refusing page opens;
   - link, back, forward and reload;
@@ -95,10 +123,12 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - `oscar-desktop` unit test for the URL guard, 1/1. `desktop-work.cjs` now reads the native page (**not run**: live Groq turns).
 - **Custom endpoints, core** (`crates/oscar-core/tests/custom_endpoints.rs`, 2): a mock server on 127.0.0.1. Add with no key, list (embeddings dropped), pick with contexts, check (2 answer), chat setting, refresh keeps picks, rename and drop a model, a key sent as Bearer, delete; LAN/userinfo/query blocked, shipped providers can't take loopback or be deleted.
 - **Custom endpoints, desktop** (`tests/desktop-custom-endpoint.cjs`, **7/7**): add, Fetch (3 listed), tick one, add one by ID with 8192, Check models (2 answered), **a chat reply from the mock through the router** ("Hello from the desk GPU."), edit, delete with confirm. Light and dark, `c01`–`c07`, read.
-- **Core:** 345 passed, 0 failed (incl. `model_fixes.rs`, `platform.rs`). Log: `.oscar/evidence/slice08/core-final2.log`.
-- Type check: 0 errors. Rerun after C: `test:desktop`, custom endpoint 7/7, sidebar shots 10/10.
+- **Core:** the full `cargo test -p oscar-core` passes, 0 failed (after D).
+- Type check: 0 errors. Rerun after D: `test:desktop`, browser 11/11.
 
 **NOT VERIFIED**
+- **Groq's real 429 body.** Groq's docs list the headers but show no body, so the "(TPD)" parsing is from the known message shape and fixtures. A real TPD limit wasn't hit live (no point burning the free quota). When the body doesn't name the limit, the headers fall back to TPM/RPD.
+- Export trace writes to the real Downloads folder, so it wasn't clicked in tests (Copy was).
 - **Big real sites in the panel** (logins, heavy pages, downloads, pop-ups opened as the same page): only fixture pages and the live fixture. The test checks the Google address, not Google's page.
 - The browser on a second monitor with a different scale.
 - **Gemini protocol** for custom endpoints: no fixture, no live run.
@@ -107,6 +137,9 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: the owner's real home paths; `find` on a big tree; the rest of `desktop-work` on Quiet (hit the free Groq limit).
 
 ## Decisions (and why)
+- **Keep `[#12]` chips, tidy the rest:** inline citations are a designed, clickable feature (and tested). Only invented notation goes. Recalled memories stay in "Recalled … ›".
+- **15 s, not zero, for a picked model:** the default model is itself a pick, so "never wait" would turn every brief TPM blip into a card.
+- **A trace per turn in SQLite, not a log file:** it sits beside the reply it explains, is easy to cap, and goes with Delete history.
 
 - **Text-only active row:** the owner found the lens loud; weight and ink are enough.
 - **Loopback is allowed per endpoint, not globally:** the allowance is registered only when an owner-made `custom-…` provider is read. Shipped providers can't be pointed at the PC.
@@ -117,6 +150,8 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: `rotate_keys` off; the per-key proxy stays the owner's.
 
 ## Known issues and risks
+- **Custom-endpoint models are never "free"** (unpriced), so "Answer with" never offers one, and a limit on a custom model offers Switch model instead.
+- **Traces are local but detailed:** model names, timings and error bodies (redacted). Delete history removes them on the next turn.
 - **The browser keeps its own cookies** in OSCAR's WebView profile; there's no "clear site data" yet. Native page corners are square. The trace card hides on the Browser tab, because the page would cover it.
 - **An asked page is saved** in Received (it's what was sent, like any attachment).
 - **The Full-access native command gap:** native commands aren't covered by the reach rules.
@@ -128,6 +163,7 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 
 ## Try first
 
+0. Ask anything, click the reply's **eye** → **Trace**: the calls, key label, tokens and parts; **Copy trace** to share it.
 1. **Ctrl+\\ → Browser**: open a big site, type a few words (Google), then **Ask OSCAR** and ask about the page. Remove the chip once to see it stay out.
 2. Click **Projects** to fold the section; restart; it stays folded.
 3. Run a local server (e.g. LM Studio on `http://localhost:1234/v1`), then **Settings → Providers → + → Your own endpoint → Add a custom endpoint**, Fetch, tick a model, Add endpoint, **Check models**, and pick it in a chat.
@@ -148,6 +184,9 @@ Type check:
 npm run ui:check
 ```
 Desktop suites, one at a time (close OSCAR first; build with `npm run ui:build` then `cargo build -p oscar-desktop -j 3`):
+```powershell
+node tests/desktop-trace.cjs
+```
 ```powershell
 node tests/desktop-browser.cjs
 ```

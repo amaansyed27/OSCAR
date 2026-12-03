@@ -533,6 +533,8 @@ export interface Actions {
   around: [number, Message[]];
   source: [number, Message | null];
   responseDetails: [number, ReplyDetails | null];
+  turnTrace: [number, TurnTrace | null];
+  alternative: [string, { model: string; name: string } | null];
   draft: [null, string];
   saveDraft: [string, null];
   draftAttachments: [null, string[]];
@@ -796,4 +798,18 @@ export interface AutoFree {
   reason: string;
   next: { id: string; name: string; provider: string }[];
   resting: string[];
+}
+
+/** One turn's trace (crate::trace, version 1): no message text, no keys. */
+export interface TurnTrace {
+  version: number;
+  started: string;
+  ms: number;
+  outcome: string;
+  calls: { provider: string; model: string; key: string; start_ms: number; end_ms?: number | null; status: number; limits: Record<string, string>; usage: Record<string, any>; error?: string }[];
+  waits: { provider: string; seconds: number; at_ms: number }[];
+  tools: { tool: string; ms: number; ok: boolean; end_ms: number }[];
+  memories: number[];
+  parts: Record<string, number | string>;
+  errors: string[];
 }

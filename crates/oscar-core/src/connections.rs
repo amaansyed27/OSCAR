@@ -778,6 +778,7 @@ impl Runtime {
     /// Records any tool call, built-in or not. Logging never fails a turn.
     pub(crate) async fn log_call(&self, mut record: ToolCallRecord, started: Instant) {
         record.ms = started.elapsed().as_millis() as i64;
+        crate::trace::tool(&record.tool, record.ms, record.ok);
         if let Some(t) = crate::automations::engine::current() {
             record.origin = t.origin();
             record.turn = None;

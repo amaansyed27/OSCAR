@@ -202,3 +202,31 @@ async fn a_broken_stream_then_a_limit_is_still_waited_out() {
     assert_eq!(sent.assistant.content, "Answered in the end.");
     assert_eq!(streams.load(Ordering::SeqCst), 4);
 }
+
+#[tokio::test]
+async fn a_picked_model_at_its_daily_limit_says_which_limit_at_once_and_is_traced() {
+    let fixture = Fixture::new(|r| if r["stream"] == true { "TPD 423".into() } else { "{}".into() });
+    let rt = fixture.runtime();
+    rt.act(Action::decode("setSettings", serde_json::json!({"model": "fixture::fixture"})).unwrap())
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let error = rt
+        .send(SendMessage { text: "Hi.".into(), ..Default::default() })
+        .await
+        .unwrap_err()
+        .to_string();
+    // No waiting out a seven-minute limit, and no other model quietly answering.
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    assert!(error.contains("rate limit") && error.contains("tokens per day (TPD)"), "{error}");
+    assert!(error.contains("resets in 7 min") && error.contains("retry after 423 seconds"), "{error}");
+    // The failed turn's trace: the 429, Groq's headers, its body without the account id.
+    let trace = rt.act(Action::decode("turnTrace", serde_json::json!(1)).unwrap()).await.unwrap();
+    assert_eq!(trace["outcome"], "rate-limited", "{trace}");
+    let call = trace["calls"].as_array().unwrap().iter().find(|c| c["status"] == 429).unwrap();
+    assert_eq!(call["limits"]["retry-after"], "423");
+    assert_eq!(call["limits"]["x-ratelimit-remaining-tokens"], "5000");
+    let said = call["error"].as_str().unwrap();
+    assert!(said.contains("(TPD)") && !said.contains("org_01fixture"), "{said}");
+    assert!(trace["waits"].as_array().unwrap().is_empty(), "{trace}");
+}

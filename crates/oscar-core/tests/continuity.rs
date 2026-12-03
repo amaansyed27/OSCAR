@@ -109,6 +109,36 @@ async fn invented_citations_are_removed() {
     assert!(!text.contains("999"), "{text}");
 }
 
+#[tokio::test]
+async fn the_models_own_memory_notation_never_shows_or_is_saved() {
+    // Seen live: "…while building with Claude code [#31 + new memory]."
+    let fixture = Fixture::new(|_| "Got it, I've noted that you're testing me [#1 + new memory] [new memory].".into());
+    let rt = fixture.runtime();
+    let sent = rt
+        .act(act("send", json!({"text":"I'm testing you while building with Claude Code, remember that."})))
+        .await
+        .unwrap();
+    let text = sent["assistant"]["content"].as_str().unwrap();
+    assert_eq!(text, "Got it, I've noted that you're testing me [#1].", "{text}");
+    // The saved reply is the tidy one, so the next prompt's history never carries the notation.
+    rt.act(act("send", json!({"text":"And now?"}))).await.unwrap();
+    let asked = fixture.requests.lock().unwrap().last().unwrap().to_string();
+    assert!(!asked.contains("new memory]"), "{asked}");
+    // The prompt says how to cite, and that bookkeeping stays out of the reply.
+    assert!(asked.contains("never write memory bookkeeping"), "prompt rule missing");
+    // Each turn leaves a trace: the call, the provider's token counts and the prompt's parts.
+    let id = sent["assistant"]["id"].as_i64().unwrap();
+    let trace = rt.act(act("turnTrace", json!(id))).await.unwrap();
+    assert_eq!(trace["version"], 1);
+    assert_eq!(trace["outcome"], "answered");
+    let call = trace["calls"].as_array().unwrap().iter().find(|c| c["status"] == 200).unwrap();
+    assert_eq!(call["usage"]["prompt_tokens"], 42, "{trace}");
+    assert!(call["end_ms"].is_u64() && call["key"].is_string(), "{trace}");
+    for part in ["system", "memories", "history", "input", "tools"] {
+        assert!(trace["parts"][part].is_u64(), "{part}: {trace}");
+    }
+}
+
 // ---- Owner controls ----
 
 #[tokio::test]

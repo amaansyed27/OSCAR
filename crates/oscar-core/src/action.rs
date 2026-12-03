@@ -36,6 +36,10 @@ pub enum Action {
     Around(i64),
     Source(i64),
     ResponseDetails(i64),
+    /// The latest trace of the turn a reply or owner's message belongs to.
+    TurnTrace(i64),
+    /// A free model to answer one message when this one is at its limit; null if none.
+    Alternative(String),
     Draft,
     SaveDraft(String),
     DraftAttachments,

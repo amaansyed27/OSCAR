@@ -1,4 +1,6 @@
 //! The archive: every original turn, searchable and never rewritten.
+const TRACE_DAYS: i64 = 30;
+const TRACE_BYTES: i64 = 20_000_000;
 use super::{chats::chat_key, Store};
 use crate::{action::HistoryQuery, domain::*, text::fts};
 use anyhow::{anyhow, Result};
@@ -303,6 +305,33 @@ impl Store {
             params![message, serde_json::to_string(details)?],
         )?;
         Ok(())
+    }
+    /// Keeps one turn's trace; drops traces older than 30 days, of deleted messages, and the
+    /// oldest beyond 20 MB.
+    pub fn save_trace(&self, user: i64, reply: Option<i64>, trace: &crate::trace::Trace) -> Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        self.db.execute(
+            "INSERT INTO turn_traces(user,reply,at,data) VALUES(?,?,?,?)",
+            params![user, reply, now, serde_json::to_string(trace)?],
+        )?;
+        self.db.execute(
+            "DELETE FROM turn_traces WHERE at<?1 OR user NOT IN (SELECT id FROM messages)",
+            [now - TRACE_DAYS * 86_400],
+        )?;
+        self.db.execute(
+            "DELETE FROM turn_traces WHERE id IN (SELECT id FROM (SELECT id, sum(length(data)) OVER (ORDER BY id DESC) AS kept FROM turn_traces) WHERE kept>?1)",
+            [TRACE_BYTES],
+        )?;
+        Ok(())
+    }
+    /// The latest trace of the turn a message belongs to: a reply, or the owner's message.
+    pub fn trace(&self, message: i64) -> Result<Option<serde_json::Value>> {
+        let text: Option<String> = self.row(
+            "SELECT data FROM turn_traces WHERE reply=?1 OR user=?1 ORDER BY (reply=?1) DESC, id DESC LIMIT 1",
+            [message],
+            |r| r.get(0),
+        )?;
+        Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
     }
     pub fn details(&self, message: i64) -> Result<Option<serde_json::Value>> {
         let text: Option<String> = self.row(

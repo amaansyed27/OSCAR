@@ -111,6 +111,16 @@ impl Fixture {
                     );
                     continue;
                 }
+                // "TPD n" answers as Groq does when a daily token limit is spent (n seconds).
+                if let Some(seconds) = text.strip_prefix("TPD ") {
+                    let body = json!({"error": {"message": "Rate limit reached for model `fixture` in organization `org_01fixturefixture` service tier `on_demand` on tokens per day (TPD): Limit 100000, Used 99990, Requested 500. Please try again in 7m2.5s.", "type": "tokens", "code": "rate_limit_exceeded"}}).to_string();
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 429 Too Many Requests\r\nretry-after: {seconds}\r\nx-ratelimit-remaining-tokens: 5000\r\nx-ratelimit-remaining-requests: 900\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                }
                 // "STATUS n" answers with that HTTP status and an empty body (a 502, say).
                 if let Some(code) = text.strip_prefix("STATUS ") {
                     let _ = write!(

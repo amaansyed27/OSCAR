@@ -54,6 +54,8 @@ pub(crate) struct Plan {
     pub targets: Vec<Target>,
     pub decision: Decision,
     pub budget: usize,
+    /// The owner picked this one model: only a short limit on it is waited out (FIXED_WAIT).
+    pub fixed: bool,
 }
 
 /// What was gathered for this turn beyond the conversation itself.
@@ -96,7 +98,18 @@ impl Runtime {
         let user = intake.id;
         let mut requests = 0;
         let mut reply = None;
-        let result = self.answer(intake, cancel, &mut requests, &mut reply).await;
+        let (result, mut trace) =
+            crate::trace::record(self.answer(intake, cancel, &mut requests, &mut reply)).await;
+        trace.outcome = match &result {
+            Ok(_) => "answered".into(),
+            Err(_) if cancel.is_cancelled() => "stopped".into(),
+            Err(e) => {
+                trace.errors.push(crate::trace::redact(&e.to_string()));
+                if crate::providers::adapters::rate_limited(e).is_some() { "rate-limited".into() } else { "failed".into() }
+            }
+        };
+        let answered = result.as_ref().ok().map(|r| r.assistant.id);
+        let _ = self.db(move |s| s.save_trace(user, answered, &trace)).await;
         let error = match result {
             Ok(done) => {
                 self.emit(Event::Complete {

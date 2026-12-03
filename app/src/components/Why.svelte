@@ -6,7 +6,8 @@
   import { app } from "../lib/state.svelte";
   import { shortName } from "../lib/models";
   import type { ReplyDetails } from "../lib/types";
-  let { details }: { details: ReplyDetails } = $props();
+  import TraceView from "./TraceView.svelte";
+  let { details, message }: { details: ReplyDetails; message: number } = $props();
   const used = $derived(details.usage?.model ? `${details.usage.provider}::${details.usage.model}` : "");
   const planned = $derived(details.route?.[0] ?? "");
   const model = $derived.by(() => {
@@ -44,6 +45,8 @@
       {/if}
       <span class="small">Visuals {visuals}. Style never changes what OSCAR may do.</span>
     </dd>
+    <dt>Trace</dt>
+    <dd><TraceView {message} /></dd>
   </dl>
 </div>
 

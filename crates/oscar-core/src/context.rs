@@ -236,7 +236,8 @@ impl Store {
         Ok(Turn {
             id: m.id,
             role: m.role,
-            content: passage.content,
+            // A reply saved before markers were tidied must not teach the model its notation.
+            content: if m.role == Role::Assistant { crate::text::tidy_markers(&passage.content) } else { passage.content },
             start: passage.span.map(|s| s.0),
             end: passage.span.map(|s| s.1),
         })

@@ -293,3 +293,9 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Ask OSCAR reads the open page once, on request (title, address, main text, up to 30,000 characters) and attaches it to the next message as a removable globe chip. It's treated as untrusted like any attached file. Pages are never read in the background.
 - The page never gets OSCAR's bridge: http(s) only, never OSCAR's own `*.localhost`; browser commands and `oscar` answer only the main window.
 - Tests: browser 11/11 against fixtures and a mock model, real window at 1280×720 in both themes, proving the page goes out only when asked. One live free reply with gpt-oss-120b (key 1) answered from a page. test:desktop, custom endpoints 7/7 and sidebar shots 10/10 still pass. target 22 GB.
+
+## 2026-12-03: Slice 08 Part D, memory markers, the limit card, turn traces
+- Replies no longer show the model's own memory notation ("[#31 + new memory]"). The prompt and the change_memory result now say how to cite, and leftovers are tidied before saving and in history.
+- A model the owner picked waits out at most 15 s of a limit. Past that, one card names the limit (TPM/TPD from Groq's 429) and its reset, and offers "Answer with {a free model}" for this message only. The owner's 74 s turn was two invisible Groq TPM waits (8,000 TPM, 4 requests of 5–7k tokens).
+- Every turn keeps a local trace (calls with key labels, statuses, rate-limit headers, tokens; waits, tools, memory ids, prompt parts), redacted, capped at 30 days and 20 MB. It shows under the reply's eye with Copy trace and Export.
+- Tests: desktop trace 5/5 in both themes; the core suite passes; one live free gpt-oss-120b turn traced (key 1). test:desktop and browser 11/11 still pass.

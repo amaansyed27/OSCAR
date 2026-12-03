@@ -172,7 +172,7 @@
           {#if seconds}<span>{seconds}</span>{/if}
         </span>
       </div>
-      {#if why && details}<Why {details} />{/if}
+      {#if why && details}<Why {details} message={reply.id} />{/if}
       {#each pairs as p (p.q.id)}
         <div class="asked">
           <p class="q">{asked(p.q.content)}</p>

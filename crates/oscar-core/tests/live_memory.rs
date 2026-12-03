@@ -171,7 +171,7 @@ async fn send_patiently(rt: &Runtime, text: &str) {
             Err(e) if e.to_string().contains("HTTP 503") => {
                 tokio::time::sleep(Duration::from_secs(20)).await;
             }
-            Err(e) if e.to_string().contains("rate limited") => {
+            Err(e) if e.to_string().contains("rate limit") => {
                 let wait: u64 = e
                     .to_string()
                     .split_whitespace()

@@ -13,8 +13,9 @@ export interface EnhanceOptions {
   open?: (source: string, lang: string, index: number) => void;
 }
 
-// [#12], [W1], [D:id:3]; models sometimes write [Memory #12] or [Message #12].
-const CITE = /\[(?:(?:Memory|Message|Source)\s*)?(#\d+|W\d+|D:[\w-]+:\d+)\]/gi;
+// [#12], [W1], [D:id:3]; models sometimes write [Memory #12], [Message #12] or, in older
+// replies, their own notes after the id ("[#31 + new memory]"): the chip keeps only the id.
+const CITE = /\[(?:(?:Memory|Message|Source)\s*)?(?:(#\d+)[^\[\]\n]{0,80}?|(W\d+|D:[\w-]+:\d+))\]/gi;
 const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\((.+?)\\\)|(?<![\\\w$])\$(?=\S)([^$\n]+?)(?<=\S)\$(?!\d)/g;
 
 export function enhance(root: HTMLElement, options: EnhanceOptions) {
@@ -95,7 +96,7 @@ async function inline(root: HTMLElement) {
     const text = node.data;
     const frag = document.createDocumentFragment();
     let last = 0;
-    const marks = [...text.matchAll(CITE)].map((m) => ({ at: m.index!, end: m.index! + m[0].length, cite: m[1] }) as Mark);
+    const marks = [...text.matchAll(CITE)].map((m) => ({ at: m.index!, end: m.index! + m[0].length, cite: m[1] ?? m[2] }) as Mark);
     if (katex) for (const m of text.matchAll(MATH)) marks.push({ at: m.index!, end: m.index! + m[0].length, math: m[1] ?? m[2] ?? m[3] ?? m[4], display: !!(m[1] || m[2]) });
     marks.sort((a, b) => a.at - b.at);
     for (const mark of marks) {

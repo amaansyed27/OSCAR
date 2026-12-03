@@ -13,17 +13,34 @@
     return () => clearInterval(t);
   });
   const offline = $derived(/network|connect|offline|dns|timed out|reach/i.test(n.text));
-  function retry() {
-    const user = app.rows.find((r) => r.id === n.retry);
-    if (user) void app.send(user.content, user.attachments.map((a) => a.id), user.id);
+  // A model picked for this message only, from the free ones not resting now.
+  let other = $state<{ model: string; name: string } | null>(null);
+  $effect(() => {
+    other = null;
+    if (n.kind !== "limit" || !app.settings?.model) return;
+    void app.call("alternative", app.settings.model).then((m) => (other = m), () => {});
+  });
+  const said = $derived(n.text.replace(/;?\s*retry after \d+ seconds\.?/i, "."));
+  const clock = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${s} s`);
+  let copied = $state(false);
+  const user = () => app.rows.find((r) => r.id === n.retry);
+  function retry(model?: string) {
+    const u = user();
+    if (u) void app.send(u.content, u.attachments.map((a) => a.id), u.id, model ? { model } : {});
+  }
+  async function copyTrace() {
+    const t = n.retry ? await app.call("turnTrace", n.retry).catch(() => null) : null;
+    if (!t) return;
+    await navigator.clipboard.writeText(JSON.stringify(t, null, 2));
+    copied = true;
   }
 </script>
 
 <div class="notice {n.kind}" role={n.kind === "info" ? "status" : "alert"}>
   <div class="text">
     {#if n.kind === "limit"}
-      <b>{n.text}</b>
-      <span>{left ? `Free quota comes back in ${left} s. I'll keep your message.` : "The limit should have reset."} Or switch to another model now.</span>
+      <b>{said}</b>
+      <span>{left ? `Back in ${clock(left)}. Your message is kept.` : "The limit should have reset."}{other ? "" : " Or pick another model."}</span>
     {:else if n.kind === "error"}
       <b>{offline ? "Can't reach the provider." : n.text}</b>
       <span>{offline ? "Check the internet connection, then try again. Your message is kept." : "Your message is kept. Try again, or pick another model."}</span>
@@ -32,10 +49,14 @@
     {/if}
   </div>
   <div class="acts">
-    {#if n.kind !== "info" && n.retry}
-      <button class="btn" onclick={retry} disabled={n.kind === "limit" && left > 0}><Icon name="retry" size={15} />{n.kind === "limit" && left > 0 ? `Retry in ${left}s` : "Retry"}</button>
+    {#if n.kind === "limit" && n.retry && other}
+      <button class="btn" onclick={() => retry(other!.model)} title="Only this message; your chosen model stays">Answer with {other.name}</button>
+      <button class="btn ghost" onclick={() => retry()} disabled={left > 0}><Icon name="retry" size={15} />Retry</button>
+    {:else if n.kind !== "info" && n.retry}
+      <button class="btn" onclick={() => retry()} disabled={n.kind === "limit" && left > 0}><Icon name="retry" size={15} />{n.kind === "limit" && left > 0 ? "Retry later" : "Retry"}</button>
       <button class="btn ghost" onclick={pickModel}>Switch model</button>
     {/if}
+    {#if n.kind !== "info" && n.retry}<button class="btn ghost" onclick={copyTrace}>{copied ? "Copied" : "Copy trace"}</button>{/if}
     <button class="close" aria-label="Dismiss" onclick={() => (app.notice = null)}><Icon name="x" size={15} /></button>
   </div>
 </div>

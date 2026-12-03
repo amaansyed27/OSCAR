@@ -136,7 +136,7 @@ impl Runtime {
                 offer,
                 cancel,
                 |_, _| Ok(()),
-                |_, _| {},
+                |_, _| true,
             )
             .await?;
             add(spend, &done.usage, &messages, &done);

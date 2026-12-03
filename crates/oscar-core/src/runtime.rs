@@ -322,6 +322,17 @@ impl Runtime {
             Action::Around(id) => output(self.read(move |s| s.around(id, 12)).await?),
             Action::Source(id) => output(self.read(move |s| s.find_message(id)).await?),
             Action::ResponseDetails(id) => output(self.read(move |s| s.details(id)).await?),
+            Action::TurnTrace(id) => output(self.read(move |s| s.trace(id)).await?),
+            Action::Alternative(limited) => {
+                // Another free model that isn't resting, on another provider when one has room.
+                let provider = limited.split("::").next().unwrap_or_default().to_owned();
+                let (targets, _) = self.platform.targets("auto:free", "Answer one message", false, false, None)?;
+                let pick = targets
+                    .iter()
+                    .filter(|t| t.spec.id != limited && t.spec.free)
+                    .min_by_key(|t| t.spec.provider == provider);
+                output(pick.map(|t| json!({"model": t.spec.id, "name": t.spec.name})))
+            }
             Action::Draft => output(self.read(|s| Ok(s.get("draft", ""))).await?),
             Action::SaveDraft(text) => {
                 self.db(move |s| {

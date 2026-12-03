@@ -31,5 +31,6 @@ pub mod runtime;
 pub mod skills;
 pub mod store;
 pub mod text;
+pub mod trace;
 pub mod turn;
 pub mod work;

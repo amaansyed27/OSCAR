@@ -455,6 +455,8 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   setSettings: (patch) => (settings = { ...settings, ...patch }),
   history: () => messages.filter((m) => m.role === "user" || m.content),
   responseDetails: (id) => details.get(id) ?? null,
+  turnTrace: () => null,
+  alternative: () => ({ model: "groq::llama-3.3-70b-versatile", name: "Llama 3.3 70B" }),
   tasks: () => tasks,
   draft: () => "",
   saveDraft: () => null,
@@ -572,7 +574,7 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   canvasSave: (a) => ({ id: a.canvas, reply: 0, title: "draft", lang: "", versions: [{ id: 2, content: a.content, note: a.note, at: new Date().toISOString() }] }),
   source: (id) => messages.find((m) => m.id === id) ?? null,
   send: async (arg) => {
-    if (scene === "limited") throw new Error("GroqCloud is rate limited; retry after 42 seconds.");
+    if (scene === "limited") throw new Error("GroqCloud rate limit: tokens per day (TPD) on qwen/qwen3-32b is used up. It resets in 7 min; retry after 423 seconds.");
     if (arg.automation) {
       const origin = `automation:${arg.automation}:reply`;
       const user: Message = { id: nextId++, role: "user", content: arg.text, created: new Date().toISOString(), status: "complete", attachments: [], origin };

@@ -158,6 +158,7 @@ impl Platform {
     }
     /// The reply finished: record its token counts, measured when the provider sent them.
     pub fn ledger_close(&self, row: i64, usage: &Value, output_estimate: usize) -> Result<()> {
+        crate::trace::done(row, usage);
         let (input, output, measured) = match reported_tokens(usage) {
             Some((i, o)) => (Some(i), o, true),
             None => (None, output_estimate as i64, false),

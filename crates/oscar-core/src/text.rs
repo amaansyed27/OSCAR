@@ -144,6 +144,39 @@ pub fn passage(text: &str, query: &str) -> Passage {
     }
 }
 
+/// A model's own notation around citations, tidied to plain ones: "[#31 + new memory]" and
+/// "[Memory #31, #40]" become "[#31]" and "[#31][#40]"; brackets of memory bookkeeping
+/// ("[new memory]", "[memory saved]") go. Links ("[#1 x](url)") are left alone.
+pub fn tidy_markers(text: &str) -> String {
+    let cited = re(r"(?i)\[\s*(?:memory|message|source)?\s*#\d+[^\[\]\n]{0,80}\]");
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for m in cited.find_iter(text) {
+        if text[m.end()..].starts_with('(') {
+            continue;
+        }
+        out.push_str(&text[last..m.start()]);
+        for id in re(r"#(\d+)").captures_iter(m.as_str()) {
+            out.push_str(&format!("[#{}]", &id[1]));
+        }
+        last = m.end();
+    }
+    out.push_str(&text[last..]);
+    // Bookkeeping brackets, unless they are a link's text.
+    let bookkeeping = re(r"(?i)[ \t]?\[(?:(?:new|saved|updated|stored|added)\s+memor(?:y|ies)|memor(?:y|ies)\s+(?:saved|updated|stored|added|noted))\]");
+    let mut tidy = String::with_capacity(out.len());
+    let mut last = 0;
+    for m in bookkeeping.find_iter(&out) {
+        if out[m.end()..].starts_with('(') {
+            continue;
+        }
+        tidy.push_str(&out[last..m.start()]);
+        last = m.end();
+    }
+    tidy.push_str(&out[last..]);
+    tidy
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,5 +410,14 @@ mod changed_tests {
         assert_eq!(pair("İZMİR uçuşu koltuk 5", "Koltuk artık 7"), None);
         let _ = pair("\u{212A}€21A seat 21A", "seat 22C");
         let _ = pair("seat \u{212A}21A", "\u{212A} seat 22C");
+    }
+
+    #[test]
+    fn tidies_model_notation() {
+        assert_eq!(crate::text::tidy_markers("Got it, noted [#31 + new memory]."), "Got it, noted [#31].");
+        assert_eq!(crate::text::tidy_markers("As said [Memory #3, #40] here"), "As said [#3][#40] here");
+        assert_eq!(crate::text::tidy_markers("Saved [new memory]. Next"), "Saved. Next");
+        assert_eq!(crate::text::tidy_markers("Done [memory saved]"), "Done");
+        assert_eq!(crate::text::tidy_markers("Plain [#12] and [W1] stay; [#2 notes](https://x.y) too"), "Plain [#12] and [W1] stay; [#2 notes](https://x.y) too");
     }
 }

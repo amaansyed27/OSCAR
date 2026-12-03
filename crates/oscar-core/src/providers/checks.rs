@@ -545,7 +545,7 @@ impl Platform {
             &[tool],
             cancel,
             |_, _| Ok(()),
-            |_, _| {},
+            |_, _| true,
         )
         .await?;
         if done.calls.iter().any(|c| c.name == "get_time") {

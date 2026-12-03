@@ -16,6 +16,7 @@ use std::collections::HashSet;
 /// Replaces citations to messages that were never supplied.
 fn ground_messages(answer: &str, citable: &HashSet<i64>) -> String {
     let normalized = re(r"【#?(\d+)】").replace_all(answer, "[#$1]");
+    let normalized = crate::text::tidy_markers(&normalized);
     re(r"\[#(\d+)\]")
         .replace_all(&normalized, |c: &regex::Captures| {
             if c[1].parse().is_ok_and(|id| citable.contains(&id)) {
@@ -37,6 +38,8 @@ impl Runtime {
         draft: Draft,
         requests: i64,
     ) -> Result<Reply> {
+        crate::trace::memories(&prompt.context.memory.iter().map(|m| m.id).collect::<Vec<_>>());
+        crate::trace::memories(&gathered.recalled_memories);
         let mut citable = prompt.context.citable();
         citable.insert(intake.id);
         citable.extend(&gathered.recalled_messages);

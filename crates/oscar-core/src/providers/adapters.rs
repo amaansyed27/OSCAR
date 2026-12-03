@@ -17,15 +17,68 @@ use tokio_util::sync::CancellationToken;
 pub struct RateLimited {
     pub provider: String,
     pub seconds: u64,
+    /// The model whose limit it is ("" when the limit is the key's).
+    pub model: String,
+    /// Which limit, as the provider named it: TPM, TPD, RPM, RPD ("" when it didn't say).
+    pub kind: String,
 }
 impl std::fmt::Display for RateLimited {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} is rate limited; retry after {} seconds.",
-            self.provider, self.seconds
-        )
+        let which = match self.kind.as_str() {
+            "TPM" => "tokens per minute (TPM)",
+            "TPD" => "tokens per day (TPD)",
+            "RPM" => "requests per minute (RPM)",
+            "RPD" => "requests per day (RPD)",
+            "" => "",
+            other => other,
+        };
+        let model = self.model.split_once("::").map_or(self.model.as_str(), |(_, m)| m);
+        write!(f, "{} rate limit", self.provider)?;
+        match (which.is_empty(), model.is_empty()) {
+            (false, false) => write!(f, ": {which} on {model} is used up.")?,
+            (false, true) => write!(f, ": {which} is used up.")?,
+            (true, false) => write!(f, " reached on {model}.")?,
+            (true, true) => write!(f, " reached.")?,
+        }
+        write!(f, " It resets in {}; retry after {} seconds.", human(self.seconds), self.seconds)
     }
+}
+/// "45 s", "7 min", "3 h 10 min".
+pub fn human(seconds: u64) -> String {
+    match seconds {
+        0..=89 => format!("{seconds} s"),
+        90..=5399 => format!("{} min", (seconds + 30) / 60),
+        _ => {
+            let m = (seconds + 30) / 60;
+            if m % 60 == 0 { format!("{} h", m / 60) } else { format!("{} h {} min", m / 60, m % 60) }
+        }
+    }
+}
+/// Which limit a 429 names: Groq's body says "on tokens per day (TPD)"; else the headers
+/// (Groq's request headers count the day, its token headers the minute).
+pub fn limit_kind(body: &str, headers: &reqwest::header::HeaderMap) -> String {
+    if let Some(c) = re(r"\((TPM|TPD|RPM|RPD|ASH|ASD|ITPM|OTPM)\)").captures(body) {
+        return c[1].to_owned();
+    }
+    let zero = |n: &str| headers.get(n).and_then(|v| v.to_str().ok()) == Some("0");
+    if zero("x-ratelimit-remaining-tokens") {
+        "TPM".into()
+    } else if zero("x-ratelimit-remaining-requests") {
+        "RPD".into()
+    } else {
+        String::new()
+    }
+}
+/// Seconds in a reset like Groq's "7m2.5s", "2h1m", "7.66s"; rounded up.
+pub fn reset_seconds(text: &str) -> Option<u64> {
+    let mut total = 0.;
+    let mut any = false;
+    for c in re(r"(\d+(?:\.\d+)?)(ms|h|m|s)").captures_iter(text) {
+        let n: f64 = c[1].parse().ok()?;
+        total += match &c[2] { "h" => n * 3600., "m" => n * 60., "s" => n, _ => n / 1000. };
+        any = true;
+    }
+    any.then(|| total.ceil() as u64)
 }
 impl std::error::Error for RateLimited {}
 
@@ -435,6 +488,8 @@ async fn request(
                 Some(seconds) => RateLimited {
                     provider: target.provider.name.clone(),
                     seconds,
+                    model: target.spec.id.clone(),
+                    kind: String::new(),
                 }
                 .into(),
                 None => e,
@@ -442,6 +497,7 @@ async fn request(
         }
     };
     let headers = auth::headers(platform, &target.provider, &key, &url, &body).await?;
+    let sent = crate::trace::now();
     let response = tokio::select! {_=cancel.cancelled()=>return Err(anyhow!("Stopped")),r=client.post(&url).headers(headers).json(&body).send()=>r.map_err(|_|anyhow::Error::from(Transient(format!("{} could not be reached.",target.provider.name))))?};
     let status = response.status().as_u16();
     let retry = response
@@ -463,6 +519,7 @@ async fn request(
         input_estimate,
         (status == 429).then_some(retry),
     )?;
+    crate::trace::call(row, sent, &target.spec.provider, &target.spec.id, &cid, status, response.headers());
     if (200..300).contains(&status) {
         platform.hold_if_spent(
             &cid,
@@ -490,15 +547,32 @@ async fn request(
             }
             _ => {
                 platform.record_limit(&cid, &target.spec.id, retry)?;
-                RateLimited { provider: target.provider.name.clone(), seconds: retry }.into()
+                crate::trace::failed(row, &said);
+                RateLimited { provider: target.provider.name.clone(), seconds: retry, model: target.spec.id.clone(), kind: String::new() }.into()
             }
         });
     }
     if status == 429 {
+        // The body names the limit (Groq: "on tokens per day (TPD) … try again in 7m2.5s").
+        let headers = response.headers().clone();
+        let raw = network::bounded(response, 16000).await.unwrap_or_default();
+        let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        let body = clean(error_message(&v).unwrap_or(""), &key);
+        let kind = limit_kind(&body, &headers);
+        // retry-after is whole seconds; the body's "try again in" is the same wait, finer.
+        let retry = headers
+            .get("retry-after")
+            .is_none()
+            .then(|| re(r"try again in ([\d.hms]+)").captures(&body).and_then(|c| reset_seconds(&c[1])))
+            .flatten()
+            .unwrap_or(retry);
         platform.record_limit(&cid, &target.spec.id, retry)?;
+        crate::trace::failed(row, &format!("HTTP 429 {body}"));
         return Err(RateLimited {
             provider: target.provider.name.clone(),
             seconds: retry,
+            model: target.spec.id.clone(),
+            kind,
         }
         .into());
     }
@@ -528,6 +602,7 @@ async fn request(
         }
         let reason = message;
         let said = format!("{} returned HTTP {status}. {reason}", target.provider.name);
+        crate::trace::failed(row, &said);
         return Err(if status >= 500 {
             Transient(said).into()
         } else {
@@ -611,7 +686,7 @@ pub async fn stream(
     cancel: &CancellationToken,
     delta: impl FnMut(&str, &str) -> Result<()>,
 ) -> Result<(String, Value)> {
-    let done = stream_with(platform, targets, messages, &[], cancel, delta, |_, _| {}).await?;
+    let done = stream_with(platform, targets, messages, &[], cancel, delta, |_, _| true).await?;
     Ok((done.text, done.usage))
 }
 
@@ -638,7 +713,8 @@ pub async fn stream_with(
     offered: &[ToolSpec],
     cancel: &CancellationToken,
     mut delta: impl FnMut(&str, &str) -> Result<()>,
-    mut waiting: impl FnMut(&str, u64),
+    // Says a limit is being waited out; false means don't wait (a model the owner picked).
+    mut waiting: impl FnMut(&str, u64) -> bool,
 ) -> Result<Streamed> {
     let mut last = anyhow!("No suitable route is available.");
     let spending_ceiling = platform.store().settings().ceiling();
@@ -671,8 +747,11 @@ pub async fn stream_with(
                 Some(limit)
                     if limit.seconds <= SHORT_WAIT && waited + limit.seconds <= 2 * SHORT_WAIT =>
                 {
+                    if !waiting(&limit.provider, limit.seconds + 1) {
+                        return Err(last);
+                    }
+                    crate::trace::wait(&limit.provider, limit.seconds + 1);
                     waited += limit.seconds + 1;
-                    waiting(&limit.provider, limit.seconds + 1);
                     let pause = std::time::Duration::from_secs(limit.seconds + 1);
                     tokio::select! {
                         _ = cancel.cancelled() => return Err(anyhow!("Stopped")),
@@ -690,6 +769,7 @@ pub async fn stream_with(
                 {
                     transient_rounds += 1;
                     let seconds = TRANSIENT_PAUSE * transient_rounds;
+                    crate::trace::wait(&pausing, seconds);
                     waiting(&pausing, seconds);
                     tokio::select! {
                         _ = cancel.cancelled() => return Err(anyhow!("Stopped")),

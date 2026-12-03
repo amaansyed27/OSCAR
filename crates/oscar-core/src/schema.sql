@@ -74,3 +74,8 @@ CREATE INDEX IF NOT EXISTS work_run_chat ON work_runs(chat, id);
 -- Slice 08 rework: files a chat read outside the box, for the side panel's Files.
 CREATE TABLE IF NOT EXISTS work_touched(id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, path TEXT NOT NULL, how TEXT NOT NULL, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 CREATE INDEX IF NOT EXISTS work_touched_chat ON work_touched(chat, id);
+
+-- One trace per turn for triage (crate::trace): no message text, no keys. Capped by age and size.
+CREATE TABLE IF NOT EXISTS turn_traces(id INTEGER PRIMARY KEY, user INTEGER NOT NULL, reply INTEGER, at INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS turn_trace_user ON turn_traces(user);
+CREATE INDEX IF NOT EXISTS turn_trace_reply ON turn_traces(reply);

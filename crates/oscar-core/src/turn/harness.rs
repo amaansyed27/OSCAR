@@ -500,7 +500,7 @@ impl Runtime {
                             value: a.value,
                             ..Default::default()
                         })?;
-                        json!({"saved": id, "words": quote})
+                        json!({"saved": id, "words": quote, "note": "Saved. Say so in plain words; it needs no citation."})
                     }
                     _ => return Err(anyhow!("Use remember, correct or forget.")),
                 };
