@@ -273,3 +273,11 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - The sidebar becomes "Quiet": projects fold, each with a colour moon that fills when open and its chats on a thread; a terracotta lens springs to the active row; no section labels or "none yet".
 - Made, Memories, Automations and Orbit move to a watch-style dock on an arc: the hovered or focused place grows, its neighbours a little, the rest blur; its name and reading show; a dot marks something new. Still under reduced motion. Usage and Settings sit in the foot.
 - Tests: sidebar shots 8/8 (both themes, read), projects 15/15, reach 9/9, desktop, chat, tools-ui 17/17, automations-ui 10/10, made-library 4/4. desktop-work stopped on the free Groq limit after its sidebar steps.
+
+## 2026-12-03: model and provider fixes
+- Testing uses key 1 only (`OSCAR_KEY_ONE_ONLY`, on in debug builds), with a clear error and no fallthrough. The check asks on the real chat path.
+- Errors are named in their own words: OpenRouter privacy setting (links to its settings), gone, provider down, tool-only, Z.ai plan/quota/busy codes, Cloudflare paid-plan-only. A request id containing "403" no longer reads as a key failure.
+- A refresh drops models the provider stopped listing (OpenRouter 473 → 433) and keeps the owner's choices. Counts say "X of Y checked".
+- Auto Free is ranked by real chat outcomes (Groq, then Cloudflare, then OpenRouter; NIM last; two fails rest a model for the day) and says why it picked.
+- Usage → Limits: per-model requests and tokens per minute and day from headers, measured use or dated docs, otherwise "not published". Cloudflare counts neurons.
+- Cloudflare: account from the loader, models named as requests name them, free plan honoured. A refusal for one model no longer rests the key for 30 days. 13 of 25 chat models answer live.

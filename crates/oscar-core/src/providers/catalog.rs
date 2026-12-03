@@ -22,6 +22,8 @@ pub struct ProviderSummary {
     pub data_policy: &'static str,
     /// Whether a priced model could be charged on a free-flagged key here.
     pub bills_free_accounts: bool,
+    /// The account ID comes from the loader (CLOUDFLARE_ACCOUNT_ID); its value isn't sent.
+    pub account_from_environment: bool,
 }
 
 /// Read from the providers' own pages on 2026-11-26, unless marked otherwise.
@@ -32,7 +34,7 @@ fn data_policy(provider: &str) -> &'static str {
         "gemini" => {
             "Unpaid use: Google may use content to improve products, and people may review it."
         }
-        "openrouter" => "Depends on the host. OSCAR asks for hosts that do not collect data.",
+        "openrouter" => "Follows your OpenRouter privacy setting. Background work asks for hosts that don't collect data.",
         "nvidia" => "Trial terms are reported to allow using content to improve products.",
         _ => "No policy checked.",
     }
@@ -110,20 +112,41 @@ impl Platform {
                 [id],
                 decode,
             )?
+            .map(|p| self.with_environment(p))
             .ok_or_else(|| anyhow!("Provider not found."))
     }
     pub fn all_providers(&self) -> Result<Vec<Provider>> {
+        Ok(self
+            .stored_providers()?
+            .into_iter()
+            .map(|p| self.with_environment(p))
+            .collect())
+    }
+    fn stored_providers(&self) -> Result<Vec<Provider>> {
         self.store().rows(
             "SELECT definition FROM cloud_providers ORDER BY rowid",
             [],
             decode,
         )
     }
+    /// Options the loader holds and the stored provider leaves empty: Cloudflare's account
+    /// ID from CLOUDFLARE_ACCOUNT_ID. Filled when read, never stored or shown.
+    fn with_environment(&self, mut p: Provider) -> Provider {
+        if p.protocol == Protocol::Cloudflare && p.account.is_empty() {
+            if let Some(id) = self.env.get("CLOUDFLARE_ACCOUNT_ID").map(|v| v.trim()).filter(|v| plain(v) && !v.is_empty()) {
+                p.account = id.to_owned();
+            }
+        }
+        p
+    }
     pub fn providers(&self) -> Result<Vec<ProviderSummary>> {
-        self.all_providers()?
+        self.stored_providers()?
             .into_iter()
             .map(|provider| {
                 Ok(ProviderSummary {
+                    account_from_environment: provider.protocol == Protocol::Cloudflare
+                        && provider.account.is_empty()
+                        && !self.with_environment(provider.clone()).account.is_empty(),
                     data_policy: data_policy(&provider.id),
                     bills_free_accounts: super::routing::bills_free_accounts(&provider.id),
                     credentials: self.credentials(&provider.id)?,
@@ -222,7 +245,8 @@ impl Platform {
         } else {
             form.id.clone()
         };
-        let existing = self.provider(&id).ok();
+        // As stored: an account ID from the loader is not written into the database.
+        let existing = self.stored_providers()?.into_iter().find(|p| p.id == id);
         if id == "zai-coding"
             || existing
                 .as_ref()
@@ -432,22 +456,45 @@ impl Platform {
             .map(|m| (m.spec.id.clone(), m.spec))
             .collect();
         let mut count = 0;
+        let mut listed: Vec<String> = vec![];
         for item in list.iter().take(3000) {
             let Some(mut spec) = described(id, item, &known) else {
                 continue;
             };
+            listed.push(spec.id.clone());
             if p.protocol == Protocol::Ollama && spec.context.is_none() {
                 spec.context = self.ollama_context(&p, &key, &spec.model).await;
             }
+            // The account ID stays with the loader, out of the stored evidence.
+            let shown = if p.account.is_empty() { url.clone() } else { url.replace(&p.account, "{account}") };
             spec.evidence = format!(
-                "{url}; provider API metadata {}",
+                "{shown}; provider API metadata {}",
                 chrono::Utc::now().to_rfc3339()
             );
             let chat = spec.kind.as_deref().is_none_or(|k| k == "chat");
             self.persist(&spec, chat)?;
             count += 1;
         }
-        Ok(json!({"models": count, "provider": id}))
+        // A full list replaces the old one: what the provider no longer lists is gone.
+        // Rows the owner registered by hand stay; choices on models still listed are kept.
+        let removed = if list.len() < 3000 && !listed.is_empty() {
+            self.drop_unlisted(id, &listed)?
+        } else {
+            0
+        };
+        Ok(json!({"models": count, "removed": removed, "provider": id}))
+    }
+    pub fn drop_unlisted(&self, provider: &str, listed: &[String]) -> Result<usize> {
+        let listed = serde_json::to_string(listed)?;
+        let s = self.store();
+        s.db.execute(
+            "DELETE FROM model_checks WHERE model IN (SELECT id FROM cloud_models WHERE provider=?1 AND id NOT IN (SELECT value FROM json_each(?2)) AND json_extract(definition,'$.evidence') NOT LIKE 'manual registration%')",
+            params![provider, listed],
+        )?;
+        Ok(s.db.execute(
+            "DELETE FROM cloud_models WHERE provider=?1 AND id NOT IN (SELECT value FROM json_each(?2)) AND json_extract(definition,'$.evidence') NOT LIKE 'manual registration%'",
+            params![provider, listed],
+        )?)
     }
 }
 
@@ -525,9 +572,12 @@ pub fn describe(provider: &str, item: &Value) -> Option<Spec> {
 }
 
 fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Option<Spec> {
-    let model = ["id", "name", "model"]
+    // Cloudflare's id is a UUID; requests name the model ("@cf/…"), and its task says the kind.
+    let cloudflare = item["task"].is_object();
+    let fields: &[&str] = if cloudflare { &["name"] } else { &["id", "name", "model"] };
+    let model = fields
         .iter()
-        .find_map(|k| item[k].as_str())?
+        .find_map(|k| item[*k].as_str())?
         .trim_start_matches("models/");
     if model.is_empty() || item["active"] == false {
         return None;
@@ -552,6 +602,30 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
         .or(item["name"].as_str().filter(|n| !n.starts_with("models/")))
         .unwrap_or(model)
         .to_owned();
+    if cloudflare {
+        spec.name = model.rsplit('/').next().unwrap_or(model).to_owned();
+        spec.kind = Some(
+            match item["task"]["name"].as_str().unwrap_or_default() {
+                "Text Generation" => "chat",
+                "Text Embeddings" => "embedding",
+                "Text-to-Image" => "image",
+                "Automatic Speech Recognition" | "Text-to-Speech" => "audio",
+                _ => "other",
+            }
+            .into(),
+        );
+        let property = |id: &str| {
+            item["properties"].as_array().and_then(|a| {
+                a.iter().find(|p| p["property_id"] == id).map(|p| p["value"].clone())
+            })
+        };
+        let number = |v: Value| v.as_u64().or(v.as_str().and_then(|s| s.parse().ok()));
+        spec.context = property("context_window").and_then(number).map(|n| n as usize).or(spec.context);
+        if let Some(v) = property("function_calling") {
+            spec.tools = Some(v == true || v == "true");
+        }
+        spec.streaming = Some(true);
+    }
     spec.context = size(&item["context_window"])
         .or(size(&item["context_length"]))
         .or(size(&item["inputTokenLimit"]))

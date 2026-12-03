@@ -681,6 +681,7 @@ impl Runtime {
             Action::SetSettings(patch) => self.set_settings(patch).await,
             Action::CloudProviders => output(self.platform.providers()?),
             Action::CloudModels(q) => output(self.platform.models(q.provider.as_deref())?),
+            Action::AutoFree => self.platform.auto_free(),
             Action::DiscoverModels(d) => {
                 self.platform
                     .discover(&d.provider, d.credential.as_deref())

@@ -197,6 +197,7 @@ impl Platform {
             env: environment(root)?,
         });
         platform.seed_catalog()?;
+        platform.relabel_checks()?;
         platform.seed_fixture()?;
         Ok(platform)
     }

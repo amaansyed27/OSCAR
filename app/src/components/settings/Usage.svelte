@@ -3,6 +3,9 @@
   today, this month) made of provider colours; click a bar and it unstacks into its providers.
   Then the three limits that matter for this owner, with the rest folded. History: the last 7
   or 30 days as stacked columns, the models that answered most, and where it went.
+  Limits: pick providers, and each shows its enabled models against requests and tokens per
+  minute and per day (Cloudflare: neurons). A limit is the provider's own header, or its docs
+  with the date they were read, or "not published". Nothing is guessed.
   Every figure says where it came from: measured (the provider said) or counted (OSCAR's ledger).
 -->
 <script lang="ts">
@@ -14,7 +17,9 @@
   import Stack from "./Stack.svelte";
 
   const endpoints = new Set(["openrouter", "ollama"]);
-  let tab = $state<"today" | "history">("today");
+  let tab = $state<"today" | "limits" | "history">("today");
+  let chosen = $state<string[] | null>(null);
+  let allRows = $state<Record<string, boolean>>({});
   let span = $state<7 | 30>(7);
   let now = $state(Date.now());
   let loadedAt = $state(Date.now());
@@ -106,7 +111,7 @@
   const clock = (n: number) => (n >= 3600 ? `${Math.floor(n / 3600)} h ${Math.floor((n % 3600) / 60)} m` : n >= 60 ? `${Math.floor(n / 60)} m ${n % 60} s` : `${n} s`);
   const keyName = (p: ProviderUsage, nickname: string, i: number) =>
     /^[A-Z0-9_]+$/.test(nickname) ? `${p.name.replace(/\s*Cloud$/, "")} key ${nickname.match(/_(\d+)$/)?.[1] ?? i + 1}` : nickname;
-  const short = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `${n}`);
+  const short = (n: number) => (n >= 1000 ? `${Number((n / 1000).toFixed(n >= 100000 ? 0 : 1))}k` : `${n}`);
   function meter(m: ModelUsage): { used: number; limit: number; unit: string; source: string } | null {
     const r = m.reported;
     if (r?.requests_limit && r.requests_left !== null) return { used: r.requests_limit - r.requests_left, limit: r.requests_limit, unit: "requests", source: "measured" };
@@ -132,6 +137,13 @@
     }
   }
   const keeps = [0, 15, 30, 50];
+
+  // Limits: providers with models switched on; the ones in use today are chosen first.
+  const limited = $derived(app.usage.filter((p) => p.limits?.models.length));
+  const picked = $derived(chosen ?? limited.filter((p) => p.limits.models.some((m) => m.active)).map((p) => p.provider).slice(0, 2));
+  const pick = (id: string) => (chosen = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  const windows = [["rpm", "Requests / min"], ["rpd", "Requests / day"], ["tpm", "Tokens / min"], ["tpd", "Tokens / day"]] as const;
+  const read = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 </script>
 
 {#snippet dollars(label: string, hint: string, key: "day_dollars" | "month_dollars")}
@@ -183,6 +195,7 @@
   </div>
   <div class="seg" role="group" aria-label="Usage view">
     <button aria-pressed={tab === "today"} onclick={() => (tab = "today")}>Today</button>
+    <button aria-pressed={tab === "limits"} onclick={() => (tab = "limits")}>Limits</button>
     <button aria-pressed={tab === "history"} onclick={() => (tab = "history")}>History</button>
   </div>
 </header>
@@ -310,6 +323,72 @@
       {/if}
     </div>
   {/if}
+{:else if tab === "limits"}
+  <div class="chips" role="group" aria-label="Providers shown">
+    {#each limited as p (p.provider)}
+      <button class="chip" aria-pressed={picked.includes(p.provider)} onclick={() => pick(p.provider)}><i class="dot" style:background={colorOf(p.provider)}></i>{p.name}</button>
+    {:else}
+      <p class="quiet">No provider has models switched on yet.</p>
+    {/each}
+  </div>
+  {#each limited.filter((p) => picked.includes(p.provider)) as p (p.provider)}
+    {@const L = p.limits}
+    {@const cf = !!L.neurons}
+    {@const docs = L.models.find((m) => m.docs)?.docs}
+    {@const live = L.models.some((m) => Object.values(m.source).includes("headers"))}
+    {@const rows = allRows[p.provider] ? L.models : L.models.slice(0, 8)}
+    <section class="group lim">
+      <header class="lh">
+        <h3><i class="dot" style:background={colorOf(p.provider)}></i>{p.name}{#if L.key}<small>{keyName(p, L.key, 0)}</small>{/if}</h3>
+        {#if L.neurons}
+          {@const n = L.neurons}
+          <div class="neur" title="Worked out from tokens and Cloudflare's published neuron rates">
+            <i class="track"><i class="fill" class:full={n.used >= n.limit} style:background={colorOf(p.provider)} style="width: {Math.min(100, (n.used / n.limit) * 100)}%"></i></i>
+            <small><span class="mono">{n.used.toLocaleString()} / {n.limit.toLocaleString()}</span> neurons today · estimated · resets {n.reset}</small>
+          </div>
+        {/if}
+      </header>
+      <div class="tbl" class:cf role="table" aria-label="{p.name} limits">
+        <div class="tr th" role="row">
+          <span role="columnheader">Model</span>
+          {#if cf}<span role="columnheader">Neurons today</span><span role="columnheader">Per 1M in</span><span role="columnheader">Per 1M out</span>
+          {:else}{#each windows as [, label]}<span role="columnheader">{label}</span>{/each}{/if}
+        </div>
+        {#each rows as m (m.id)}
+          <div class="tr" class:idle={!m.active} role="row">
+            <span class="name" title={m.note ?? m.id} role="cell">{m.name}</span>
+            {#if cf}
+              {#if m.neurons}
+                <span class="mono" role="cell">{m.neurons.today.toLocaleString()}</span>
+                <span class="mono" role="cell">{m.neurons.perMillionIn.toLocaleString()}</span>
+                <span class="mono" role="cell">{m.neurons.perMillionOut.toLocaleString()}</span>
+              {:else}
+                <span role="cell" class="np">not published</span><span role="cell"></span><span role="cell"></span>
+              {/if}
+            {:else}
+              {#each windows as [w] (w)}
+                {@const lim = m.limit[w]}
+                <span class="cell" role="cell">
+                  <span class="mono">{short(m.used[w])}{#if lim !== null}<span class="of" class:hdr={m.source[w] === "headers"} title={m.source[w] === "headers" ? "From the provider's own headers" : "From the provider's docs"}> / {short(lim)}</span>{/if}</span>
+                  {#if lim !== null}<i class="track"><i class="fill" class:full={m.used[w] >= lim} style:background={colorOf(p.provider)} style="width: {Math.min(100, (m.used[w] / lim) * 100)}%"></i></i>
+                  {:else}<small class="np">not published</small>{/if}
+                </span>
+              {/each}
+            {/if}
+          </div>
+        {/each}
+      </div>
+      {#if L.models.length > 8}
+        <button class="fold" aria-expanded={!!allRows[p.provider]} onclick={() => (allRows[p.provider] = !allRows[p.provider])}>
+          <Icon name={allRows[p.provider] ? "down" : "chevron"} size={15} />{allRows[p.provider] ? "Fewer models" : `${L.models.length - 8} more switched on`}
+        </button>
+      {/if}
+      <p class="src">
+        Use is {L.key ? "this key's" : "OSCAR's"} count today (UTC).
+        {#if live}Limits in sage come from {p.name}'s own headers{docs ? "; the rest" : ""}{/if}{#if docs}{live ? "" : "Limits"} from <button class="link" onclick={() => app.openLink(docs.url)}>{p.name}'s docs</button>, read {read(docs.read)}{#if L.models.find((m) => m.docs)?.note}: {L.models.find((m) => m.docs)?.note}{/if}.{:else if !live}{p.name} publishes no limits for these models.{/if}
+      </p>
+    </section>
+  {/each}
 {:else}
   <div class="group hist">
     <div class="histhead">
@@ -418,6 +497,27 @@
   .wl small { margin-left: auto; color: var(--ink-3); }
   .quiet { color: var(--ink-3); font-size: 13px; margin: 10px 0 0; }
 
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: 16px; border: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-3); transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+  .chip[aria-pressed="true"] { background: var(--raised); color: var(--ink); border-color: var(--rule-2); }
+  .chip:not([aria-pressed="true"]) .dot { opacity: .4; }
+  .lim { max-width: 980px; margin-bottom: 30px; }
+  .lh { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 8px; }
+  .lh h3 { display: flex; align-items: baseline; gap: 9px; margin: 0; }
+  .lh h3 .dot { align-self: center; }
+  .lh h3 small { font-size: 12.5px; color: var(--ink-3); font-weight: 400; }
+  .neur { display: grid; gap: 5px; width: max-content; min-width: 320px; }
+  .neur small { white-space: nowrap; }
+  .tbl { display: grid; }
+  .tr { display: grid; grid-template-columns: minmax(150px, 1.3fr) repeat(4, minmax(100px, 1fr)); align-items: center; gap: 18px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--rule); font-size: 13px; }
+  .tbl.cf .tr { grid-template-columns: minmax(150px, 1.3fr) repeat(3, minmax(100px, 1fr)); }
+  .tr.th { min-height: 30px; font-size: 12px; color: var(--ink-3); border-top: 0; }
+  .tr.idle .name { color: var(--ink-2); }
+  .cell { display: grid; gap: 5px; }
+  .of { color: var(--ink-3); }
+  .of.hdr { color: var(--sage); }
+  .np { color: var(--ink-3); font-size: 12px; }
+  .src { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-3); max-width: 720px; }
   .shelf { margin-top: 14px; }
   .shelf header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; font-size: 14.5px; }
@@ -435,6 +535,9 @@
   .rest { color: var(--warn); font-size: 12px; }
   @media (max-width: 860px) {
     .top { flex-direction: column; }
+    .tr, .tbl.cf .tr { grid-template-columns: 1fr 1fr; }
+    .tr .name { grid-column: 1 / -1; }
+    .tr.th { display: none; }
     .split { grid-template-columns: 1fr; gap: 24px; }
     .model { grid-template-columns: 1fr auto; gap: 8px 18px; }
     .name, .gauge { grid-column: 1 / -1; }

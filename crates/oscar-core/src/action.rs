@@ -138,6 +138,8 @@ pub enum Action {
     CloudProviders,
     #[serde(deserialize_with = "or_default")]
     CloudModels(ModelQuery),
+    /// What Auto Free would pick now, and why.
+    AutoFree,
     DiscoverModels(Discover),
     SaveProvider(ProviderForm),
     SaveCredential(CredentialForm),

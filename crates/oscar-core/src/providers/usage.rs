@@ -17,7 +17,57 @@ pub const MECHANISMS: &[(&str, &str)] = &[
     ("zai", "none: no limit headers or usage endpoint; OSCAR counts its own requests"),
     ("ollama", "endpoint: GET /api/usage and /api/balance (requests, tokens, USD)"),
     ("tavily", "endpoint: GET /usage (plan credits and key credits)"),
+    ("cloudflare", "none: a free daily allowance of neurons; OSCAR works them out from tokens and the published rates"),
 ];
+
+/// A limit a provider publishes but does not report. Kept with where and when it was read,
+/// so a stale figure can be found and checked again. Nothing here is guessed: a provider or
+/// model that is not listed shows "not published".
+pub struct Published {
+    pub provider: &'static str,
+    /// The model's name at the provider, or a suffix starting with ':' for a family.
+    pub model: &'static str,
+    pub rpm: Option<i64>,
+    pub rpd: Option<i64>,
+    pub tpm: Option<i64>,
+    pub tpd: Option<i64>,
+    /// Cloudflare: neurons per million input and output tokens.
+    pub neurons: Option<(i64, i64)>,
+    pub note: &'static str,
+    pub source: &'static str,
+    pub read: &'static str,
+}
+
+const GROQ: &str = "https://console.groq.com/docs/rate-limits";
+const OPENROUTER: &str = "https://openrouter.ai/docs/api-reference/limits";
+const CF_PRICING: &str = "https://developers.cloudflare.com/workers-ai/platform/pricing/";
+const fn groq(model: &'static str, rpm: i64, tpm: i64) -> Published {
+    Published { provider: "groq", model, rpm: Some(rpm), rpd: Some(1000), tpm: Some(tpm), tpd: Some(200_000), neurons: None, note: "per model, per account", source: GROQ, read: "2026-12-02" }
+}
+const fn cloudflare(model: &'static str, input: i64, output: i64) -> Published {
+    Published { provider: "cloudflare", model, rpm: Some(300), rpd: None, tpm: None, tpd: None, neurons: Some((input, output)), note: "300 requests a minute is the text-generation default", source: CF_PRICING, read: "2026-12-02" }
+}
+pub const PUBLISHED: &[Published] = &[
+    groq("openai/gpt-oss-120b", 30, 8_000),
+    groq("openai/gpt-oss-20b", 30, 8_000),
+    groq("qwen/qwen3.8-27b", 30, 8_000),
+    groq("openai/gpt-oss-safeguard-20b", 3, 2_000),
+    Published { provider: "openrouter", model: ":free", rpm: Some(20), rpd: Some(50), tpm: None, tpd: None, neurons: None, note: "a day's 50 requests are shared by every free model; 1,000 once the account has bought 10 credits", source: OPENROUTER, read: "2026-12-02" },
+    cloudflare("@cf/qwen/qwen3.8-27b", 40_909, 290_909),
+    cloudflare("@cf/openai/gpt-oss-120b", 31_818, 68_182),
+    cloudflare("@cf/openai/gpt-oss-20b", 18_182, 27_273),
+    cloudflare("@cf/meta/llama-3.3-70b-instruct-fp8-fast", 26_668, 204_805),
+    cloudflare("@cf/qwen/qwen3-30b-a3b-fp8", 4_625, 30_475),
+];
+/// Cloudflare's free allowance: neurons a day for the account, reset at 00:00 UTC.
+pub const CLOUDFLARE_FREE_NEURONS: i64 = 10_000;
+
+pub fn published(provider: &str, model: &str) -> Option<&'static Published> {
+    PUBLISHED.iter().find(|p| {
+        p.provider == provider
+            && if p.model.starts_with(':') { model.ends_with(p.model) } else { model == p.model }
+    })
+}
 
 /// Documented limits no provider reports, enforced from the ledger.
 /// (provider, model suffix, requests per minute)
@@ -203,6 +253,81 @@ impl Platform {
                 updated + window as i64 > chrono::Utc::now().timestamp()
             })
     }
+    /// Key 1's use of each enabled chat model against its limits: requests and tokens per
+    /// minute and per day. A limit comes from the provider's headers, else the published
+    /// table, else it is "not published" (null). Use is the provider's own count where its
+    /// headers give one, else OSCAR's ledger.
+    pub fn limits(&self, provider: &str) -> Result<Value> {
+        let key = match self.slot_one(provider)? {
+            Some(k) => k,
+            None => match self.credentials(provider)?.into_iter().next() {
+                Some(k) => k.id,
+                None => "anonymous".into(),
+            },
+        };
+        let now = chrono::Utc::now().timestamp();
+        let day = now - now.rem_euclid(86_400);
+        let used: std::collections::HashMap<String, (i64, i64, i64, i64, i64, i64)> = self
+            .store()
+            .rows(
+                "SELECT model, sum(at>?2), sum(at>=?3), coalesce(sum(CASE WHEN at>?2 AND status<400 THEN input+output END),0), coalesce(sum(CASE WHEN at>=?3 AND status<400 THEN input+output END),0), coalesce(sum(CASE WHEN at>=?3 AND status<400 THEN input END),0), coalesce(sum(CASE WHEN at>=?3 AND status<400 THEN output END),0) FROM usage_ledger WHERE credential=?1 AND provider=?4 GROUP BY model",
+                params![key, now - 60, day, provider],
+                |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))),
+            )?
+            .into_iter()
+            .collect();
+        let mut neurons_today = 0f64;
+        let mut rows = vec![];
+        for m in self.models(Some(provider))? {
+            if !m.enabled || m.spec.kind.as_deref().is_some_and(|k| k != "chat") {
+                continue;
+            }
+            let (rpm, rpd, tpm, tpd, tin, tout) = used.get(&m.spec.id).copied().unwrap_or_default();
+            let docs = published(provider, &m.spec.model);
+            let mut limit = json!({
+                "rpm": docs.and_then(|d| d.rpm), "rpd": docs.and_then(|d| d.rpd),
+                "tpm": docs.and_then(|d| d.tpm), "tpd": docs.and_then(|d| d.tpd),
+            });
+            let mut source = json!({});
+            for k in ["rpm", "rpd", "tpm", "tpd"] {
+                if !limit[k].is_null() {
+                    source[k] = json!("docs");
+                }
+            }
+            let mut use_ = json!({"rpm": rpm, "rpd": rpd, "tpm": tpm, "tpd": tpd});
+            // Groq's headers: requests are per day, tokens per minute.
+            if let (Some(q), "groq") = (self.reported_quota(&key, &m.spec.id), provider) {
+                for (count, left, max) in [("rpd", "requests_left", "requests_limit"), ("tpm", "tokens_left", "tokens_limit")] {
+                    if let (Some(l), Some(n)) = (q[left].as_i64(), q[max].as_i64()) {
+                        limit[count] = json!(n);
+                        use_[count] = json!((n - l).max(0));
+                        source[count] = json!("headers");
+                    }
+                }
+            }
+            let neurons = docs.and_then(|d| d.neurons).map(|(i, o)| {
+                let n = (tin as f64 * i as f64 + tout as f64 * o as f64) / 1e6;
+                neurons_today += n;
+                json!({"today": n.round() as i64, "perMillionIn": i, "perMillionOut": o})
+            });
+            rows.push(json!({
+                "id": m.spec.id, "name": m.spec.name, "used": use_, "limit": limit, "source": source,
+                "neurons": neurons, "note": docs.map(|d| d.note),
+                "docs": docs.map(|d| json!({"url": d.source, "read": d.read})),
+                "active": rpd > 0,
+            }));
+        }
+        rows.sort_by_key(|r| (!r["active"].as_bool().unwrap_or(false), r["docs"].is_null(), r["name"].as_str().unwrap_or("").to_lowercase()));
+        let nickname = self.credentials(provider)?.into_iter().find(|k| k.id == key).map(|k| k.nickname);
+        Ok(json!({
+            "key": nickname,
+            "models": rows,
+            "neurons": (provider == "cloudflare").then(|| json!({
+                "used": neurons_today.round() as i64, "limit": CLOUDFLARE_FREE_NEURONS, "reset": "00:00 UTC",
+                "source": CF_PRICING, "read": "2026-12-02",
+            })),
+        }))
+    }
     /// Every provider with a key: how it reports usage, each key's use, and the last report.
     pub fn usage(&self) -> Result<Value> {
         let reports: Value = self.store().json("usage_reports");
@@ -240,6 +365,7 @@ impl Platform {
                 "mechanism": mechanism.unwrap_or("not researched: OSCAR counts its own requests"),
                 "keys": listed,
                 "report": reports.get(&p.id).cloned().unwrap_or(Value::Null),
+                "limits": self.limits(&p.id)?,
             }));
         }
         Ok(json!(out))
@@ -355,6 +481,60 @@ mod tests {
             secret: secret.into(),
         })
         .unwrap()
+    }
+
+    fn add(p: &Platform, provider: &str, model: &str) -> String {
+        let spec = crate::providers::Spec::manual(provider, model);
+        p.store().db.execute(
+            "INSERT OR REPLACE INTO cloud_models(id,provider,definition,enabled,updated) VALUES(?,?,?,1,'now')",
+            params![spec.id, provider, serde_json::to_string(&spec).unwrap()],
+        ).unwrap();
+        spec.id
+    }
+
+    #[test]
+    fn limits_come_from_headers_then_the_docs_and_never_from_a_guess() {
+        let d = tempfile::tempdir().unwrap();
+        let p = platform(&d);
+        let id = key(&p, "groq", "test-secret-0009");
+        let known = add(&p, "groq", "openai/gpt-oss-120b");
+        let unknown = add(&p, "groq", "someone/unlisted-model");
+        let row = p.ledger_open("groq", &id, &known, 200, 100, None).unwrap();
+        p.ledger_close(row, &json!({"prompt_tokens": 100, "completion_tokens": 20}), 0).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-ratelimit-remaining-requests", HeaderValue::from_static("990"));
+        headers.insert("x-ratelimit-limit-requests", HeaderValue::from_static("1000"));
+        headers.insert("x-ratelimit-reset-requests", HeaderValue::from_static("1h"));
+        p.record_quota(&id, &known, &headers).unwrap();
+        let out = p.limits("groq").unwrap();
+        let rows = out["models"].as_array().unwrap();
+        let k = rows.iter().find(|r| r["id"] == known.as_str()).unwrap();
+        assert_eq!(k["limit"]["rpd"], 1000);
+        assert_eq!(k["used"]["rpd"], 10, "the provider's own count");
+        assert_eq!(k["source"]["rpd"], "headers");
+        assert_eq!(k["limit"]["tpd"], 200_000);
+        assert_eq!(k["source"]["tpd"], "docs");
+        assert_eq!(k["used"]["tpd"], 120);
+        assert_eq!(k["docs"]["read"], "2026-12-02");
+        let u = rows.iter().find(|r| r["id"] == unknown.as_str()).unwrap();
+        for f in ["rpm", "rpd", "tpm", "tpd"] {
+            assert!(u["limit"][f].is_null(), "{f} is not published");
+        }
+        assert_eq!(rows[0]["id"], known.as_str(), "models in use come first");
+    }
+
+    #[test]
+    fn cloudflare_counts_neurons_from_tokens() {
+        let d = tempfile::tempdir().unwrap();
+        let p = platform(&d);
+        let model = add(&p, "cloudflare", "@cf/openai/gpt-oss-20b");
+        let row = p.ledger_open("cloudflare", "anonymous", &model, 200, 0, None).unwrap();
+        p.ledger_close(row, &json!({"prompt_tokens": 1000, "completion_tokens": 1000}), 0).unwrap();
+        let out = p.limits("cloudflare").unwrap();
+        // 1000 × 18,182 / 1M + 1000 × 27,273 / 1M = 45.5 neurons.
+        assert_eq!(out["models"][0]["neurons"]["today"], 45);
+        assert_eq!(out["neurons"]["used"], 45);
+        assert_eq!(out["neurons"]["limit"], 10_000);
     }
 
     #[test]

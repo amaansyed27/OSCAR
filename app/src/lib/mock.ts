@@ -184,7 +184,7 @@ const providers: Provider[] = [
   provider("groq", "GroqCloud", "Agreement bars training on requests. Content is not kept by default.", 4),
   provider("nvidia", "NVIDIA NIM", "Trial terms are reported to allow using content to improve products.", 2),
   provider("gemini", "Google AI Studio", "Unpaid use: Google may use content to improve products, and people may review it.", 3),
-  provider("openrouter", "OpenRouter", "Depends on the host. OSCAR asks for hosts that do not collect data.", 4, true),
+  provider("openrouter", "OpenRouter", "Follows your OpenRouter privacy setting. Background work asks for hosts that don't collect data.", 4, true),
   provider("zai", "Z.ai", "No policy checked.", 2, true),
   { ...provider("tavily", "Tavily Search", "Search queries are sent to Tavily.", 3), kind: "search" },
   { ...provider("brave", "Brave Search", "Search queries are sent to Brave.", 1), kind: "search" },
@@ -464,6 +464,11 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   componentState: () => ({ "0": true }),
   saveComponentState: () => null,
   cloudModels: () => models,
+  autoFree: () => {
+    const free = models.filter((m) => m.verified && m.enabled && m.input_price === 0);
+    const pick = free[0] ? { id: free[0].id, name: free[0].name, provider: free[0].provider } : null;
+    return { pick, reason: pick ? "Groq comes first for free models" : "No free model has answered a check on your keys yet.", next: [], resting: [] };
+  },
   cloudProviders: () => providers,
   cancel: () => ((stopped = true), null),
   memories: (q) => {

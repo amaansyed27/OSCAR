@@ -153,6 +153,7 @@
                 <span>{p.bills_free_accounts ? "Can bill a key with credit" : "Never bills a free key"}</span>
                 <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span>
                 <span class="mono">{p.model_count} {p.model_count === 1 ? "model" : "models"}</span>
+                {#if p.account_from_environment}<span>Account ID from your environment</span>{/if}
               </p>
             </div>
             {#if p.docs}<button class="btn" onclick={() => app.openLink(p.docs!)}>Docs</button>{/if}

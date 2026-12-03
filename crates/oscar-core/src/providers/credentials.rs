@@ -37,6 +37,31 @@ fn fingerprint(secret: &str) -> String {
 fn is_environment(source: &str) -> bool {
     source.starts_with("environment:")
 }
+/// Key 1 among (id, source) rows in the order they were added.
+fn slot_one_of(env: &str, rows: &[(String, String)]) -> Option<String> {
+    let named = |name: String| rows.iter().find(|(_, s)| *s == format!("environment:{name}"));
+    (!env.is_empty())
+        .then(|| named(format!("{env}_1")).or_else(|| named(env.to_owned())))
+        .flatten()
+        .or_else(|| rows.first())
+        .map(|(id, _)| id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slot_one_of;
+    #[test]
+    fn key_one_is_the_numbered_one_then_the_bare_one_then_the_first() {
+        let rows = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let r = rows(&[("g:K_2", "environment:K_2"), ("g:K_1", "environment:K_1"), ("g:K", "environment:K")]);
+        assert_eq!(slot_one_of("K", &r).as_deref(), Some("g:K_1"));
+        let r = rows(&[("g:K_3", "environment:K_3"), ("g:K", "environment:K")]);
+        assert_eq!(slot_one_of("K", &r).as_deref(), Some("g:K"));
+        let r = rows(&[("u1", "settings"), ("u2", "settings")]);
+        assert_eq!(slot_one_of("K", &r).as_deref(), Some("u1"));
+        assert_eq!(slot_one_of("K", &[]), None);
+    }
+}
 
 impl Platform {
     /// Registers keys found in the environment without storing their values.
@@ -105,6 +130,21 @@ impl Platform {
         if self.provider(provider).is_ok_and(|p| p.auth == Auth::None) {
             return Ok(("anonymous".into(), String::new()));
         }
+        // Testing touches key 1 only; keys 2+ are the owner's own. No falling through.
+        let pinned = if self.key_one_only() {
+            let Some(one) = self.slot_one(provider)? else {
+                return Err(anyhow!("No key 1 is set for this provider."));
+            };
+            if preferred.is_some_and(|p| p != one) {
+                return Err(anyhow!("Testing uses key 1 only, so this route's other key is not used."));
+            }
+            if let Some(why) = self.unavailable(&one, model.unwrap_or(ANY_MODEL))? {
+                return Err(anyhow!("Key 1 for this provider is {why}. Testing uses key 1 only, so keys 2 and up are not tried."));
+            }
+            Some(one)
+        } else {
+            None
+        };
         let rotate = self.store().settings().rotate_keys;
         let candidates: Vec<(String, String, Option<String>)> = self.store().rows(
             "SELECT id,source,secret FROM cloud_credentials WHERE provider=?1 AND enabled=1 AND cooldown_until<=?2 ORDER BY CASE WHEN ?3 THEN coalesce(last_used,'') END, last_success DESC, id",
@@ -112,6 +152,9 @@ impl Platform {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         for (id, source, sealed) in candidates {
+            if pinned.as_ref().is_some_and(|one| *one != id) {
+                continue;
+            }
             if preferred.is_some_and(|p| p != id) {
                 continue;
             }
@@ -127,6 +170,42 @@ impl Platform {
             }
         }
         Err(anyhow!("No enabled credential is available for this provider. Check its keys in Settings → Providers and keys; a key may be resting after a limit."))
+    }
+    /// Whether only key 1 of each provider may be used. On by default in debug builds,
+    /// which is where the owner tests; `OSCAR_KEY_ONE_ONLY=0` or `=1` in the loader decides.
+    pub fn key_one_only(&self) -> bool {
+        match self.env.get("OSCAR_KEY_ONE_ONLY").map(|v| v.trim()) {
+            Some("0") | Some("false") => false,
+            Some(_) => true,
+            None => cfg!(debug_assertions),
+        }
+    }
+    /// A provider's key 1: `<ENV>_1`, else the bare `<ENV>`, else the first key saved.
+    pub fn slot_one(&self, provider: &str) -> Result<Option<String>> {
+        let env = self.provider(provider).map(|p| p.env).unwrap_or_default();
+        let rows: Vec<(String, String)> = self.store().rows(
+            "SELECT id,source FROM cloud_credentials WHERE provider=? ORDER BY rowid",
+            [provider],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(slot_one_of(&env, &rows))
+    }
+    /// Why a key can't be used now, in a few words; None when it can.
+    fn unavailable(&self, id: &str, model: &str) -> Result<Option<String>> {
+        let row: Option<(i64, i64)> = self.store().row(
+            "SELECT enabled,cooldown_until FROM cloud_credentials WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let now = chrono::Utc::now().timestamp();
+        Ok(match row {
+            None => Some("missing".into()),
+            Some((0, _)) => Some("switched off".into()),
+            Some((_, until)) if until > now => Some(format!("resting for {} s after an error", until - now)),
+            _ => self
+                .limit_left(id, model)
+                .map(|s| format!("waiting out a limit for {s} s")),
+        })
     }
     pub fn save_credential(&self, form: &CredentialForm) -> Result<String> {
         self.provider(&form.provider)?;

@@ -6,7 +6,8 @@ use crate::{
 };
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use rusqlite::params;
+use serde_json::{json, Value};
 pub const TASKS: &[&str] = &[
     "conversation",
     "knowledge questions",
@@ -223,13 +224,134 @@ pub const PROVEN_CONTEXT: usize = 8192;
 
 // Ollama Cloud left this list on 2026-11-27: its free plan is now pay-as-you-go with a $0
 // allowance, so only a known zero price counts as free there.
-const CANNOT_BILL_FREE_ACCOUNTS: [&str; 3] = ["groq", "gemini", "nvidia"];
+// Cloudflare joined on 2026-12-03: on the Workers Free plan, use past the daily neurons
+// "will fail with an error"; only Workers Paid is charged (workers-ai/platform/pricing,
+// dateModified 2026-11-18).
+const CANNOT_BILL_FREE_ACCOUNTS: [&str; 4] = ["groq", "gemini", "nvidia", "cloudflare"];
 
 pub fn bills_free_accounts(provider: &str) -> bool {
     !CANNOT_BILL_FREE_ACCOUNTS.contains(&provider)
 }
 
+/// How a model has done in OSCAR's own requests: from the usage ledger, the last 7 days.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Outcome {
+    /// Requests that reached a verdict (rate limits are not a verdict on the model).
+    pub tries: i64,
+    /// Requests that came back with an answer.
+    pub answered: i64,
+    /// Failures in a row today, newest first, before any answer.
+    pub failed_in_a_row: i64,
+}
+
+/// Which free providers answer best in real use, best first. Groq first for the models it
+/// serves, then Cloudflare, then OpenRouter's :free. NVIDIA NIM answered poorly in the
+/// owner's real use (2026-12-01), so it is last and never the first pick while others fit.
+pub fn provider_tier(provider: &str) -> u8 {
+    match provider {
+        "fixture" | "groq" => 0,
+        "cloudflare" => 1,
+        "openrouter" => 2,
+        "nvidia" => 9,
+        _ => 5,
+    }
+}
+
+/// A free model that failed twice in a row today rests for the rest of the day.
+pub const FAILS_TO_REST: i64 = 2;
+
+/// Orders free models by real outcomes: models resting today are dropped (and named), then
+/// models that mostly fail go last, then provider preference, success rate and latency.
+pub fn order_free(models: Vec<Spec>, outcomes: &std::collections::HashMap<String, Outcome>) -> (Vec<Spec>, Vec<Spec>) {
+    let (rested, mut kept): (Vec<Spec>, Vec<Spec>) = models
+        .into_iter()
+        .partition(|m| outcomes.get(&m.id).is_some_and(|o| o.failed_in_a_row >= FAILS_TO_REST));
+    let rate = |m: &Spec| outcomes.get(&m.id).filter(|o| o.tries > 0).map_or(0.75, |o| o.answered as f64 / o.tries as f64);
+    let poor = |m: &Spec| outcomes.get(&m.id).is_some_and(|o| o.tries >= 3 && o.answered * 2 < o.tries);
+    kept.sort_by(|a, b| {
+        (poor(a), provider_tier(&a.provider))
+            .cmp(&(poor(b), provider_tier(&b.provider)))
+            .then_with(|| rate(b).total_cmp(&rate(a)))
+            .then_with(|| a.latency_ms.unwrap_or(f64::MAX).total_cmp(&b.latency_ms.unwrap_or(f64::MAX)))
+    });
+    (kept, rested)
+}
+
+/// Why Auto Free put this model first, in a few words.
+pub fn free_reason(top: &Spec, outcome: Option<&Outcome>, rested: usize) -> String {
+    let provider = match top.provider.as_str() {
+        "groq" => "Groq comes first for free models",
+        "cloudflare" => "Cloudflare, as Groq has nothing that fits",
+        "openrouter" => "OpenRouter free, as Groq and Cloudflare have nothing that fits",
+        "nvidia" => "NVIDIA, as nothing else fits",
+        _ => "the best free model that fits",
+    };
+    let mut why = provider.to_owned();
+    match outcome.filter(|o| o.tries > 0) {
+        Some(o) => why.push_str(&format!(" · answered {} of {} this week", o.answered, o.tries)),
+        None => why.push_str(" · not used yet"),
+    }
+    if let Some(ms) = top.latency_ms {
+        why.push_str(&format!(" · {:.1} s at its check", ms / 1000.));
+    }
+    if rested > 0 {
+        why.push_str(&format!(" · {rested} resting today after failing twice"));
+    }
+    why
+}
+
 impl Platform {
+    /// Each model's real outcomes from the usage ledger. A reply still streaming is not
+    /// counted, nor are the check's own probes (a vision probe refused is not a failed chat).
+    pub fn outcomes(&self) -> std::collections::HashMap<String, Outcome> {
+        let now = chrono::Utc::now().timestamp();
+        let (today, _) = super::limits::day_and_month_start();
+        let rows: Vec<(String, i64, i64, i64)> = self
+            .store()
+            .rows(
+                "SELECT l.model,l.at,l.status,l.output FROM usage_ledger l WHERE l.at>=?1 AND l.status!=429 AND NOT (l.status<400 AND l.output=0 AND l.at>?2) AND NOT EXISTS (SELECT 1 FROM model_checks c WHERE c.model=l.model AND l.at BETWEEN c.checked-180 AND c.checked) ORDER BY l.model, l.at DESC, l.id DESC",
+                params![now - 7 * 86_400, now - 120],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap_or_default();
+        let mut out: std::collections::HashMap<String, Outcome> = Default::default();
+        let mut streak_over: std::collections::HashSet<String> = Default::default();
+        for (model, at, status, output) in rows {
+            let answered = status < 400 && output > 0;
+            let o = out.entry(model.clone()).or_default();
+            o.tries += 1;
+            o.answered += answered as i64;
+            if !streak_over.contains(&model) {
+                if answered || at < today {
+                    streak_over.insert(model);
+                } else {
+                    o.failed_in_a_row += 1;
+                }
+            }
+        }
+        out
+    }
+    /// What Auto Free would pick now, and why, for Settings → Models.
+    pub fn auto_free(&self) -> Result<Value> {
+        let outcomes = self.outcomes();
+        let free: Vec<Spec> = self
+            .models(None)?
+            .into_iter()
+            .filter(|m| m.enabled && m.verified && self.credential(&m.spec.provider, None).is_ok())
+            .map(|m| self.on_account(m.spec, None).map(|s| s.0))
+            .collect::<Result<_>>()?;
+        let free: Vec<Spec> = free.into_iter().filter(|m| m.free && m.input_price == Some(0.) && m.output_price == Some(0.)).collect();
+        let (order, rested) = order_free(free, &outcomes);
+        let Some(top) = order.first() else {
+            return Ok(json!({"pick": null, "reason": "No free model has answered a check on your keys yet.", "next": [], "resting": rested.iter().map(|m| &m.name).collect::<Vec<_>>()}));
+        };
+        Ok(json!({
+            "pick": {"id": top.id, "name": top.name, "provider": top.provider},
+            "reason": free_reason(top, outcomes.get(&top.id), rested.len()),
+            "next": order.iter().skip(1).take(3).map(|m| json!({"id": m.id, "name": m.name, "provider": m.provider})).collect::<Vec<_>>(),
+            "resting": rested.iter().map(|m| &m.name).collect::<Vec<_>>(),
+        }))
+    }
     /// Whether this model costs nothing through the owner's keys.
     pub fn free_here(&self, spec: &Spec) -> bool {
         if spec.input_price == Some(0.) && spec.output_price == Some(0.) {
@@ -280,6 +402,7 @@ impl Platform {
                 .is_some_and(|t| chrono::Utc::now().timestamp() - t < 86400);
             if !spec.free
                 || !fresh
+                || !self.private_allowed(&spec.id)
                 || !provider.enabled
                 || !provider.protocol.converses()
                 || self
@@ -358,8 +481,17 @@ impl Platform {
                 }
             }
             let input = count(text) + 1024;
-            let first = rank(checked, mode, &decision, input, settings.ceiling());
-            let more = rank(unchecked, mode, &decision, input, settings.ceiling());
+            let mut first = rank(checked, mode, &decision, input, settings.ceiling());
+            let mut more = rank(unchecked, mode, &decision, input, settings.ceiling());
+            if mode == "free" {
+                // Free models in the order they answer real chats, not the order they list.
+                let outcomes = self.outcomes();
+                for list in [&mut first, &mut more] {
+                    if let Ok(models) = list {
+                        *models = order_free(std::mem::take(models), &outcomes).0;
+                    }
+                }
+            }
             let ranked = match (first, more) {
                 (Ok(mut a), Ok(b)) => (a.extend(b), a).1,
                 (Ok(a), Err(_)) | (Err(_), Ok(a)) => a,

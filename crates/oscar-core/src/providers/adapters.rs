@@ -450,7 +450,8 @@ async fn request(
         .and_then(|s| s.to_str().ok())
         .and_then(|s| s.parse().ok())
         .unwrap_or(60);
-    if status != 429 {
+    // A 401 or 403 is recorded once its body says whether it is about the key or the model.
+    if status != 429 && status != 401 && status != 403 {
         platform.record_status(&cid, status, retry)?;
     }
     platform.record_quota(&cid, &target.spec.id, response.headers())?;
@@ -470,6 +471,29 @@ async fn request(
             response.headers(),
         )?;
     }
+    if status == 429 && target.spec.provider.starts_with("zai") {
+        // Z.ai sends payment and plan refusals as HTTP 429 too; its body's code says which.
+        let raw = network::bounded(response, 16000).await.unwrap_or_default();
+        let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        let (code, message) = zai_error(&v);
+        let message = clean(&message, &key);
+        let said = format!("{} returned HTTP 429, code {code}. {message}", target.provider.name);
+        return Err(match code.as_str() {
+            "1113" | "1311" => {
+                platform.record_limit(&cid, &target.spec.id, 86_400)?;
+                anyhow!(said)
+            }
+            "1308" | "1310" => {
+                let wait = zai_reset(&message).unwrap_or(3600);
+                platform.record_limit(&cid, &target.spec.id, wait)?;
+                anyhow!("{said} Quota used up.")
+            }
+            _ => {
+                platform.record_limit(&cid, &target.spec.id, retry)?;
+                RateLimited { provider: target.provider.name.clone(), seconds: retry }.into()
+            }
+        });
+    }
     if status == 429 {
         platform.record_limit(&cid, &target.spec.id, retry)?;
         return Err(RateLimited {
@@ -479,19 +503,30 @@ async fn request(
         .into());
     }
     if !(200..300).contains(&status) {
-        let reason = if status == 400 || status == 404 || status == 422 {
-            let raw = network::bounded(response, 16000).await.unwrap_or_default();
-            let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
-            let message = v["error"]["message"]
-                .as_str()
-                .unwrap_or("The request was rejected.")
-                .replace(&key, "[credential]");
-            re(r"(?i)(?:sk-|bearer )[a-z0-9_-]{8,}")
-                .replace_all(&truncate(&message, 400), "[credential]")
-                .into_owned()
-        } else {
-            match status { 429=>format!("Rate limited; retry after {retry} seconds. No quota-evading key rotation was attempted."),401|403=>"Check this credential and its product access.".into(),_=>"The request was not completed.".into() }
+        let raw = network::bounded(response, 16000).await.unwrap_or_default();
+        let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        let fallback = match status {
+            401 | 403 => "Check this credential and its product access.",
+            s if s >= 500 => "The request was not completed.",
+            _ => "The request was rejected.",
         };
+        let said = error_message(&v).unwrap_or(fallback);
+        let mut message = clean(said, &key);
+        if !target.provider.account.is_empty() {
+            message = message.replace(&target.provider.account, "[account]");
+        }
+        if target.private && target.spec.provider == "openrouter" && message.to_lowercase().contains("data policy") {
+            platform.note_private(&target.spec.id, &cid, false)?;
+        }
+        if status == 401 || status == 403 {
+            if key_still_good(&target.spec.provider, status, &message) {
+                // The key works; this model is closed to it (a partner model, a paid-only model).
+                platform.record_limit(&cid, &target.spec.id, 86_400)?;
+            } else {
+                platform.record_status(&cid, status, retry)?;
+            }
+        }
+        let reason = message;
         let said = format!("{} returned HTTP {status}. {reason}", target.provider.name);
         return Err(if status >= 500 {
             Transient(said).into()
@@ -499,7 +534,50 @@ async fn request(
             anyhow!(said)
         });
     }
+    if target.private && target.spec.provider == "openrouter" {
+        platform.note_private(&target.spec.id, &cid, true)?;
+    }
     Ok((response, cid, row))
+}
+/// The message in an error body: OpenAI-style `error.message`, or Cloudflare's `errors[0].message`.
+fn error_message(v: &Value) -> Option<&str> {
+    v["error"]["message"]
+        .as_str()
+        .or(v["errors"][0]["message"].as_str())
+        .or(v["error"].as_str())
+        .filter(|m| !m.trim().is_empty())
+}
+/// Whether a 401 or 403 leaves the key usable for other models. Cloudflare answers 403 for a
+/// model the account cannot use while the token itself is fine; its bad-token answer says
+/// "Authentication error". Every other provider's 401 or 403 is about the key.
+pub fn key_still_good(provider: &str, status: u16, message: &str) -> bool {
+    provider == "cloudflare" && status == 403 && !message.to_lowercase().contains("authentication")
+}
+/// A provider's message with any key in it masked, at most 400 characters.
+fn clean(message: &str, key: &str) -> String {
+    let message = if key.is_empty() { message.to_owned() } else { message.replace(key, "[credential]") };
+    re(r"(?i)(?:sk-|bearer )[a-z0-9_-]{8,}")
+        .replace_all(&truncate(&message, 400), "[credential]")
+        .into_owned()
+}
+/// Z.ai's error code and message, wherever its body puts them.
+pub fn zai_error(v: &Value) -> (String, String) {
+    let e = if v["error"].is_object() { &v["error"] } else { v };
+    let code = match &e["code"] {
+        Value::String(c) => c.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    (code, e["message"].as_str().or(e["msg"].as_str()).unwrap_or("").to_owned())
+}
+/// Seconds until the reset time a Z.ai quota message names ("…reset at 2026-12-02 09:05:56"),
+/// read as China Standard Time, which is what Z.ai's console uses.
+pub fn zai_reset(message: &str) -> Option<u64> {
+    let at = re(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})").captures(message)?;
+    let local = chrono::NaiveDateTime::parse_from_str(&at[1], "%Y-%m-%d %H:%M:%S").ok()?;
+    let utc = local - chrono::Duration::hours(8);
+    let left = utc.and_utc().timestamp() - chrono::Utc::now().timestamp();
+    (left > 0).then_some(left as u64)
 }
 pub async fn complete(
     platform: &Platform,

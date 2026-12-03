@@ -1,5 +1,5 @@
 <!--
-  Models, as a split: providers on the left, each saying how many of its models answer;
+  Models, as a split: providers on the left, each saying how many of its checked models answer;
   the chosen provider's models on the right as one-line rows. Switched-off models and ones
   that didn't answer fold away. Typing in Find searches every provider at once.
   "Check again" sweeps a light down the rows while the live check runs.
@@ -8,7 +8,7 @@
   import { app } from "../../lib/state.svelte";
   import { checkedOn, price, privacy, quota } from "../../lib/models";
   import { colorOf } from "../../lib/colors";
-  import type { CatalogModel } from "../../lib/types";
+  import type { AutoFree, CatalogModel } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
 
@@ -23,12 +23,17 @@
   const usable = $derived(chat.filter((m) => m.enabled));
   const verified = $derived(usable.filter((m) => m.verified));
   const candidates = $derived(usable.filter((m) => price(m).free));
+  const checked = (m: CatalogModel) => m.checks.some((c) => c.probe === "chat");
+  const tried = $derived(candidates.filter(checked));
+  let auto = $state<AutoFree | null>(null);
+  const loadAuto = async () => (auto = await app.call("autoFree", null).catch(() => null));
+  $effect(() => void loadAuto());
   const providers = $derived.by(() => {
     const ids = [...new Set(app.models.map((m) => m.provider))];
     return ids
       .map((id) => {
         const ms = app.models.filter((m) => m.provider === id);
-        return { id, name: app.providers.find((p) => p.id === id)?.name ?? id, total: ms.length, ok: ms.filter((m) => m.verified && m.enabled).length };
+        return { id, name: app.providers.find((p) => p.id === id)?.name ?? id, checked: ms.filter(checked).length, ok: ms.filter((m) => m.verified && m.enabled).length };
       })
       .sort((a, b) => b.ok - a.ok || a.name.localeCompare(b.name));
   });
@@ -49,6 +54,7 @@
       await app.call("checkModels", null);
       await app.refresh();
       result = `${app.models.filter((m) => m.verified).length} models answered the check.`;
+      await loadAuto();
     } catch (e) {
       result = (e as Error).message;
     } finally {
@@ -56,11 +62,23 @@
       app.checking = null;
     }
   }
-  function status(m: CatalogModel): { tone: "ok" | "bad" | "none"; text: string } {
+  const PRIVACY = "https://openrouter.ai/settings/privacy";
+  // Z.ai gives its reset in China time (UTC+8); shown in the owner's own.
+  function resets(detail: string) {
+    const at = detail.match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/);
+    if (!at) return "";
+    const d = new Date(`${at[1]}T${at[2]}:00+08:00`);
+    return isNaN(+d) ? "" : `, back ${d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
+  }
+  function status(m: CatalogModel): { tone: "ok" | "bad" | "none"; text: string; href?: string } {
     if (m.verified) return { tone: "ok", text: `Answered ${checkedOn(m) ?? ""}`.trim() };
     const c = m.checks.find((x) => x.probe === "chat");
     if (!c) return { tone: "none", text: "Not checked" };
-    const reason: Record<string, string> = { "rate-limited": "Busy at check time", "auth-failed": "Key refused", unsupported: "Not on this key", billing: "Needs a paid plan", failed: "Didn't answer" };
+    if (c.status === "policy-blocked") return { tone: "bad", text: "Blocked by OpenRouter privacy setting", href: PRIVACY };
+    const reason: Record<string, string> = {
+      "rate-limited": "Busy at check time", "auth-failed": "Key refused", unsupported: "Refused the check", billing: "Needs a paid plan",
+      gone: "Gone from provider", "provider-down": "Provider down, try later", "tool-only": "Tool-only model", "quota-used": `Quota used up${resets(c.detail)}`, failed: "Didn't answer",
+    };
     return { tone: "bad", text: reason[c.status] ?? c.detail };
   }
   const toggle = async (m: CatalogModel, v: boolean) => (await app.call("toggleModel", { id: m.id, enabled: v }), await app.refresh());
@@ -71,12 +89,15 @@
 
 <div class="hero check">
   <div class="gauge" class:spin={running} aria-hidden="true">
-    <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="track" /><circle cx="18" cy="18" r="15.5" class="fill" style:stroke-dasharray="{candidates.length ? (verified.length / candidates.length) * 97.4 : 0} 97.4" /></svg>
+    <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="track" /><circle cx="18" cy="18" r="15.5" class="fill" style:stroke-dasharray="{tried.length ? (verified.length / tried.length) * 97.4 : 0} 97.4" /></svg>
     <strong>{verified.length}</strong>
   </div>
   <div class="what">
-    <b>{verified.length} of {candidates.length} free models answering</b>
-    <span>{running ? (app.checking || "Starting the check…") : (result ?? "Free calls only. Takes a few minutes.")}</span>
+    <b>{verified.length} of {tried.length} checked answer</b>
+    <span>{running ? (app.checking || "Starting the check…") : (result ?? `${candidates.length - tried.length} free ${candidates.length - tried.length === 1 ? "model" : "models"} not checked yet. Free calls only.`)}</span>
+    {#if auto?.pick && !running}
+      <span class="auto" title={auto.next.length ? `Then ${auto.next.map((n) => n.name).join(", ")}` : undefined}>Auto Free picks <b>{auto.pick.name}</b> · {auto.reason}</span>
+    {/if}
   </div>
   <button class="btn primary" disabled={running} onclick={check}><Icon name="retry" size={15} />{running ? "Checking…" : "Check again"}</button>
 </div>
@@ -96,8 +117,8 @@
       {#each providers as p (p.id)}
         <button class="pick" aria-current={!q && current === p.id ? "true" : undefined} onclick={() => ((picked = p.id), (query = ""), (folded = false))}>
           <i class="swatch" style:background={colorOf(p.id)}></i>
-          <span class="pn">{p.name}<small>{p.ok} of {p.total} answering</small></span>
-          <span class="mini" aria-hidden="true"><i style:width="{p.total ? (p.ok / p.total) * 100 : 0}%" style:background={colorOf(p.id)}></i></span>
+          <span class="pn">{p.name}<small>{p.checked ? `${p.ok} of ${p.checked} checked` : "Not checked yet"}</small></span>
+          <span class="mini" aria-hidden="true"><i style:width="{p.checked ? (p.ok / p.checked) * 100 : 0}%" style:background={colorOf(p.id)}></i></span>
         </button>
       {/each}
     </nav>
@@ -143,7 +164,7 @@
     {#if q}<i class="swatch" style:background={colorOf(m.provider)} title={m.provider}></i>{:else}<span class="st-dot {s.tone}"></span>{/if}
     <b title={m.model}>{m.name}</b>
     <span class:free={cost.free} class:paid={!cost.free && cost.known} title={cost.text}>{cost.free ? "Free" : cost.known ? cost.text.replace(" per 1M", "") : "Price unknown"}</span>
-    <span class="st {s.tone}" title={s.text}>{s.text}</span>
+    {#if s.href}<button class="st {s.tone} linked" title="Open your OpenRouter privacy settings" onclick={() => app.openLink(s.href!)}>{s.text}</button>{:else}<span class="st {s.tone}" title={m.checks.find((c) => c.probe === "chat")?.detail || s.text}>{s.text}</span>{/if}
     <span class="qt" title={left?.text}>{#if left}<i style:width="{left.share * 100}%"></i>{/if}</span>
     <Switch on={m.enabled} label="Offer {m.name}" change={(v) => toggle(m, v)} />
   </div>
@@ -188,10 +209,10 @@
   .dh small { display: block; font-size: 12.5px; color: var(--ink-3); }
   .pol { color: var(--sage); }
   .pol.trains { color: var(--warn); }
-  .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 96px 130px 56px auto; align-items: center; gap: 14px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
+  .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 96px 190px 56px auto; align-items: center; gap: 14px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
   .model b { font-weight: 400; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .model.off b { color: var(--ink-3); }
-  .model > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model > span, .model > .linked { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .st-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rule-2); }
   .st-dot.ok { background: var(--sage); }
   .st-dot.bad { background: var(--accent-fill); }
@@ -199,6 +220,9 @@
   .paid { color: var(--warn); }
   .st.ok { color: var(--sage); }
   .st.bad { color: var(--accent); }
+  .linked { text-align: left; font-size: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+  .check .what .auto { display: block; margin-top: 4px; color: var(--ink-2); }
+  .check .what .auto b { display: inline; color: var(--ink); }
   /* What's left of the provider's quota for this model, as a small gauge; the numbers are in its tooltip. */
   .qt { height: 4px; border-radius: 2px; background: var(--rule); }
   .qt:empty { background: none; }
