@@ -230,3 +230,38 @@ Measured on the owner's own tools (token counts only, 2026-12-03):
 7. Which slice owns it: 18 (local models) or earlier, right after 12's measuring.
 
 Sources checked 2026-12-03: Inkling 2 Mini (letsdatascience.com, openrouter.ai), Nemotron 3 Nano technical report and Megatron Bridge docs (research.nvidia.com, docs.nvidia.com), Unsloth Blackwell docs (unsloth.ai), Qwen3.5/3.8 releases (github.com/QwenLM, huggingface.co).
+
+## Senses: supporters around the frontier model (owner's idea, 2026-12-03)
+**Parked until OSCAR is finished.** It's an idea, not a plan.
+
+**The idea.** Small, specialised local models that are *supporters*, not answerers. They never do the task. Each one emits a judgment (a score, a ranking or a choice) that decides what reaches the frontier model and whether it's needed at all. Code records what happened. Senses judge what matters. The frontier model (the brain) sees only what's left.
+
+**Not a cascade or router.** Those hand the task to a smaller model. Senses never answer.
+
+**Not new on their own, new together.** Single senses have cousins (RAG rerankers, guard classifiers, verifiers). What's new:
+- one standard supporter layer in the harness;
+- revalidation as a first-class sense;
+- a common interface any harness can plug supporters into, as MCP did for tools. Name, if it goes public: **Sense Protocol**.
+
+**Evidence so far.** The owner's ReVal-E (revalidation: reuse, check or abstain):
+- Replacing a hosted routing call: 60.8% less input; about 27 ms local, against about 60 ms for a prompted router.
+- In coding, the harness rules did most of the work, and E's extra gain was unproven.
+
+**Senses for OSCAR (candidates):**
+- personality: a small voice model answers light messages alone, and the big model gets a short prompt plus only the personal context it needs;
+- routing (replace the hosted `decide` call in `turn/intake.rs`);
+- tool choice;
+- context and memory selection;
+- memory revalidation (is it still true?);
+- automations and briefings (did anything change? if not, skip the run);
+- mail and notification triage;
+- fresh-or-stale for cached pages;
+- progress (looping?);
+- quick intent for voice and Telegram.
+
+**When.** After OSCAR is finished, as a comparison:
+- the current, traditional OSCAR is the baseline;
+- the same real PA tasks are run both ways;
+- measured from the trace log: tokens per correctly finished task, calls per message, latency and limit hits.
+
+Claim a new architecture only if Senses wins clearly.
