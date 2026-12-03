@@ -268,6 +268,22 @@ pub fn bills_free_accounts(provider: &str) -> bool {
     !CANNOT_BILL_FREE_ACCOUNTS.contains(&provider)
 }
 
+impl Platform {
+    /// Whether a priced or unpriced model here could charge a free-account key: the owner's own
+    /// answer for this provider ("Never bills my free key"), else the built-in list.
+    pub fn bills_free(&self, provider: &str) -> bool {
+        match self.store().get(&format!("never_bills:{provider}"), "").as_str() {
+            "1" => false,
+            "0" => true,
+            _ => bills_free_accounts(provider),
+        }
+    }
+    pub fn set_never_bills(&self, provider: &str, on: bool) -> Result<()> {
+        self.provider(provider)?;
+        self.store().set(&format!("never_bills:{provider}"), if on { "1" } else { "0" })
+    }
+}
+
 /// How a model has done in OSCAR's own requests: from the usage ledger, the last 7 days.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Outcome {
@@ -418,7 +434,7 @@ impl Platform {
         let free_key = self
             .free_credentials(&spec.provider)
             .is_ok_and(|k| !k.is_empty());
-        free_key && !bills_free_accounts(&spec.provider)
+        free_key && !self.bills_free(&spec.provider)
     }
     /// The model as it costs through a key on a free account. On a provider that can bill
     /// free accounts, only a known price of zero is free; a priced or unpriced model is not.
@@ -429,7 +445,7 @@ impl Platform {
             .into_iter()
             .filter(|id| chosen.is_none_or(|c| c == id))
             .find(|id| self.credential(&spec.provider, Some(id)).is_ok());
-        let charged = !zero && bills_free_accounts(&spec.provider);
+        let charged = !zero && self.bills_free(&spec.provider);
         if let (Some(key), false) = (key, charged) {
             spec.input_price = Some(0.);
             spec.output_price = Some(0.);

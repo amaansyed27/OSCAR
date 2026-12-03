@@ -115,6 +115,11 @@
   // The model whose details are open under its row.
   let opened = $state<string | null>(null);
   const think = async (m: CatalogModel, t: CatalogModel["thinking"]) => (await app.call("setThinking", { id: m.id, thinking: t ?? { mode: "auto", levels: [], field: "" } }), await app.refresh());
+  const allOn = (ms: CatalogModel[]) => ms.length > 0 && ms.every((m) => m.enabled);
+  async function switchAll(provider: string | null, enabled: boolean) {
+    await app.call("toggleModels", provider ? { provider, enabled } : { enabled });
+    await app.refresh();
+  }
   const toggle = async (m: CatalogModel, v: boolean) => (await app.call("toggleModel", { id: m.id, enabled: v }), await app.refresh());
 </script>
 
@@ -145,11 +150,13 @@
 
 {#if providers.length}
   <div class="bar">
-    <div class="seg" role="group" aria-label="Which models to show">
-      <button aria-pressed={show === "answering"} onclick={() => (show = "answering")}>Answering</button>
-      <button aria-pressed={show === "free"} onclick={() => (show = "free")}>Free</button>
-      <button aria-pressed={show === "all"} onclick={() => (show = "all")}>All</button>
+    <div class="filter" role="radiogroup" aria-label="Which models to show">
+      <Icon name="filter" size={14} /><span class="k">Show</span>
+      {#each [["answering", "Answering"], ["free", "Free"], ["all", "Every model"]] as [v, label] (v)}
+        <button role="radio" aria-checked={show === v} onclick={() => (show = v as typeof show)}>{label}</button>
+      {/each}
     </div>
+    <label class="every" title="Switch every model of every provider on or off">Every model <Switch on={allOn(app.models)} label="Every model of every provider" change={(v) => switchAll(null, v)} /></label>
   </div>
 
   <div class="split" class:sweeping={running}>
@@ -180,6 +187,9 @@
               </button>
             {/if}
           </header>
+          {#if here && !q}
+            <div class="allrow"><label class="every" title="Switch every {here.name} model on or off">All {here.name} models <Switch on={allOn(app.models.filter((m) => m.provider === here.id))} label="Every {here.name} model" change={(v) => switchAll(here.id, v)} /></label></div>
+          {/if}
           <div class="rows">
             {#each rows as m, i (m.id)}
               {@render row(m, i)}
@@ -244,9 +254,19 @@
 
   .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; max-width: 980px; }
   .top .find { width: 300px; margin-bottom: 28px; }
-  .bar { display: flex; align-items: center; gap: 14px; max-width: 980px; margin: 0 0 12px; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; max-width: 980px; margin: 0 0 12px; }
+  /* A filter, not a switch: plain words, the chosen one underlined. */
+  .filter { display: flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: 13px; }
+  .filter .k { margin: 0 6px 0 2px; }
+  .filter button { height: 28px; padding: 0 8px; font-size: 13px; color: var(--ink-3); text-decoration: underline; text-decoration-color: transparent; text-decoration-thickness: 1.5px; text-underline-offset: 6px; transition: color var(--fast) var(--ease), text-decoration-color var(--fast) var(--ease); }
+  .filter button:hover { color: var(--ink); }
+  .filter button[aria-checked="true"] { color: var(--ink); text-decoration-color: var(--accent); }
+  .allrow { display: flex; justify-content: flex-end; padding: 2px 0 8px; }
+  .every { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 12.5px; color: var(--ink-3); }
   .dh h3 { flex: 1; min-width: 0; }
-  .find.in-one { flex: none; width: 200px; height: 28px; max-width: none; border-radius: 8px; font-size: 13px; }
+  .dh h3 { min-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dh h3 small { overflow: hidden; text-overflow: ellipsis; }
+  .find.in-one { flex: 0 1 200px; min-width: 110px; height: 28px; max-width: none; border-radius: 8px; font-size: 13px; }
   .find.in-one input { font-size: 13px; }
   .find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--sunk); color: var(--ink-3); flex: 1; max-width: 340px; }
   .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 14px; color: var(--ink); }

@@ -174,7 +174,7 @@ impl Platform {
                             .map(|(_, fell_back)| json!({"wanted": n, "using": if fell_back { 1 } else { n }})),
                         None => None,
                     },
-                    bills_free_accounts: super::routing::bills_free_accounts(&provider.id),
+                    bills_free_accounts: self.bills_free(&provider.id),
                     credentials: self.credentials(&provider.id)?,
                     model_count: self.store().number(
                         "SELECT count(*) FROM cloud_models WHERE provider=?",
@@ -356,6 +356,13 @@ impl Platform {
             params![enabled, id],
         )?;
         Ok(())
+    }
+    /// Switches every model on or off: one provider's, or all of them.
+    pub fn toggle_models(&self, provider: Option<&str>, enabled: bool) -> Result<usize> {
+        Ok(self.store().db.execute(
+            "UPDATE cloud_models SET enabled=?1 WHERE ?2 IS NULL OR provider=?2",
+            params![enabled, provider],
+        )?)
     }
     pub fn save_provider(&self, form: &ProviderForm) -> Result<Provider> {
         let id = if form.id.is_empty() {

@@ -317,3 +317,4 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Relays are in Auto Free, Efficient and Super by default (owner, 2026-12-04: they don't sell data); "Use in Auto" switches one off.
 - Models page: Find in every provider moved to the page header, the Answering/Free/All filter sits alone above the list, each provider gets its own Find, and model names get more room.
 - Relays count as unable to bill a free key, so their unpriced models are free on a free key and get checked; a new loader key takes the owner's free-account answer for the others; the Models page scrolls once, with the provider list held in view.
+- Per-provider 'Never bills my free key' switch (the owner's answer wins over the built-in list, custom endpoints included); switch every model on or off per provider and for all providers; Answering/Free/Every model reads as a filter.

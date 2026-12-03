@@ -84,3 +84,25 @@ async fn a_relay_model_without_a_price_is_free_on_a_free_key_and_gets_checked() 
     let m = models.as_array().unwrap().iter().find(|x| x["model"] == "free/some-model").cloned().unwrap();
     assert_eq!(m["verified"], true, "the check reached it: {m}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_can_say_a_provider_never_bills_and_switch_every_model() {
+    let (_fixture, rt) = relay(json!({"data": [{"id": "a"}, {"id": "b"}]}));
+    act(&rt, "discoverModels", json!({"provider": "apinex"})).await.unwrap();
+    act(&rt, "credentialAction", json!({"id": "apinex:APINEX_API_KEY_1", "free_account": true})).await.unwrap();
+    let free = |rt: std::sync::Arc<Runtime>| async move {
+        let ms = act(&rt, "cloudModels", json!({"provider": "apinex"})).await.unwrap();
+        ms.as_array().unwrap().iter().all(|m| m["free_here"] == true)
+    };
+    assert!(free(rt.clone()).await, "a relay never bills a free key by default");
+    act(&rt, "setNeverBills", json!({"provider": "apinex", "on": false})).await.unwrap();
+    assert!(!free(rt.clone()).await, "the owner's answer wins: unpriced models may cost money");
+    act(&rt, "setNeverBills", json!({"provider": "apinex", "on": true})).await.unwrap();
+    assert!(free(rt.clone()).await);
+
+    assert_eq!(act(&rt, "toggleModels", json!({"provider": "apinex", "enabled": false})).await.unwrap(), 2);
+    let ms = act(&rt, "cloudModels", json!({"provider": "apinex"})).await.unwrap();
+    assert!(ms.as_array().unwrap().iter().all(|m| m["enabled"] == false), "{ms}");
+    let n = act(&rt, "toggleModels", json!({"enabled": true})).await.unwrap().as_u64().unwrap();
+    assert!(n > 2, "every provider's models: {n}");
+}

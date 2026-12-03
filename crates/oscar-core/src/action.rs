@@ -158,6 +158,10 @@ pub enum Action {
     /// One short reply from each model of the owner's own endpoint (free ones only).
     CheckEndpoint(String),
     ToggleModel(ToggleModel),
+    /// Every model on or off, one provider's or all.
+    ToggleModels(ToggleModels),
+    /// The owner's answer: this provider never charges a free-account key.
+    SetNeverBills(SetNeverBills),
     /// The owner's Thinking setting for one model.
     SetThinking(SetThinking),
     /// Lets an unofficial relay into Auto Free, Efficient and Super, or keeps it out.
@@ -596,6 +600,19 @@ pub struct SetRelayWaterfalls {
 pub struct SetThinking {
     pub id: String,
     pub thinking: crate::providers::Thinking,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ToggleModels {
+    #[serde(default)]
+    pub provider: Option<String>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetNeverBills {
+    pub provider: String,
+    pub on: bool,
 }
 
 #[derive(Debug, Deserialize)]

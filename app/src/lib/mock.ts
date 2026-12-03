@@ -513,6 +513,15 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     p.credentials.push({ id, nickname: f.nickname || `${p.name} key`, source: "saved", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: null });
     return { id };
   },
+  setNeverBills: (b) => {
+    providers.find((p) => p.id === b.provider)!.bills_free_accounts = !b.on;
+    return null;
+  },
+  toggleModels: (t) => {
+    const hit = models.filter((m) => !t.provider || m.provider === t.provider);
+    hit.forEach((m) => (m.enabled = t.enabled));
+    return hit.length;
+  },
   setRelayWaterfalls: (r) => {
     providers.find((p) => p.id === r.provider)!.in_waterfalls = r.on;
     return null;

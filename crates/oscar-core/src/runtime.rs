@@ -718,6 +718,8 @@ impl Runtime {
             Action::RemoveProvider(id) => output(self.platform.remove_provider(&id)?),
             Action::CheckEndpoint(id) => self.platform.check_endpoint(&id, &self.shutdown.child_token()).await,
             Action::ToggleModel(t) => output(self.platform.toggle_model(&t.id, t.enabled)?),
+            Action::ToggleModels(t) => output(self.platform.toggle_models(t.provider.as_deref(), t.enabled)?),
+            Action::SetNeverBills(b) => output(self.platform.set_never_bills(&b.provider, b.on)?),
             Action::SetThinking(t) => output(self.platform.set_thinking(&t.id, &t.thinking)?),
             Action::SetRelayWaterfalls(r) => output(self.platform.set_relay_waterfalls(&r.provider, r.on)?),
             Action::TestConnection(test) => self.test_connection(test).await,

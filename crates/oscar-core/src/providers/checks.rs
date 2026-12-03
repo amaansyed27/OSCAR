@@ -571,7 +571,7 @@ impl Platform {
         };
         self.record(model, credential, probe, status, &detail)?;
         // Payment wanted where a key could pay: stop. Elsewhere it marks one model only.
-        let stop = status == Status::Billing && super::routing::bills_free_accounts(provider);
+        let stop = status == Status::Billing && self.bills_free(provider);
         if stop {
             report
                 .stopped

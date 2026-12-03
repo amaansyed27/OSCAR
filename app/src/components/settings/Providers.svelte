@@ -77,6 +77,7 @@
       app.checking = null;
     }
   }
+  const neverBills = async (p: Provider, on: boolean) => (await app.call("setNeverBills", { provider: p.id, on }), await app.refresh());
   const relayIn = async (p: Provider, on: boolean) => (await app.call("setRelayWaterfalls", { provider: p.id, on }), await app.refresh());
   async function act(change: { id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }) {
     await app.call("credentialAction", change).catch((e) => (message = { provider: "", text: (e as Error).message, ok: false }));
@@ -178,9 +179,9 @@
                 {#if isCustom(p)}
                   <span>{onThisComputer(p) ? "On this computer · costs nothing" : "Your endpoint · its own terms"}</span>
                 {:else}
-                  <span>{p.bills_free_accounts ? "Can bill a key with credit" : "Never bills a free key"}</span>
                   <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.label}</span>
                 {/if}
+                <label class="tog wf" title="On: a model here with no listed price is free on a key you marked as a free account, so the check and Auto Free may use it. Off: only models with a listed price of zero are.">Never bills my free key <Switch on={!p.bills_free_accounts} label="{p.name} never bills a free-account key" change={(v) => neverBills(p, v)} /></label>
                 {#if p.relay}
                   <label class="tog wf" title="Auto Free, Efficient and Super use this relay while this is on. Picking its models by hand always works.">Use in Auto <Switch on={p.in_waterfalls} label="Let Auto waterfalls use {p.name}" change={(v) => relayIn(p, v)} /></label>
                 {/if}

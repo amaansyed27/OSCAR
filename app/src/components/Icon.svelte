@@ -4,10 +4,10 @@
     MessageCircle, Archive, Settings, Paperclip, Globe, Gauge, ArrowUp, Square, Check, X, File, Image,
     ChevronRight, ChevronLeft, ChevronDown, Lightbulb, Pin, Search, RefreshCw, Pencil, GitBranch, Download, Copy, Eye, Wrench,
     Sparkle, Clock, Trash2, Hand, ShieldCheck, TriangleAlert, PanelRight, PanelRightOpen, PanelRightClose, Ellipsis, Plus, Link, FileText, BookOpen,
-    User, WandSparkles, KeyRound, Cpu, Droplets, Wallet, SunMoon, Brain, Radar, ChartColumn, Orbit, Users, Library, Folder, GalleryVerticalEnd, FolderInput, SquarePen,
+    User, WandSparkles, KeyRound, Cpu, Droplets, Wallet, SunMoon, Brain, Radar, ChartColumn, Orbit, Users, Library, Folder, GalleryVerticalEnd, FolderInput, SquarePen, ListFilter,
   } from "@lucide/svelte";
   const icons = {
-    chat: MessageCircle, memory: Archive, settings: Settings, attach: Paperclip, globe: Globe, dial: Gauge,
+    chat: MessageCircle, filter: ListFilter, memory: Archive, settings: Settings, attach: Paperclip, globe: Globe, dial: Gauge,
     up: ArrowUp, stop: Square, check: Check, x: X, file: File, image: Image, chevron: ChevronRight,
     down: ChevronDown, pin: Pin, search: Search, retry: RefreshCw, edit: Pencil, branch: GitBranch,
     download: Download, copy: Copy, eye: Eye, tools: Wrench, spark: Sparkle, clock: Clock, clear: Trash2,

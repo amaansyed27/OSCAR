@@ -591,6 +591,8 @@ export interface Actions {
   saveCredential: [{ provider: string; nickname?: string; secret: string; id?: string }, { id: string }];
   credentialAction: [{ id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }, null];
   toggleModel: [{ id: string; enabled: boolean }, null];
+  toggleModels: [{ provider?: string; enabled: boolean }, number];
+  setNeverBills: [{ provider: string; on: boolean }, null];
   checkModels: [{ provider?: string; model?: string; force?: boolean } | null, CheckReport];
   mcpServers: [null, McpOverview];
   connectors: [null, { connectors: Connector[]; shelf: Shelf[]; runtimes: Record<string, boolean>; githubReady: boolean }];
