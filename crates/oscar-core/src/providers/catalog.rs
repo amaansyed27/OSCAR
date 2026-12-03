@@ -246,6 +246,20 @@ impl Platform {
                 anyhow!("Model is disabled or unavailable. Turn it on in Settings → Models.")
             })
     }
+    /// The provider refused this thinking level for the model: it is no longer offered.
+    pub fn drop_level(&self, model: &str, level: &str) -> Result<()> {
+        let mut spec = self.spec(model)?;
+        spec.reasoning.retain(|l| l != level);
+        if spec.reasoning.is_empty() {
+            spec.reasoning_parameter = None;
+        }
+        self.store().db.execute(
+            "UPDATE cloud_models SET definition=? WHERE id=?",
+            params![serde_json::to_string(&spec)?, model],
+        )?;
+        self.heal_reasoning()?;
+        Ok(())
+    }
     pub fn persist(&self, spec: &Spec, enabled: bool) -> Result<()> {
         self.store().db.execute(
             "INSERT INTO cloud_models VALUES(?,?,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET definition=excluded.definition,updated=excluded.updated",
@@ -704,6 +718,49 @@ pub fn describe(provider: &str, item: &Value) -> Option<Spec> {
     described(provider, item, &HashMap::new())
 }
 
+/// Gemini models and the thinkingLevel values each takes, from Google's thinking docs
+/// (aistudio.google.com/docs/thinking, "Levels Supported", read 2026-12-03).
+const GEMINI_LEVELS: [(&str, &[&str]); 13] = [
+    ("gemini-4-carbon", &["low", "medium", "high"]),
+    ("gemini-4-argon", &["low", "medium", "high"]),
+    ("gemini-4-neon", &["low", "medium", "high", "xhigh"]),
+    ("gemini-4-hydrogen", &["low", "medium", "high", "xhigh"]),
+    ("gemini-3.8-flash", &["low", "medium", "high"]),
+    ("gemini-3.6-flash", &["minimal", "low", "medium", "high"]),
+    ("gemini-3.5-flash-lite", &["minimal", "low", "medium", "high"]),
+    ("gemini-3.1-pro-preview", &["low", "medium", "high"]),
+    ("gemini-3.1-flash-lite", &["minimal", "low", "medium", "high"]),
+    ("gemini-3.1-flash-lite-image", &["minimal", "high"]),
+    ("gemini-3-flash-preview", &["minimal", "low", "medium", "high"]),
+    ("gemini-3-pro-preview", &["low", "high"]),
+    ("gemini-robotics-er-2-preview", &["minimal", "low", "medium", "high"]),
+];
+
+/// A Gemini model's thinking levels and how they are sent. Google's model listing says
+/// whether a model thinks (`thinking`); thinkingLevel is for Gemini 3 and later (earlier
+/// models refuse it), thinkingBudget for 2.x. A 3+ model missing from the docs' table gets
+/// the levels every 3+ model there takes. None: it doesn't think, or nothing says it does.
+pub fn gemini_thinking(model: &str, thinks: Option<bool>) -> Option<(Vec<String>, &'static str)> {
+    if thinks == Some(false) {
+        return None;
+    }
+    let own = |levels: &[&str]| levels.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+    if let Some((_, levels)) = GEMINI_LEVELS
+        .iter()
+        .filter(|(name, _)| model == *name || model.starts_with(&format!("{name}-")))
+        .max_by_key(|(name, _)| name.len())
+    {
+        return Some((own(levels), "thinking.level"));
+    }
+    let major: u32 = crate::text::re(r"^gemini-(\d+)").captures(model)?[1].parse().ok()?;
+    match major {
+        3.. => Some((own(&["low", "medium", "high"]), "thinking.level")),
+        // 2.x thinkers take a budget; only the listing's own flag says one thinks.
+        2 if thinks == Some(true) => Some((own(&["off", "low", "high"]), "thinking.budget")),
+        _ => None,
+    }
+}
+
 fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Option<Spec> {
     // Cloudflare's id is a UUID; requests name the model ("@cf/…"), and its task says the kind.
     let cloudflare = item["task"].is_object();
@@ -819,6 +876,13 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
             .into(),
         );
         spec.streaming = Some(generates);
+        // Its thinking levels, unless a refusal already taught OSCAR which ones it takes.
+        if generates && spec.reasoning.is_empty() {
+            if let Some((levels, parameter)) = gemini_thinking(model, item["thinking"].as_bool()) {
+                spec.reasoning = levels;
+                spec.reasoning_parameter = Some(parameter.into());
+            }
+        }
     }
     // Ollama lists capabilities.
     if let Some(caps) = item["capabilities"].as_array() {

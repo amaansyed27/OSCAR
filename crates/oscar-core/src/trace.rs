@@ -146,6 +146,11 @@ pub fn target(model: &str, asked: &str, used: Option<&str>) {
     });
 }
 
+/// The provider refused this thinking level for the model; it is asked again without one.
+pub fn refused(model: &str, level: &str) {
+    with(|t, _| t.targets.push(json!({"model": model, "asked": level, "used": null, "refused": true})));
+}
+
 pub fn wait(provider: &str, seconds: u64) {
     with(|t, now| t.waits.push(json!({"provider": provider, "seconds": seconds, "at_ms": now})));
 }

@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
-  import { privacy } from "../../lib/models";
+  import { count, privacy } from "../../lib/models";
   import { colorOf } from "../../lib/colors";
   import type { CredentialSummary, Provider } from "../../lib/types";
   import Icon from "../Icon.svelte";
@@ -89,7 +89,7 @@
       adding = null;
       picked = target.id;
       const found = await app.call("discoverModels", { provider: target.id }).catch(() => null);
-      message = { provider: target.id, ok: true, text: found ? `Saved. ${found.models} models found. Check which ones answer on this key:` : "Saved." };
+      message = { provider: target.id, ok: true, text: found ? `Saved. ${count(found.models, "model")} found. Check which ones answer on this key:` : "Saved." };
       await app.refresh();
     } catch (e) {
       message = { provider: target.id, ok: false, text: (e as Error).message };
@@ -133,7 +133,7 @@
 
 {#if allKeys.length}
   <div class="hero">
-    <div class="big"><span>{tally.ok}</span><small> of {allKeys.length} keys working</small></div>
+    <div class="big"><span>{tally.ok}</span><small> of {count(allKeys.length, "key")} working</small></div>
     <div class="say"><b>{connected.length} {connected.length === 1 ? "provider" : "providers"}</b>{tallyText}</div>
     {#if envKeys.length}
       <label class="freeacc">

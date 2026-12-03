@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
-  import { checkedOn, price, privacy, quota } from "../../lib/models";
+  import { checkedOn, count, price, privacy, quota } from "../../lib/models";
   import { colorOf } from "../../lib/colors";
   import type { AutoFree, CatalogModel } from "../../lib/types";
   import Icon from "../Icon.svelte";
@@ -53,7 +53,7 @@
     try {
       await app.call("checkModels", null);
       await app.refresh();
-      result = `${app.models.filter((m) => m.verified).length} models answered the check.`;
+      result = `${count(app.models.filter((m) => m.verified).length, "model")} answered the check.`;
       await loadAuto();
     } catch (e) {
       result = (e as Error).message;
@@ -160,7 +160,7 @@
             {:else if here}
               {@const pol = privacy(here)}
               {@const on = busy[`p:${here.id}`]}
-              <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span> · {pool.length} models{#if said[`p:${here.id}`]} · <span class="bad">{said[`p:${here.id}`]}</span>{/if}</small></h3>
+              <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span> · {count(pool.length, "model")}{#if said[`p:${here.id}`]} · <span class="bad">{said[`p:${here.id}`]}</span>{/if}</small></h3>
               <button class="again" disabled={on || running} onclick={() => checkOne(`p:${here.id}`, { provider: here.id })}>
                 {#if on}<i class="spinner" aria-hidden="true"></i>Checking…{:else}<Icon name="retry" size={14} />Check again{/if}
               </button>

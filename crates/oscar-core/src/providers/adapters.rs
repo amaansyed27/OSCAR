@@ -101,6 +101,16 @@ impl std::fmt::Display for Transient {
     }
 }
 impl std::error::Error for Transient {}
+/// The provider refused the thinking level sent (a 400 that names it): that model doesn't
+/// take it. Asked again once without a level, never a failed turn.
+#[derive(Debug)]
+pub struct ThinkingRefused(pub String);
+impl std::fmt::Display for ThinkingRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for ThinkingRefused {}
 /// Rounds of retrying routes that failed for a passing reason, and the pause before each.
 const TRANSIENT_ROUNDS: u64 = 2;
 const TRANSIENT_PAUSE: u64 = 2;
@@ -603,6 +613,9 @@ async fn request(
         let reason = message;
         let said = format!("{} returned HTTP {status}. {reason}", target.provider.name);
         crate::trace::failed(row, &said);
+        if status == 400 && target.reasoning.is_some() && reason.to_lowercase().contains("think") {
+            return Err(ThinkingRefused(said).into());
+        }
         return Err(if status >= 500 {
             Transient(said).into()
         } else {
@@ -870,6 +883,17 @@ pub async fn stream_with(
         let (response, cid, row) = match response {
             Ok(v) => v,
             Err(e) => {
+                // A level the model refused: it is dropped from the model for good, and the
+                // same model is asked again at once without one.
+                if let (Some(_), Some(level)) = (e.downcast_ref::<ThinkingRefused>(), target.reasoning.take()) {
+                    reserved_cost -= charged;
+                    platform.drop_level(&target.spec.id, &level)?;
+                    crate::trace::refused(&target.spec.id, &level);
+                    target.spec.reasoning.retain(|l| *l != level);
+                    routes.push_front((target, concise));
+                    last = e;
+                    continue;
+                }
                 if e.downcast_ref::<Transient>().is_some() {
                     // Nothing was sent back, so nothing was spent: this attempt is refunded.
                     reserved_cost -= charged;

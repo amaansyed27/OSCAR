@@ -164,6 +164,16 @@ data: "
                     );
                     continue;
                 }
+                // "REFUSE message" answers 400 with that message, as a provider refusing a parameter.
+                if let Some(message) = text.strip_prefix("REFUSE ") {
+                    let body = json!({"error": {"message": message, "type": "invalid_request_error"}}).to_string();
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                }
                 // "RAW " before a JSON body sends just that body (a model list, say).
                 if let Some(body) = text.strip_prefix("RAW ") {
                     let _ = write!(

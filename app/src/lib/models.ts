@@ -47,6 +47,8 @@ export function quota(m: CatalogModel): { share: number; text: string } | null {
   return null;
 }
 
+/** "1 model", "3 models". */
+export const count = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 export function compact(n: number): string {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }

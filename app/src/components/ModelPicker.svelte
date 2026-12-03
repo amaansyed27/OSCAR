@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { AUTO, checkedOn, compact, price, privacy, quota, shortName } from "../lib/models";
+  import { AUTO, checkedOn, compact, count, price, privacy, quota, shortName } from "../lib/models";
   import type { CatalogModel } from "../lib/types";
   import Icon from "./Icon.svelte";
 
@@ -119,7 +119,7 @@
         <div class="own">
           <button class="row" class:on onclick={() => choose(`waterfall:${p.id}`)}>
             <span class="name">{p.name}</span>
-            <span class="aside">{p.models.filter((m) => m.enabled).length} models</span>
+            <span class="aside">{count(p.models.filter((m) => m.enabled).length, "model")}</span>
             {#if on}<span class="tick"><Icon name="check" size={16} /></span>{/if}
           </button>
           <button class="edit" aria-label="Edit {p.name}" title="Edit" onclick={() => editWaterfall(p.id)}><Icon name="edit" size={14} /></button>
@@ -139,13 +139,13 @@
       <hr />
       <button class="row next" class:on={!!chosenModel} onclick={() => (view = chosenModel ? chosenModel.provider : "providers")}>
         <span class="name">{chosenModel ? shortName(chosenModel.id, app.models) : "Choose a model"}</span>
-        <span class="aside">{chosenModel ? (app.providers.find((p) => p.id === chosenModel.provider)?.name ?? chosenModel.provider) : `${providers.length} providers`}<Icon name="right" size={14} /></span>
+        <span class="aside">{chosenModel ? (app.providers.find((p) => p.id === chosenModel.provider)?.name ?? chosenModel.provider) : count(providers.length, "provider")}<Icon name="right" size={14} /></span>
       </button>
       {#if chosenModel}
         {#if chosenModel.reasoning.length}
           <div class="seg" role="radiogroup" aria-label="How hard {chosenModel.name} thinks">
             {#each chosenModel.reasoning as level}
-              <button role="radio" aria-checked={app.settings?.reasoning === level} class:on={app.settings?.reasoning === level} onclick={() => app.choose({ reasoning: level })}>{level}</button>
+              <button role="radio" aria-checked={app.settings?.reasoning === level} class:on={app.settings?.reasoning === level} onclick={() => app.choose({ reasoning: level })}>{level === "xhigh" ? "X-high" : level}</button>
             {/each}
           </div>
         {:else}
