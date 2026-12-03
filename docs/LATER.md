@@ -151,7 +151,13 @@ Measured on the owner's own tools (token counts only, 2026-12-03):
    - Warn before a call that would blow the TPM.
    - Pre-count tokens locally so a doomed request is never sent.
 9. **Output thrift.** No restating the question and no reasoning echoed in the answer. Low reasoning effort by default, raised only for hard tasks.
-10. **Later:** small local adapters take over the background jobs (next section).
+10. **Local quantised models (Unsloth GGUFs).** Run small models locally through llama.cpp from Unsloth's GGUF quants (Dynamic Q4/Q3), behind the custom endpoint (loopback is allowed since Slice 08), as a free "Local" tier for background jobs and as a fallback when the free cloud pools run out.
+   - **Candidates:**
+     - small dense models;
+     - well-scored distilled small models on Hugging Face (distilled from Qwen and others). Check the scores on OSCAR's own evals, not just model cards;
+     - MoEs such as Inkling 2 Mini, whose few active parameters may run acceptably on 8 GB with expert offload to RAM, if an Unsloth GGUF exists. Measure it, don't assume.
+   - **Measure** tokens/s, first-token time and VRAM on the owner's RTX 5060 8 GB.
+11. **Later:** small local adapters take over the background jobs (next section).
 
 **Done means:** a Usage view that shows tokens per message by part and the cache hit rate, and a typical PA message under about 20K input on a cold cache.
 
@@ -185,6 +191,7 @@ Measured on the owner's own tools (token counts only, 2026-12-03):
   - **Gemma 4 small sizes**, if any (not checked).
   - **Nemotron dense small models**, if any (not checked).
   - **Inkling 2 Mini**, only if a smaller dense sibling appears.
+- **Also consider:** high-scoring small distilled models on Hugging Face (distilled from Qwen and other big models) as the base. Check the licence, the base it came from and the eval scores on OSCAR's own tasks. Unsloth GGUFs are the serving format for inference.
 - **Leaning:** a 4B dense base for training on the laptop, with a 9B tried at the edge. Pick by measured quality on OSCAR's own evals, not leaderboards.
 
 ### Data
