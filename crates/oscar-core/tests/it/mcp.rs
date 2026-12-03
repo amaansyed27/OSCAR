@@ -1,7 +1,7 @@
 //! MCP servers in the tool loop, against a fake stdio server (tests/fixtures/fake_mcp.mjs, needs node):
 //! discovery, a clean environment, restarts, timeouts, stopping, the permission modes,
 //! approvals, untrusted results, and an audit log without secrets.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{
     action::{Action, SendMessage},

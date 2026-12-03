@@ -1,5 +1,5 @@
 //! skills.sh search and install against a local stand-in for skills.sh and GitHub archives.
-mod common;
+use crate::common;
 use oscar_core::action::Action;
 use serde_json::{json, Value};
 use std::io::{Read, Write};

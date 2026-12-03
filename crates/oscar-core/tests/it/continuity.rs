@@ -1,5 +1,5 @@
 //! One continuing conversation: storage, context, controls and recovery.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{action::*, domain::*, store::Store};
 use serde_json::json;
@@ -523,7 +523,7 @@ fn v3_memory_work_and_redaction_carry_forward_exactly() {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("oscar.sqlite");
     let db = rusqlite::Connection::open(&file).unwrap();
-    db.execute_batch(include_str!("v3.sql")).unwrap();
+    db.execute_batch(include_str!("../v3.sql")).unwrap();
     drop(db);
     let s = Store::open(&file).unwrap();
     assert!(d.path().join("oscar.before-v6.sqlite").exists());
@@ -551,7 +551,7 @@ fn v3_tables_holding_forgotten_words_are_gone_after_upgrade() {
     let file = d.path().join("oscar.sqlite");
     rusqlite::Connection::open(&file)
         .unwrap()
-        .execute_batch(include_str!("v3.sql"))
+        .execute_batch(include_str!("../v3.sql"))
         .unwrap();
     let s = Store::open(&file).unwrap();
     for old in ["exclusions", "derived_claims", "working", "summaries"] {

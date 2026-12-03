@@ -1,6 +1,6 @@
 //! Message actions: edit and resend, regenerate, branch, asides and export. Nothing is
 //! deleted; set-aside turns leave chat context and come back on restore.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::action::*;
 use serde_json::{json, Value};

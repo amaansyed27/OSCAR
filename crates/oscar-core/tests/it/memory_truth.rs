@@ -1,6 +1,6 @@
 //! What OSCAR's memory owes its owner, stated as behaviour rather than implementation.
 //! Every test here failed on v0.3.0 except the two guards.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::action::{Action, SendMessage};
 use serde_json::json;

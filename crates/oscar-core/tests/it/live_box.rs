@@ -2,7 +2,7 @@
 //!   cargo test -p oscar-core --test live_box -- --ignored --test-threads=1 --nocapture
 //! `set_up` imports the built image into ~/.oscar/box (back that folder up first).
 //! Evidence (made files, page images) goes to .oscar/evidence/slice07/live/.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{
     action::{Action, SendMessage},

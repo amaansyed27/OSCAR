@@ -1,6 +1,6 @@
 //! Automations told in plain words: a draft with at most one question, the page as a
 //! conversation of runs, a reply that edits the automation, the day ring and suggestions.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::action::{Action, SendMessage};
 use serde_json::{json, Value};

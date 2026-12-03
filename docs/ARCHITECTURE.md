@@ -81,7 +81,7 @@ Everything lives in `~\.oscar\oscar.sqlite` (or `OSCAR_DATA_DIR`). The schema is
 - `npm test`: the core, with fixture models (`cargo test -p oscar-core`).
 - `npm run test:desktop`: the desktop app against a local fixture model.
 - `npm run test:live`: a real conversation on the owner's free keys, including a model switch.
-- `cargo test -p oscar-core --test live_memory -- --ignored --test-threads=1`: memory proofs that need a real model.
+- `cargo test -p oscar-core --test it live_memory -- --ignored --test-threads=1`: memory proofs that need a real model.
 - `npm run test:tools-ui`, `test:automations-ui`, `test:rich-ui`: click-throughs of the Tools, Automations and rich-reply screens against the fixture model.
 - `npm run test:mcp-apps`: a real MCP App server (`@modelcontextprotocol/server-basic-vanillajs`) in the app, with a sandbox probe.
 - `cargo run -p oscar-core --example recall_eval` and `--example response_eval`: recall and response quality on free models.

@@ -1,6 +1,6 @@
 //! Making things: the Deck Wizard and run_code through the tool loop, with a fake runner.
 //! (The real OSCAR Box is exercised by the live checks, not here.)
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{
     action::{Action, SendMessage},

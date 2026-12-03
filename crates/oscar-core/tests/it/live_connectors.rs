@@ -1,7 +1,7 @@
 //! Live: every catalog connector starts through OSCAR, offers the tools the catalog names,
 //! and answers one read. Downloads the pinned packages with npx/uvx. (Web pages are OSCAR Search's.)
 //! Run with: cargo test -p oscar-core --test live_connectors -- --ignored --nocapture --test-threads=1
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{
     action::{Action, SendMessage},

@@ -82,7 +82,7 @@ Run it with `cargo run -p oscar-core --example persona_new`. The Slice 02 number
 
 ### Forgetting paraphrases, live
 
-`cargo test -p oscar-core --test live_memory -- --ignored --test-threads=1` (set `OSCAR_LIVE_MODEL` to use another free model). A reply that paraphrases a forgotten fact must lose that sentence; a reply of general knowledge that shares a word must not. With attribution at learning time alone, the paraphrase was missed in 1 of 3 runs. Adding a focused check when the owner forgets removed it in 4 of 4 runs; in those runs general knowledge about the same city was also hidden once in 4. The failure leans towards hiding too much, never too little.
+`cargo test -p oscar-core --test it live_memory -- --ignored --test-threads=1` (set `OSCAR_LIVE_MODEL` to use another free model). A reply that paraphrases a forgotten fact must lose that sentence; a reply of general knowledge that shares a word must not. With attribution at learning time alone, the paraphrase was missed in 1 of 3 runs. Adding a focused check when the owner forgets removed it in 4 of 4 runs; in those runs general knowledge about the same city was also hidden once in 4. The failure leans towards hiding too much, never too little.
 
 ### Requests are not facts, live
 

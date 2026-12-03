@@ -1,5 +1,5 @@
 //! Made things are named and filed: the migration from the old layout, and rename.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{action::Action, artifacts::Kind};
 use serde_json::{json, Value};

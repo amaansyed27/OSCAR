@@ -1,5 +1,5 @@
 //! The tool loop: what the model may call, how far it may go, and what it leaves behind.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::action::{Action, SendMessage};
 use serde_json::{json, Value};

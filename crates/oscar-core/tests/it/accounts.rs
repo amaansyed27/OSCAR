@@ -2,7 +2,7 @@
 //! Workspace MCP servers through the owner's own client, two Google accounts, Google's own
 //! confirmation questions, an MCP server that signs in per the MCP spec, sealed tokens, a
 //! lapsed sign-in and revoking. No real Google account is involved.
-mod common;
+use crate::common;
 use oscar_core::{action::Action, runtime::Runtime};
 use serde_json::{json, Map, Value};
 use std::{

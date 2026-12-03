@@ -1,6 +1,6 @@
 //! Work mode: a project's folder, the work tools in the tool loop, the box and Full access.
 //! (The real OSCAR Box is exercised by the live checks; here a fake runner plays it.)
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{
     action::{Action, SendMessage},

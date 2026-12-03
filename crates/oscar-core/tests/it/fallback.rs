@@ -1,5 +1,5 @@
 //! Fallbacks with less context than the conversation needs.
-mod common;
+use crate::common;
 use common::Fixture;
 use oscar_core::{
     providers::{adapters, Platform, Target},

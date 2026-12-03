@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-03 (Slice 08: sidebar feedback, the model fixes merged, custom endpoints, the browser with Ask OSCAR, D: memory markers, limit card, turn traces; E: dev key slots; F: Home orbit row) · **Where:** Slice 08 on `feat/slice-08`, not merged to main or pushed
+**Updated:** 2026-12-03 (build speed, after Slice 08) · **Where:** `chore/build-speed` from main (`0f259df`, Slice 08 merged and pushed); not merged or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or a real free model), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -16,7 +16,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 05 / 05b | Automations + Usage v2; rich replies v2 + personalisation | Merged to main |
 | 06 | Connections & Automations, finished as Orbit (Reach + Tricks) | Merged to main |
 | 07 | Files & artifacts: homes, the OSCAR Box, files in, the artifact panel, Doc and Deck Wizards, Storage, the Made library | Merged to main |
-| **08** | **Quiet sidebar, Projects, Work mode, the side panel for every chat, PC-wide file access by mode, custom endpoints, a real browser with Ask OSCAR; the model fixes merged in** | **Done on `feat/slice-08`; merge after owner review** |
+| 08 | Quiet sidebar, Projects, Work mode, the side panel for every chat, PC-wide file access by mode, custom endpoints, a real browser with Ask OSCAR; the model fixes merged in** | Merged to main |
 | 09 + 10 | OSCAR Companion & personality; bring your memories from other assistants | |
 | 11a + 11b + 12 | Moons (Workers) and Harnesses; computer use and a Chrome extension; Hardening, including token efficiency (docs/LATER.md) | |
 | 13 + 14b | Voice; Meet & calls | |
@@ -25,7 +25,22 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 17b | First release (versioning, installer, updater, setup) | |
 | 18 | ZeroBook home server + local models | Last |
 
-## This run
+## This run: build speed (no app behaviour changes)
+
+- **One integration test binary.** The 27 files in `crates/oscar-core/tests/` now live in `tests/it/` as modules of `tests/it/main.rs`; `tests/common` stays. Test names keep their file as a prefix, so filters work: `cargo test -p oscar-core --test it model_fixes`.
+  - The shared runtime now writes `OSCAR_KEY_SLOT=1` into each test's own loader file instead of the process env, because all tests share one process.
+- **Build once for desktop scripts.** `npm run build:dev` (UI + desktop). Every `test:*` script uses it, so the old commands still work. `npm run test:desktop:run`, or `node tests/desktop-<name>.cjs`, runs without rebuilding.
+- **rust-lld tried and reverted.** A touched-file rebuild of all tests took 12–13 s against 15 s with the default linker; one file took 10 s against 9 s. Switching cost a 135 s full relink. Not clearly faster, so `.cargo/config.toml` isn't added.
+
+| Touch `src/text.rs`, then | Before | After |
+|---|---|---|
+| Build all core tests | 50 s | 15 s |
+| Build and run one test file (model_fixes) | 8 s | 9 s |
+| Full `cargo test -p oscar-core`, built | n/a | 18 s |
+
+**Proof:** the full `cargo test -p oscar-core` passes: 353 (132 unit + 221 integration), 0 failed, 29 ignored (live). Earlier it was 345; the difference is Slice 08's new tests. FIXTURE-TESTED. No desktop suites or live tests were run.
+
+## Slice 08 (merged)
 
 **A. Sidebar feedback** (`83fd161`). The dock is untouched.
 - **No lens.** The open row is marked by its text alone: full ink, normal weight; other rows ink-2. No fill, pill or bar.
@@ -128,7 +143,7 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
   - a reload puts it away.
   - Shots `b01`–`b09`, light and dark, all read.
 - `oscar-desktop` unit test for the URL guard, 1/1. `desktop-work.cjs` now reads the native page (**not run**: live Groq turns).
-- **Custom endpoints, core** (`crates/oscar-core/tests/custom_endpoints.rs`, 2): a mock server on 127.0.0.1. Add with no key, list (embeddings dropped), pick with contexts, check (2 answer), chat setting, refresh keeps picks, rename and drop a model, a key sent as Bearer, delete; LAN/userinfo/query blocked, shipped providers can't take loopback or be deleted.
+- **Custom endpoints, core** (`crates/oscar-core/tests/it/custom_endpoints.rs`, 2): a mock server on 127.0.0.1. Add with no key, list (embeddings dropped), pick with contexts, check (2 answer), chat setting, refresh keeps picks, rename and drop a model, a key sent as Bearer, delete; LAN/userinfo/query blocked, shipped providers can't take loopback or be deleted.
 - **Custom endpoints, desktop** (`tests/desktop-custom-endpoint.cjs`, **7/7**): add, Fetch (3 listed), tick one, add one by ID with 8192, Check models (2 answered), **a chat reply from the mock through the router** ("Hello from the desk GPU."), edit, delete with confirm. Light and dark, `c01`–`c07`, read.
 - **Core:** the full `cargo test -p oscar-core` passes, 0 failed (after D).
 - Type check: 0 errors. Rerun after D: `test:desktop`, browser 11/11.
@@ -186,15 +201,22 @@ Run the app (dev):
 ```powershell
 npm start
 ```
-Core tests:
+Core tests (all, then one file):
 ```powershell
 cargo test -p oscar-core -j 3
+```
+```powershell
+cargo test -p oscar-core -j 3 --test it model_fixes
+```
+Build the desktop app once for the desktop scripts:
+```powershell
+npm run build:dev
 ```
 Type check:
 ```powershell
 npm run ui:check
 ```
-Desktop suites, one at a time (close OSCAR first; build with `npm run ui:build` then `cargo build -p oscar-desktop -j 3`):
+Desktop suites, one at a time (close OSCAR first; after `npm run build:dev`, none of these rebuild):
 ```powershell
 node tests/desktop-trace.cjs
 ```

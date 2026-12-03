@@ -1,6 +1,6 @@
 //! Semantic recall: vectors follow memory exactly, never bring back what was corrected or
 //! forgotten, and their absence only means recall by words.
-mod common;
+use crate::common;
 use anyhow::{anyhow, Result};
 use common::*;
 use oscar_core::{

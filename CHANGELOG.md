@@ -304,3 +304,8 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Dev-only key slots: tests and builder runs use key 1, the owner's debug app key 2 (key 1 when there is none, noted in Providers); release builds use every key.
 - The sidebar's main chat row is "Home": a sun with its projects' moons on a thin ring, unread moons marked, a short drift on hover. The orb stays only in the header.
 - Tested only what changed: key-slot fixtures and one dark shot; full suites listed under "Run after merge".
+
+## 2026-12-03: Build speed
+- The 27 oscar-core integration test files are one binary (`tests/it`), so a change links once: rebuilding all tests after touching a source file fell from 50 s to 15 s. Filters keep working (`--test it model_fixes`).
+- `npm run build:dev` builds the UI and desktop app once; the `test:*` scripts use it, and `test:desktop:run` runs without rebuilding.
+- rust-lld was tried and dropped (12–13 s vs 15 s, not clearly faster). Full core suite: 353 passed, 0 failed. No behaviour changes.

@@ -1,7 +1,7 @@
 //! Automations against the fixture model: runs, limits, retries and pausing, no overlap,
 //! missed runs after a simulated sleep, page and folder watches, unattended permission and
 //! the audit trail, and run history that survives Clear Chat.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{action::Action, event::Event, runtime::Runtime};
 use serde_json::{json, Value};

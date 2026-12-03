@@ -81,8 +81,11 @@ pub async fn started(rt: &Runtime, name: &str, seconds: u64) -> Value {
     }
 }
 pub fn runtime(d: &TempDir) -> Arc<Runtime> {
-    // Test runs use each provider's key 1 only, never the owner's key 2 (dev-only slots).
-    std::env::set_var("OSCAR_KEY_SLOT", "1");
+    // Test runs use each provider's key 1 only, never the owner's key 2 (dev-only slots). Set in
+    // this test's own loader file, not the process: every test shares one process now.
+    let env = d.path().join(".env.local");
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&env).unwrap();
+    writeln!(file, "\nOSCAR_KEY_SLOT=1").unwrap();
     Runtime::open(d.path(), &d.path().join("oscar.sqlite"), |_| {}).unwrap()
 }
 

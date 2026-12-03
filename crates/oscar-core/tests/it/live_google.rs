@@ -4,7 +4,7 @@
 //! ever sent; everything made is removed again. Credentials come only through OSCAR's loader.
 //! Copy ~\.oscar\oscar.sqlite* into OSCAR_LIVE_DATA first (OSCAR closed), then run:
 //! cargo test -p oscar-core --test live_google -- --ignored --nocapture --test-threads=1
-mod common;
+use crate::common;
 use oscar_core::{
     action::{Action, SendMessage},
     runtime::Runtime,

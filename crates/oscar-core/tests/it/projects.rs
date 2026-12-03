@@ -1,5 +1,5 @@
 //! Projects and chats: a project is a focus, not a separate brain.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::action::HistoryQuery;
 

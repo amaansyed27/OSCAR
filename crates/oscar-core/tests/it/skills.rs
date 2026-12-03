@@ -1,5 +1,5 @@
 //! Skills (SKILL.md folders) and plugins (the Claude Code plugin shape) in the tool loop.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{
     action::{Action, SendMessage},

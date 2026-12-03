@@ -1,7 +1,7 @@
 //! The owner's own endpoints ("Your own endpoint"): add one by URL and protocol, list its
 //! models, keep the ones picked or added by ID, get a reply, edit it, delete it. Against a
 //! mock OpenAI-compatible server on 127.0.0.1. No real keys, no paid inference.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::{action::Action, runtime::Runtime};
 use serde_json::{json, Value};

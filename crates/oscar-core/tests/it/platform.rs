@@ -116,7 +116,7 @@ fn office_visual_review_reads_only_supported_embedded_images() {
     let options = zip::write::SimpleFileOptions::default();
     for name in ["word/media/figure.png", "word/unrelated.png"] {
         zip.start_file(name, options).unwrap();
-        zip.write_all(include_bytes!("../../../tests/attachments/square.png"))
+        zip.write_all(include_bytes!("../../../../tests/attachments/square.png"))
             .unwrap();
     }
     zip.finish().unwrap();

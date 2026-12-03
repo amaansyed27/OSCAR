@@ -1,5 +1,5 @@
 //! The usage ledger, seen through the action the Usage screen reads.
-mod common;
+use crate::common;
 use common::*;
 use oscar_core::action::{Action, SendMessage};
 use serde_json::Value;
