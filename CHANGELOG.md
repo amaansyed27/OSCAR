@@ -299,3 +299,8 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - A model the owner picked waits out at most 15 s of a limit. Past that, one card names the limit (TPM/TPD from Groq's 429) and its reset, and offers "Answer with {a free model}" for this message only. The owner's 74 s turn was two invisible Groq TPM waits (8,000 TPM, 4 requests of 5–7k tokens).
 - Every turn keeps a local trace (calls with key labels, statuses, rate-limit headers, tokens; waits, tools, memory ids, prompt parts), redacted, capped at 30 days and 20 MB. It shows under the reply's eye with Copy trace and Export.
 - Tests: desktop trace 5/5 in both themes; the core suite passes; one live free gpt-oss-120b turn traced (key 1). test:desktop and browser 11/11 still pass.
+
+## 2026-12-03: Slice 08 Parts E and F, dev key slots, Home orbit row
+- Dev-only key slots: tests and builder runs use key 1, the owner's debug app key 2 (key 1 when there is none, noted in Providers); release builds use every key.
+- The sidebar's main chat row is "Home": a sun with its projects' moons on a thin ring, unread moons marked, a short drift on hover. The orb stays only in the header.
+- Tested only what changed: key-slot fixtures and one dark shot; full suites listed under "Run after merge".

@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-03 (Slice 08: sidebar feedback, the model fixes merged, custom endpoints, the browser with Ask OSCAR, D: memory markers, limit card, turn traces) · **Where:** Slice 08 on `feat/slice-08`, not merged to main or pushed
+**Updated:** 2026-12-03 (Slice 08: sidebar feedback, the model fixes merged, custom endpoints, the browser with Ask OSCAR, D: memory markers, limit card, turn traces; E: dev key slots; F: Home orbit row) · **Where:** Slice 08 on `feat/slice-08`, not merged to main or pushed
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or a real free model), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -49,7 +49,14 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 - **Safety:** the page never gets OSCAR's bridge. It shows only http(s) and never OSCAR's own `*.localhost` origins. Tauri refuses app commands from remote origins, and every browser command and `oscar` itself now refuse any webview but the main one.
 - **Two bugs found while testing, fixed:** the open command deadlocked (a sync command makes the child on the main thread); the address bar kept focus, so it stopped following the page.
 
-**D. Memory markers, the limit card, turn traces** (this commit). Owner-reported.
+**E. Dev-only key slots** (`f6b5ca6`). `OSCAR_KEY_SLOT` replaces `OSCAR_KEY_ONE_ONLY`.
+- Tests, examples, live runs and the desktop driver set slot 1 themselves; a harness's value wins over `.env.local`.
+- The owner's `npm start` (debug) uses key 2, falling back to key 1 when there's no key 2. Providers says so quietly: "Using key 1, no key 2".
+- Release builds ignore the variable (`cfg!(debug_assertions)`). FIXTURE-TESTED: slot 1, slot 2, the fallback, release ignores it, "all".
+
+**F. Home orbit row** (this commit, planner picked A). The main chat row has no orb now; it's labelled "Home", with a sun inside a thin ring and one moon per project in its colour (up to 8). An unread project's moon gets a ring. On hover the moons drift 14° (220 ms; still under reduced motion). Screen-reader name: "Home, N projects". VERIFIED-IN-APP in one dark shot `h01` (isolated data); light NOT VERIFIED.
+
+**D. Memory markers, the limit card, turn traces** (`9632f73`). Owner-reported.
 - **"[#31 + new memory]" in a reply.** Source: the prompt says to cite as `[#12]`, but change_memory's result (`{"saved": id, "words": …}`) gave nothing to cite, so the model invented a notation. The grounding only matched `[#\d+]`.
   - **Fixed at the source:** the prompt now says a citation is only one id in its own brackets, and never to cite the current message or a just-saved memory or to write memory bookkeeping. The change_memory result says "Saved. Say so in plain words; it needs no citation."
   - **Leftovers are tidied** (`text::tidy_markers`): `[#31 + new memory]` → `[#31]`, `[Memory #3, #40]` → `[#3][#40]`, `[new memory]` / `[memory saved]` dropped. This runs before saving and on old replies when they enter history, so the model never sees its own notation again. The chip renderer shows old saved text as a plain `#31` chip.
@@ -135,6 +142,10 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - **A remote custom endpoint, live.** Its models are unpriced, so Check models runs only if its key is marked as a free account; a spending ceiling may block it.
 - **A real local server** (LM Studio, Ollama, llama.cpp): only the mock.
 - Carried: the owner's real home paths; `find` on a big tree; the rest of `desktop-work` on Quiet (hit the free Groq limit).
+
+## Run after merge (NOT VERIFIED for E and F, per "test only what changed")
+- Full `cargo test -p oscar-core`; `npm run test:desktop`; `desktop-browser.cjs`; `desktop-trace.cjs`; `desktop-sidebar-shots.cjs` (light Home row); `desktop-projects.cjs`; `desktop-custom-endpoint.cjs`; `desktop-work.cjs`.
+- The owner's app on key 2, live: not run (no live calls).
 
 ## Decisions (and why)
 - **Keep `[#12]` chips, tidy the rest:** inline citations are a designed, clickable feature (and tested). Only invented notation goes. Recalled memories stay in "Recalled … ›".

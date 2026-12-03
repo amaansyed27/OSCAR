@@ -188,9 +188,20 @@
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div class="talk" role="group" aria-label="Talk" onkeydown={walk}>
         <div class="home-group">
-          <button class="item home" data-walk aria-current={atHome() ? "page" : undefined} onclick={() => open(goHome)}>
-            <span class="mark"><Orb size={15} /></span>
-            <span class="label">OSCAR</span>
+          <button class="item home" data-walk aria-current={atHome() ? "page" : undefined} aria-label={`Home, ${app.projects.length} ${app.projects.length === 1 ? "project" : "projects"}${homeReading() ? `, ${homeReading()}` : ""}`} onclick={() => open(goHome)}>
+            <!-- The main chat is the sun the projects orbit: one moon per project, in its colour. -->
+            <svg class="mark orbit" viewBox="0 0 20 20" aria-hidden="true">
+              <circle class="ring" cx="10" cy="10" r="7" />
+              <circle class="sun" cx="10" cy="10" r="2.6" />
+              <g class="moons">
+                {#each app.projects.slice(0, 8) as p, i (p.id)}
+                  {@const a = ((-90 + (i * 360) / Math.min(app.projects.length, 8)) * Math.PI) / 180}
+                  {#if p.unread}<circle class="fresh" cx={10 + 7 * Math.cos(a)} cy={10 + 7 * Math.sin(a)} r="2.7" style:--c={tint(p)} />{/if}
+                  <circle cx={10 + 7 * Math.cos(a)} cy={10 + 7 * Math.sin(a)} r="1.55" style:fill={tint(p)} />
+                {/each}
+              </g>
+            </svg>
+            <span class="label">Home</span>
             {#if homeReading()}<span class="reading">{homeReading()}</span>{/if}
           </button>
           {#if chatsOf(0).length}<div class="thread" style:--c="var(--ink-4)">{@render chatList(0)}</div>{/if}
@@ -295,6 +306,12 @@
   .home-group { display: flex; flex-direction: column; gap: 1px; }
   .home { grid-template-columns: 20px minmax(0, 1fr) auto; }
   .mark { display: grid; place-items: center; }
+  .orbit { width: 18px; height: 18px; justify-self: center; overflow: visible; }
+  .orbit .ring { fill: none; stroke: var(--ink-4); stroke-width: .8; }
+  .orbit .sun { fill: var(--accent-fill); }
+  .orbit .fresh { fill: none; stroke: var(--c); stroke-width: .9; opacity: .7; }
+  .orbit .moons { transform-origin: 10px 10px; transition: transform 220ms var(--ease); }
+  .home:hover .orbit .moons, .home:focus-visible .orbit .moons { transform: rotate(14deg); }
   .section { display: flex; align-items: center; height: 30px; margin-top: 12px; padding: 0 4px 0 10px; font-size: 12px; color: var(--ink-3); letter-spacing: .04em; }
   .section .new { margin-left: auto; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--ink-3); transition: transform var(--mid) var(--spring), color var(--fast) var(--ease); }
   .section .new:hover { color: var(--ink); transform: rotate(90deg); }
@@ -389,7 +406,8 @@
     .lively::after { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
     .spot { transform: translateY(var(--y)); }
     .spot.back { filter: none; opacity: 1; }
-    .tool:hover, .section .new:hover, .proj:hover .moon { transform: none; }
+    .tool:hover, .section .new:hover, .proj:hover .moon, .home:hover .orbit .moons, .home:focus-visible .orbit .moons { transform: none; }
+    .orbit .moons { transition: none; }
     .talk .item:hover .label { transform: none; }
   }
 </style>
