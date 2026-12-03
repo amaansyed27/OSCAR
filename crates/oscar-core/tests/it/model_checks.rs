@@ -7,12 +7,15 @@ use serde_json::{json, Value};
 async fn act(rt: &Runtime, name: &str, arg: Value) -> anyhow::Result<Value> {
     rt.act(Action::decode(name, arg)?).await
 }
+/// The core lets one check per provider id run at a time, process-wide; both tests use "fixture".
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 fn chats(fixture: &Fixture) -> usize {
     fixture.requests.lock().unwrap().iter().filter(|r| r["messages"].is_array()).count()
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn one_provider_or_one_model_is_checked_again_and_a_resting_key_is_not_asked() {
+    let _serial = SERIAL.lock().await;
     let fixture = Fixture::new(|request| {
         if request["get"].is_string() {
             return format!("RAW {}", json!({"data": [{"id": "fixture"}]}));
@@ -55,4 +58,32 @@ async fn one_provider_or_one_model_is_checked_again_and_a_resting_key_is_not_ask
     let why = rested["stopped"][0].as_str().unwrap_or_default();
     assert!(why.contains("Fixture: key") && why.contains("limit"), "{rested}");
     assert_eq!(fixture.requests.lock().unwrap().len(), before, "a resting key is not asked at all");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn check_again_never_silently_does_nothing_and_checks_a_switched_off_model_asked_by_name() {
+    let _serial = SERIAL.lock().await;
+    let fixture = Fixture::new(|request| {
+        if request["get"].is_string() {
+            return format!("RAW {}", json!({"data": [{"id": "fixture"}]}));
+        }
+        "ready".into()
+    });
+    let rt = fixture.runtime();
+    act(&rt, "saveCredential", json!({"provider": "fixture", "secret": "test-key-not-real-0002", "nickname": "Test key"})).await.unwrap();
+    act(&rt, "discoverModels", json!({"provider": "fixture"})).await.unwrap();
+    act(&rt, "toggleModels", json!({"provider": "fixture", "enabled": false})).await.unwrap();
+
+    // Every model off: one provider and every provider say why instead of an empty report.
+    for arg in [json!({"provider": "fixture", "force": true}), json!(null)] {
+        let r = act(&rt, "checkModels", arg).await.unwrap();
+        assert!(r["models"].as_array().unwrap().is_empty(), "{r}");
+        assert!(r["stopped"].to_string().contains("every model is switched off"), "{r}");
+    }
+
+    // One model asked for by name is checked although it is switched off.
+    let before = chats(&fixture);
+    let one = act(&rt, "checkModels", json!({"model": "fixture::fixture"})).await.unwrap();
+    assert_eq!(one["models"][0]["chat"], "works", "{one}");
+    assert!(chats(&fixture) > before, "the model was asked");
 }

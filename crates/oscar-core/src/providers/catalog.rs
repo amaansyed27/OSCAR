@@ -357,10 +357,11 @@ impl Platform {
         )?;
         Ok(())
     }
-    /// Switches every model on or off: one provider's, or all of them.
+    /// Switches every chat model on or off: one provider's, or all of them. Embeddings and
+    /// other kinds are left as they are.
     pub fn toggle_models(&self, provider: Option<&str>, enabled: bool) -> Result<usize> {
         Ok(self.store().db.execute(
-            "UPDATE cloud_models SET enabled=?1 WHERE ?2 IS NULL OR provider=?2",
+            "UPDATE cloud_models SET enabled=?1 WHERE (?2 IS NULL OR provider=?2) AND coalesce(json_extract(definition,'$.kind'),'chat')='chat'",
             params![enabled, provider],
         )?)
     }

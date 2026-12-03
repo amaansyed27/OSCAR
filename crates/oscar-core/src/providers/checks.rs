@@ -337,7 +337,13 @@ impl Platform {
             let conversational = provider.kind == Kind::Inference
                 && provider.protocol.converses()
                 && provider.enabled;
-            if only.is_some_and(|p| p != provider.id) || !conversational {
+            if only.is_some_and(|p| p != provider.id) {
+                continue;
+            }
+            if !conversational {
+                if only.is_some() && provider.kind == Kind::Inference {
+                    report.stopped.push(format!("{}: switched off in Providers", provider.name));
+                }
                 continue;
             }
             {
@@ -367,6 +373,8 @@ impl Platform {
             if keys.is_empty() {
                 if let Some(why) = resting.first() {
                     report.stopped.push(format!("{}: key {why}", provider.name));
+                } else if only.is_some() {
+                    report.stopped.push(format!("{}: no key loaded; add one in Providers", provider.name));
                 }
                 continue;
             }
@@ -397,15 +405,34 @@ impl Platform {
                 continue;
             }
             let mut credential = healthy.remove(0);
-            let mut candidates: Vec<_> = self
+            // Switched-on free chat models; a model the owner asks for by name is checked even
+            // when switched off. Nothing to check is said, never silently skipped.
+            let chat: Vec<_> = self
                 .models(Some(&provider.id))?
                 .into_iter()
-                .filter(|m| m.enabled && m.spec.kind.as_deref().is_none_or(|k| k == "chat") && looks_like_chat(&m.spec))
-                .filter(|m| self.free_here(&m.spec))
+                .filter(|m| m.spec.kind.as_deref().is_none_or(|k| k == "chat") && looks_like_chat(&m.spec))
                 .filter(|m| model.is_none_or(|one| m.spec.id == one))
                 .collect();
-            if model.is_some() && candidates.is_empty() {
-                report.stopped.push(format!("{}: only free, switched-on chat models are checked", provider.name));
+            let on = chat.iter().filter(|m| m.enabled || model.is_some()).count();
+            let mut candidates: Vec<_> = chat
+                .into_iter()
+                .filter(|m| m.enabled || model.is_some())
+                .filter(|m| self.free_here(&m.spec))
+                .collect();
+            if candidates.is_empty() {
+                report.stopped.push(format!(
+                    "{}: {}",
+                    provider.name,
+                    if model.is_some() && on == 0 {
+                        "only chat models are checked"
+                    } else if model.is_some() {
+                        "it may cost money on this key, so it isn't checked"
+                    } else if on == 0 {
+                        "every model is switched off; switch some on to check them"
+                    } else {
+                        "no switched-on model is free on this key"
+                    }
+                ));
             }
             // Models likeliest to be free on a billable provider go first.
             candidates.sort_by_key(|m| !m.spec.model.contains("flash") && !m.spec.free);
