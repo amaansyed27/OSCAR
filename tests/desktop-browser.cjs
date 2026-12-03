@@ -1,7 +1,7 @@
 // The side panel's browser and "Ask OSCAR" in the desktop app, against fixture pages and a
 // mock model server on 127.0.0.1 started here. A page that refuses framing opens (the old
-// iframe showed a blank error); back, forward, reload, an unreachable page, search by the
-// search setting; the page reaches the model only when the owner asks, and not after the
+// iframe showed a blank error); back, forward, reload, an unreachable page, words search
+// Google; the page reaches the model only when the owner asks, and not after the
 // chip is removed. Real window at 1280×720, both themes, captured with native views included.
 // No real keys, no paid inference. Screenshots go to .oscar/evidence/slice08/.
 // Usage: node tests/desktop-browser.cjs   (after `npm run ui:build` and `cargo build -p oscar-desktop`)
@@ -114,7 +114,7 @@ function model() {
     await core("checkEndpoint", p.id);
     const m = (await core("cloudModels", null)).find((x) => x.provider === p.id);
     assert.ok(m.verified, "the fixture model answers its check");
-    await core("setSettings", { model: m.id, theme: "light", searxng_url: site.base });
+    await core("setSettings", { model: m.id, theme: "light" });
     await page.reload();
     await page.locator(".conversation").waitFor();
 
@@ -148,10 +148,9 @@ function model() {
       await until("reloaded", async () => site.reloads() > before);
     });
 
-    await check("words search with the search setting (SearXNG here)", async () => {
+    await check("words search Google", async () => {
       await open("harbour tides");
-      await until("results", async () => /\/search\?q=harbour%20tides$/.test(await address.inputValue()));
-      await until("results page", async () => /Results for harbour tides/.test(await child().locator("h1").innerText()));
+      await until("google", async () => (await address.inputValue()).startsWith("https://www.google.com/search?q=harbour%20tides"));
     });
 
     await check("an unreachable page says so, with Try again", async () => {

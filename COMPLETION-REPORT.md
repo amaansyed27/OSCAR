@@ -44,7 +44,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 
 **C. The browser, fixed, and Ask OSCAR** (this commit). Owner-approved.
 - **Root cause:** the Browser tab was an `<iframe>`. Most sites send `X-Frame-Options: deny` / `frame-ancestors 'none'`, so they showed a blank error page (`ERR_BLOCKED_BY_RESPONSE`, github.com in the app). Typed words became `https://openai%20docs`, a DNS error. And a cross-origin frame can't be read, so asking about it was impossible.
-- **Fix:** a native child webview laid over the panel (`src-tauri/src/browser.rs`, Tauri `unstable` feature). Every site opens. It has back, forward, reload/stop, a loading line, and "This page couldn't be reached" with Try again. Words search with the search setting: Brave if chosen, else your SearXNG, else DuckDuckGo (Tavily and Exa have no search page). It follows the panel and steps aside for a dialog, menu or Ctrl+K over it; a reloaded window puts it away.
+- **Fix:** a native child webview laid over the panel (`src-tauri/src/browser.rs`, Tauri `unstable` feature). Every site opens. It has back, forward, reload/stop, a loading line, and "This page couldn't be reached" with Try again. Words typed in the bar search **Google** (owner's call). OSCAR's own web-search tool is unchanged. It follows the panel and steps aside for a dialog, menu or Ctrl+K over it; a reloaded window puts it away.
 - **Ask OSCAR** (in the bar) reads the open page **now, once**: title, address (from the webview, not the page), main text (article/main, else body), up to 30,000 characters (~7.5k tokens). The page becomes a Markdown file attached to the next message: a globe chip with the page's title, removable before sending. It goes through the attachment path, so the turn counts it as untrusted. Pages never get read in the background.
 - **Safety:** the page never gets OSCAR's bridge. It shows only http(s) and never OSCAR's own `*.localhost` origins. Tauri refuses app commands from remote origins, and every browser command and `oscar` itself now refuse any webview but the main one.
 - **Two bugs found while testing, fixed:** the open command deadlocked (a sync command makes the child on the main thread); the address bar kept focus, so it stopped following the page.
@@ -85,7 +85,7 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - **Browser and Ask OSCAR** (`tests/desktop-browser.cjs`, **11/11**). Run against fixture pages and a mock model on 127.0.0.1, in the real window at 1280×720 captured with the native page (`tests/win-window.ps1`). It covers:
   - a framing-refusing page opens;
   - link, back, forward and reload;
-  - search via the setting;
+  - words search Google;
   - an unreachable page;
   - `tauri.localhost` refused;
   - **no page text in model requests without Ask, or after removing the chip**, and the text present only in the asked message;
@@ -99,7 +99,7 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Type check: 0 errors. Rerun after C: `test:desktop`, custom endpoint 7/7, sidebar shots 10/10.
 
 **NOT VERIFIED**
-- **Big real sites in the panel** (logins, heavy pages, downloads, pop-ups opened as the same page): only fixture pages and the live fixture. Search engines' own pages untried.
+- **Big real sites in the panel** (logins, heavy pages, downloads, pop-ups opened as the same page): only fixture pages and the live fixture. The test checks the Google address, not Google's page.
 - The browser on a second monitor with a different scale.
 - **Gemini protocol** for custom endpoints: no fixture, no live run.
 - **A remote custom endpoint, live.** Its models are unpriced, so Check models runs only if its key is marked as a free account; a spending ceiling may block it.
@@ -128,7 +128,7 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 
 ## Try first
 
-1. **Ctrl+\\ → Browser**: open a big site, search a few words, then **Ask OSCAR** and ask about the page. Remove the chip once to see it stay out.
+1. **Ctrl+\\ → Browser**: open a big site, type a few words (Google), then **Ask OSCAR** and ask about the page. Remove the chip once to see it stay out.
 2. Click **Projects** to fold the section; restart; it stays folded.
 3. Run a local server (e.g. LM Studio on `http://localhost:1234/v1`), then **Settings → Providers → + → Your own endpoint → Add a custom endpoint**, Fetch, tick a model, Add endpoint, **Check models**, and pick it in a chat.
 4. Edit it, then Delete it.

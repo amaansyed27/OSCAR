@@ -115,14 +115,8 @@
     if (/^[^\s/]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(t)) return `https://${t}`;
     return search(t);
   }
-  /** Searches with the owner's search setting where it has a page; DuckDuckGo otherwise. */
-  function search(q: string) {
-    const s = app.settings;
-    const e = encodeURIComponent(q);
-    if (s?.search_provider === "brave") return `https://search.brave.com/search?q=${e}`;
-    if (s?.searxng_url) return `${s.searxng_url.replace(/\/+$/, "")}/search?q=${e}`;
-    return `https://duckduckgo.com/?q=${e}`;
-  }
+  /** Words typed in the bar search Google (the owner's default; OSCAR's own search tool is separate). */
+  const search = (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
   const at = () => {
     const r = view!.getBoundingClientRect();
     return { x: r.left, y: r.top, w: r.width, h: r.height };
