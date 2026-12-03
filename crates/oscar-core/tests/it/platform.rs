@@ -302,7 +302,7 @@ fn every_catalog_entry_has_documented_protocol() {
         let docs = entry.provider.about["docs"].as_str().unwrap_or_default();
         // Unofficial relays publish no API docs OSCAR could check: none is invented.
         if entry.provider.is_relay() {
-            assert!(docs.is_empty() && entry.data_policy.starts_with("Unknown"), "{}", entry.provider.id);
+            assert!(docs.is_empty() && entry.data_policy.contains("no published policy"), "{}", entry.provider.id);
             continue;
         }
         assert!(docs.starts_with("https://"), "{}", entry.provider.id);
