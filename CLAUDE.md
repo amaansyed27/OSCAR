@@ -33,6 +33,11 @@
 ## Honesty and process
 - **Label everything** VERIFIED-IN-APP, FIXTURE-TESTED or NOT VERIFIED.
 - **Work in small, testable increments.** No speculative infrastructure.
+- **Test only what changed** (owner, 2026-12-03).
+  - After each piece of work, run only the tests that cover the changed code.
+  - Run the full suites once, before a merge.
+  - Run live provider tests only when a fixture can't prove the change, for example a real provider's behaviour. Run them at most once per slice.
+  - List skipped suites as NOT VERIFIED under "Run after merge".
 - **Run desktop tests serially.** The single-instance lock means the owner's OSCAR must be closed first.
 - **Watch the disk.** A 299 GB `target` once filled D: and crashed the owner's laptop (2026-12-03).
   - **Before a long build or test run:** check free space on the drive. Below 50 GB free, stop and clean first.
