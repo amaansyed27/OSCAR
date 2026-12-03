@@ -315,3 +315,4 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Thinking levels never fail a turn; per-provider levels from listings and docs (Gemini, Cloudflare, NVIDIA, Z.ai, OpenRouter, Ollama); for any other provider a protocol guess the model check confirms or drops; the owner's own Thinking setting per model wins.
 - Four unofficial relays as built-in providers on a Relays shelf, out of Auto until switched on; their key names in `.env.example`.
 - Relays are in Auto Free, Efficient and Super by default (owner, 2026-12-04: they don't sell data); "Use in Auto" switches one off.
+- Models page: Find in every provider moved to the page header, the Answering/Free/All filter sits alone above the list, each provider gets its own Find, and model names get more room.

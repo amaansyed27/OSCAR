@@ -1,4 +1,5 @@
 <!--
+  Find at the top searches every provider; the open provider has its own Find.
   Models, as a split: providers on the left, each saying how many of its checked models answer;
   the chosen provider's models on the right as one-line rows. Switched-off models and ones
   that didn't answer fold away. Typing in Find searches every provider at once.
@@ -16,6 +17,8 @@
   let running = $state(false);
   let result = $state<string | null>(null);
   let query = $state("");
+  // Narrows the open provider's own models; Find at the top searches every provider.
+  let within = $state("");
   let show = $state<"answering" | "free" | "all">("answering");
   let picked = $state<string | null>(null);
   let folded = $state(false);
@@ -40,7 +43,7 @@
   });
   const current = $derived(picked ?? providers[0]?.id ?? null);
   const q = $derived(query.trim().toLowerCase());
-  const pool = $derived(q ? app.models.filter((m) => `${m.name} ${m.model}`.toLowerCase().includes(q)) : app.models.filter((m) => m.provider === current));
+  const pool = $derived(q ? app.models.filter((m) => `${m.name} ${m.model}`.toLowerCase().includes(q)) : app.models.filter((m) => m.provider === current && `${m.name} ${m.model}`.toLowerCase().includes(within.trim().toLowerCase())));
   const quiet = (m: CatalogModel) => !m.enabled || (!m.verified && status(m).tone === "bad");
   const passes = (m: CatalogModel) => (show === "all" ? true : show === "free" ? price(m).free : m.verified);
   const rows = $derived(pool.filter((m) => !quiet(m) && passes(m)).sort((a, b) => Number(b.verified) - Number(a.verified) || a.name.localeCompare(b.name)));
@@ -115,8 +118,15 @@
   const toggle = async (m: CatalogModel, v: boolean) => (await app.call("toggleModel", { id: m.id, enabled: v }), await app.refresh());
 </script>
 
-<h2>Models</h2>
-<p class="lede">Auto uses only the models that answered a live check on your keys.</p>
+<div class="top">
+  <div>
+    <h2>Models</h2>
+    <p class="lede">Auto uses only the models that answered a live check on your keys.</p>
+  </div>
+  {#if providers.length}
+    <label class="find"><Icon name="search" size={15} /><input bind:value={query} placeholder="Find in every provider" aria-label="Find a model in every provider" onkeydown={(e) => e.key === "Escape" && (query = "")} /></label>
+  {/if}
+</div>
 
 <div class="hero check">
   <div class="gauge" class:spin={running} aria-hidden="true">
@@ -135,7 +145,6 @@
 
 {#if providers.length}
   <div class="bar">
-    <label class="find"><Icon name="search" size={15} /><input bind:value={query} placeholder="Find in every provider" aria-label="Find a model" onkeydown={(e) => e.key === "Escape" && (query = "")} /></label>
     <div class="seg" role="group" aria-label="Which models to show">
       <button aria-pressed={show === "answering"} onclick={() => (show = "answering")}>Answering</button>
       <button aria-pressed={show === "free"} onclick={() => (show = "free")}>Free</button>
@@ -147,7 +156,7 @@
     <nav class="list" aria-label="Providers" class:dim={!!q}>
       {#each providers as p (p.id)}
         {@const on = busy[`p:${p.id}`] ? (progress(p.id) ?? { done: 0, total: 0 }) : null}
-        <button class="pick" aria-current={!q && current === p.id ? "true" : undefined} onclick={() => ((picked = p.id), (query = ""), (folded = false))}>
+        <button class="pick" aria-current={!q && current === p.id ? "true" : undefined} onclick={() => ((picked = p.id), (query = ""), (within = ""), (folded = false))}>
           {#if on}<i class="spinner" aria-hidden="true"></i>{:else}<i class="swatch" style:background={colorOf(p.id)}></i>{/if}
           <span class="pn">{p.name}<small>{on ? (on.total ? `Checking ${Math.min(on.done + 1, on.total)} of ${on.total}…` : "Checking…") : p.checked ? `${p.ok} of ${p.checked} checked` : "Not checked yet"}</small></span>
           <span class="mini" aria-hidden="true"><i style:width="{on ? (on.total ? (on.done / on.total) * 100 : 0) : p.checked ? (p.ok / p.checked) * 100 : 0}%" style:background={colorOf(p.id)}></i></span>
@@ -165,6 +174,7 @@
               {@const pol = privacy(here)}
               {@const on = busy[`p:${here.id}`]}
               <h3>{here.name}<small><span class:trains={pol.trains} class="pol">{pol.label}</span> · {count(pool.length, "model")}{#if said[`p:${here.id}`]} · <span class="bad">{said[`p:${here.id}`]}</span>{/if}</small></h3>
+              <label class="find in-one"><Icon name="search" size={14} /><input bind:value={within} placeholder="Find in {here.name}" aria-label="Find a model in {here.name}" onkeydown={(e) => e.key === "Escape" && (within = "")} /></label>
               <button class="again" disabled={on || running} onclick={() => checkOne(`p:${here.id}`, { provider: here.id })}>
                 {#if on}<i class="spinner" aria-hidden="true"></i>Checking…{:else}<Icon name="retry" size={14} />Check again{/if}
               </button>
@@ -174,7 +184,7 @@
             {#each rows as m, i (m.id)}
               {@render row(m, i)}
             {:else}
-              <p class="quiet">{show === "answering" ? "Nothing here has answered yet. Try Free or All, or check again." : "No model matches."}</p>
+              <p class="quiet">{within.trim() ? `No model here matches “${within.trim()}”.` : show === "answering" ? "Nothing here has answered yet. Try Free or All, or check again." : "No model matches."}</p>
             {/each}
           </div>
           {#if rest.length}
@@ -232,7 +242,12 @@
   .check .what b { display: block; font-weight: 400; }
   .check .what span { font-size: 13px; color: var(--ink-3); }
 
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; max-width: 980px; }
+  .top .find { width: 300px; margin-bottom: 28px; }
   .bar { display: flex; align-items: center; gap: 14px; max-width: 980px; margin: 0 0 12px; }
+  .dh h3 { flex: 1; min-width: 0; }
+  .find.in-one { flex: none; width: 200px; height: 28px; max-width: none; border-radius: 8px; font-size: 13px; }
+  .find.in-one input { font-size: 13px; }
   .find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--sunk); color: var(--ink-3); flex: 1; max-width: 340px; }
   .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 14px; color: var(--ink); }
 
@@ -270,7 +285,7 @@
   .spinner { display: inline-block; width: 10px; height: 10px; flex: none; border-radius: 50%; border: 1.5px solid var(--rule-2); border-top-color: var(--sage); animation: spin 800ms linear infinite; }
   .pick .spinner { align-self: start; margin-top: 5px; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 96px 190px 56px 26px auto; align-items: center; gap: 14px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
+  .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 84px 140px 48px 26px auto; align-items: center; gap: 12px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
   .model .name { min-width: 0; text-align: left; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .model .name:hover { text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
   .model.off .name { color: var(--ink-3); }
