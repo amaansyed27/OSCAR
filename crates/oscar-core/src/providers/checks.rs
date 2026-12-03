@@ -113,9 +113,11 @@ pub fn classify_text(text: &str) -> Status {
         Status::Gone
     } else if any(&["non-empty 'tools'", "non-empty \"tools\"", "tools array"]) {
         Status::ToolOnly
-    } else if any(&["http 402", "billing", "payment", "insufficient balance", "insufficient credit", "add credits", "free plan", "paid plan"]) {
+    } else if any(&["http 402", "billing", "payment", "insufficient", "credit", "balance", "free plan", "paid plan"]) {
+        // Credits or a plan: this model costs money here. A relay that never bills a free key
+        // only marks the model; the run goes on.
         Status::Billing
-    } else if any(&["not allowed to access", "model agreement"]) {
+    } else if any(&["not allowed", "model agreement", "does not have access", "access to model", "access to this model", "model access", "no access"]) {
         // The key works; this model is closed to the account (Cloudflare answers these with 403).
         Status::Unsupported
     } else if any(&["http 401", "http 403", "check this credential"]) {

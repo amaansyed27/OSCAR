@@ -653,8 +653,25 @@ fn error_message(v: &Value) -> Option<&str> {
 /// Whether a 401 or 403 leaves the key usable for other models. Cloudflare answers 403 for a
 /// model the account cannot use while the token itself is fine; its bad-token answer says
 /// "Authentication error". Every other provider's 401 or 403 is about the key.
+/// Whether a 403 leaves the key usable: it names a model the key can't reach or credits it
+/// lacks (that model only), not the key itself. A 401, a 403 about the key, or a bare 403 sets
+/// the key aside.
 pub fn key_still_good(provider: &str, status: u16, message: &str) -> bool {
-    provider == "cloudflare" && status == 403 && !message.to_lowercase().contains("authentication")
+    if status != 403 {
+        return false;
+    }
+    let m = message.to_lowercase();
+    let any = |words: &[&str]| words.iter().any(|w| m.contains(w));
+    if any(&["invalid api key", "invalid key", "invalid token", "key is invalid", "revoked", "unknown api key", "unknown key", "expired", "authentication", "unauthorized", "unauthenticated", "check this credential"]) {
+        return false;
+    }
+    model_or_credits(&m) || provider == "cloudflare"
+}
+/// Words saying a request was refused for this model or for credits, not for the key.
+pub fn model_or_credits(lower: &str) -> bool {
+    ["access to model", "access to this model", "does not have access", "model access", "no access", "not allowed", "credit", "balance", "insufficient", "used up", "paid plan", "free plan", "upgrade", "subscription"]
+        .iter()
+        .any(|w| lower.contains(w))
 }
 /// A provider's message with any key in it masked, at most 400 characters.
 fn clean(message: &str, key: &str) -> String {

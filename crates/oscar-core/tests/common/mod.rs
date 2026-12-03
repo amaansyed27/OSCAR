@@ -164,6 +164,22 @@ data: "
                     );
                     continue;
                 }
+                // "FORBID message" answers 403 with that message (a model the key can't reach,
+                // credits used up, or a dead key).
+                if let Some(message) = text.strip_prefix("FORBID ") {
+                    let body = json!({"error": {"message": message}}).to_string();
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Content-Length: {}
+Connection: close
+
+{body}",
+                        body.len()
+                    );
+                    continue;
+                }
                 // "REFUSE message" answers 400 with that message, as a provider refusing a parameter.
                 if let Some(message) = text.strip_prefix("REFUSE ") {
                     let body = json!({"error": {"message": message, "type": "invalid_request_error"}}).to_string();
@@ -263,3 +279,8 @@ fn read_request(socket: &mut TcpStream) -> Option<Value> {
         }
     }
 }
+
+/// The core runs one check per provider id at a time, process-wide: tests that check the same
+/// provider take this first.
+#[allow(dead_code)]
+pub static ONE_CHECK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
