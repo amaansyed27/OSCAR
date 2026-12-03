@@ -192,7 +192,6 @@ const providers: Provider[] = [
   provider("cerebras", "Cerebras", "Agreement bars training on requests.", 0),
   provider("mistral", "Mistral", "Free tier: content may be used to improve models.", 0),
   provider("anthropic", "Anthropic", "API content is not used for training by default.", 0, true),
-  provider("custom-openai", "Your own OpenAI-style endpoint", "Depends on the endpoint.", 0),
 ];
 // One Groq key answered a moment ago (its dot breathes); another is resting for five minutes.
 if (scene !== "nokey") {

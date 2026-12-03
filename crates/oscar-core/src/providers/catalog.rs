@@ -3,7 +3,7 @@ use super::{
     credentials::CredentialSummary, network, Auth, Kind, Platform, Protocol, Provider, Spec,
 };
 use crate::{
-    action::{ModelForm, ProviderForm},
+    action::{CustomModels, ModelForm, ProviderForm},
     text::truncate,
 };
 use anyhow::{anyhow, Result};
@@ -86,6 +86,14 @@ impl Platform {
             )?;
             self.seed_credentials(&provider)?;
         }
+        // The old empty "Custom OpenAI/Anthropic-compatible" rows could never connect; the
+        // owner adds real endpoints now. Gone unless something was set on them.
+        for old in ["custom-openai", "custom-anthropic"] {
+            self.store().db.execute(
+                "DELETE FROM cloud_providers WHERE id=?1 AND json_extract(definition,'$.base')='' AND NOT EXISTS (SELECT 1 FROM cloud_credentials WHERE provider=?1) AND NOT EXISTS (SELECT 1 FROM cloud_models WHERE provider=?1)",
+                [old],
+            )?;
+        }
         for name in ["openai/gpt-oss-20b", "openai/gpt-oss-120b"] {
             let mut m = Spec::manual("groq", name);
             m.context = Some(131072);
@@ -132,6 +140,10 @@ impl Platform {
     /// Options the loader holds and the stored provider leaves empty: Cloudflare's account
     /// ID from CLOUDFLARE_ACCOUNT_ID. Filled when read, never stored or shown.
     fn with_environment(&self, mut p: Provider) -> Provider {
+        // An endpoint the owner added on this computer may be reached.
+        if is_custom(&p.id) {
+            network::allow_local(&p.base);
+        }
         if p.protocol == Protocol::Cloudflare && p.account.is_empty() {
             if let Some(id) = self.env.get("CLOUDFLARE_ACCOUNT_ID").map(|v| v.trim()).filter(|v| plain(v) && !v.is_empty()) {
                 p.account = id.to_owned();
@@ -260,8 +272,15 @@ impl Platform {
             .ok()
             .filter(|p: &Protocol| p.converses())
             .ok_or_else(|| anyhow!("Choose a supported API protocol."))?;
-        let base = form.base.trim_end_matches('/');
-        let url = network::cloud_url(base)?;
+        let base = form.base.trim().trim_end_matches('/');
+        // An endpoint the owner adds may be a server on this computer; shipped ones are cloud.
+        let url = match network::loopback_url(base) {
+            Some(url) if is_custom(&id) => url,
+            _ => network::cloud_url(base)?,
+        };
+        if is_custom(&id) && form.name.trim().is_empty() {
+            return Err(anyhow!("Give the endpoint a name."));
+        }
         if let Some(old) = existing.as_ref().filter(|p| !p.base.is_empty()) {
             let moved = reqwest::Url::parse(&old.base)?.host_str() != url.host_str();
             if moved && !self.credentials(&id)?.is_empty() {
@@ -324,12 +343,106 @@ impl Platform {
                 provider.about.insert(key.into(), json!(v));
             }
         }
-        provider.name = truncate(&form.name, 80);
+        provider.name = truncate(form.name.trim(), 80);
         provider.base = base.into();
         provider.protocol = protocol;
         provider.auth = auth;
         self.write_provider(&provider)?;
-        Ok(provider)
+        Ok(self.with_environment(provider))
+    }
+    /// What an endpoint lists, without keeping any of it: the owner picks from this.
+    pub async fn list_models(&self, id: &str) -> Result<Vec<Value>> {
+        let p = self.provider(id)?;
+        let list = self.fetch_list(&p, None).await?;
+        let known: Vec<String> = self.models(Some(id))?.into_iter().map(|m| m.spec.model).collect();
+        let mut out: Vec<Value> = list
+            .iter()
+            .take(3000)
+            .filter_map(|item| describe(id, item))
+            .filter(|s| s.kind.as_deref().is_none_or(|k| k == "chat"))
+            .map(|s| json!({"model": s.model, "name": s.name, "context": s.context, "added": known.contains(&s.model)}))
+            .collect();
+        out.sort_by(|a, b| a["model"].as_str().cmp(&b["model"].as_str()));
+        Ok(out)
+    }
+    /// A custom endpoint's models are exactly the ones the owner picked or added by ID.
+    pub fn set_models(&self, form: &CustomModels) -> Result<Vec<Spec>> {
+        if !is_custom(&form.provider) {
+            return Err(anyhow!("Only your own endpoints take a hand-picked model list."));
+        }
+        let p = self.provider(&form.provider)?;
+        // A server on this computer costs nothing per request.
+        let local = network::loopback_url(&p.base).is_some().then_some(0.);
+        if form.models.len() > 500 {
+            return Err(anyhow!("At most 500 models per endpoint."));
+        }
+        let mut kept = vec![];
+        for m in &form.models {
+            let spec = self.register(&ModelForm {
+                provider: form.provider.clone(),
+                model: m.model.trim().to_owned(),
+                context: m.context,
+                streaming: Some(true),
+                input_price: local,
+                output_price: local,
+                ..Default::default()
+            })?;
+            kept.push(spec);
+        }
+        let ids: Vec<String> = kept.iter().map(|s| s.id.clone()).collect();
+        let ids = serde_json::to_string(&ids)?;
+        let s = self.store();
+        s.db.execute(
+            "DELETE FROM model_checks WHERE model IN (SELECT id FROM cloud_models WHERE provider=?1 AND id NOT IN (SELECT value FROM json_each(?2)))",
+            params![form.provider, ids],
+        )?;
+        s.db.execute(
+            "DELETE FROM cloud_models WHERE provider=?1 AND id NOT IN (SELECT value FROM json_each(?2))",
+            params![form.provider, ids],
+        )?;
+        Ok(kept)
+    }
+    /// Deletes one of the owner's own endpoints with its keys and models.
+    pub fn remove_provider(&self, id: &str) -> Result<()> {
+        if !is_custom(id) {
+            return Err(anyhow!("Only your own endpoints can be deleted."));
+        }
+        let s = self.store();
+        s.transaction(|| {
+            s.db.execute("DELETE FROM model_checks WHERE model IN (SELECT id FROM cloud_models WHERE provider=?)", [id])?;
+            s.db.execute("DELETE FROM model_cooldowns WHERE credential IN (SELECT id FROM cloud_credentials WHERE provider=?)", [id])?;
+            s.db.execute("DELETE FROM cloud_models WHERE provider=?", [id])?;
+            s.db.execute("DELETE FROM cloud_credentials WHERE provider=?", [id])?;
+            s.db.execute("DELETE FROM cloud_providers WHERE id=?", [id])?;
+            Ok(())
+        })
+    }
+    /// The model list an endpoint returns, as raw items.
+    async fn fetch_list(&self, p: &Provider, credential: Option<&str>) -> Result<Vec<Value>> {
+        if p.base.is_empty() {
+            return Err(anyhow!("Set this provider's endpoint first."));
+        }
+        let url = discovery_url(p)?;
+        let client = network::client_for(&url).await?;
+        let (cid, key) = self.credential(&p.id, credential)?;
+        let response = client
+            .get(&url)
+            .headers(self.headers(p, &key)?)
+            .send()
+            .await
+            .map_err(|_| anyhow!("The endpoint could not be reached. Is it running?"))?;
+        let status = response.status().as_u16();
+        if cid != "anonymous" {
+            self.record_status(&cid, status, 60)?;
+        }
+        if !(200..300).contains(&status) {
+            return Err(anyhow!("Listing models returned HTTP {status}. Check the URL and key, or add a model by its ID."));
+        }
+        let raw: Value = serde_json::from_slice(&network::bounded(response, 8_000_000).await?)?;
+        ["data", "models", "results", "result"]
+            .iter()
+            .find_map(|k| raw[k].as_array().cloned())
+            .ok_or_else(|| anyhow!("The endpoint did not return a model list. Add a model by its ID."))
     }
     /// Owner-supplied facts about a model the provider does not describe.
     pub fn register(&self, form: &ModelForm) -> Result<Spec> {
@@ -421,6 +534,12 @@ impl Platform {
             return Err(anyhow!(
                 "Set this provider's cloud endpoint and required project/account options first."
             ));
+        }
+        // The owner's own endpoint keeps the models he picked: a listing only says it answers.
+        if is_custom(id) {
+            let listed = self.fetch_list(&p, credential).await?.len();
+            let kept = self.store().number("SELECT count(*) FROM cloud_models WHERE provider=?", [id])?;
+            return Ok(json!({"models": kept, "listed": listed, "removed": 0, "provider": id}));
         }
         if ["bedrock", "vertex"].contains(&id) {
             return Err(anyhow!("Register a model with its documented limits. Account-specific catalog discovery is not available through this inference endpoint."));
@@ -519,6 +638,11 @@ impl Platform {
             .and_then(|(_, v)| v.as_u64())
             .map(|n| n as usize)
     }
+}
+
+/// One of the owner's own endpoints, made in Settings (each has its own generated id).
+pub fn is_custom(id: &str) -> bool {
+    id.starts_with("custom-") && !["custom-openai", "custom-anthropic"].contains(&id)
 }
 
 /// Short, single-line and safe to place in a header or URL option.

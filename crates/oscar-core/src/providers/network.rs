@@ -68,6 +68,38 @@ pub fn cloud_url(raw: &str) -> Result<Url> {
     }
     Ok(url)
 }
+/// A model server on this computer (LM Studio, Ollama, llama.cpp): http or https on a
+/// loopback host, with no credentials, query or fragment in the URL. Private LAN stays blocked.
+pub fn loopback_url(raw: &str) -> Option<Url> {
+    let url = Url::parse(raw).ok()?;
+    let loopback = match url.host()? {
+        url::Host::Domain(d) => d == "localhost",
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    };
+    (loopback
+        && matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then_some(url)
+}
+/// Loopback origins of endpoints the owner added himself. Nothing a model reads can add one:
+/// only a saved custom endpoint does, when it is read.
+static LOCAL: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+pub(super) fn allow_local(endpoint: &str) {
+    if let Some(url) = loopback_url(endpoint) {
+        let origin = url.origin().ascii_serialization();
+        let mut local = LOCAL.lock().unwrap();
+        if !local.contains(&origin) {
+            local.push(origin);
+        }
+    }
+}
+fn is_local(raw: &str) -> bool {
+    loopback_url(raw).is_some_and(|u| LOCAL.lock().unwrap().contains(&u.origin().ascii_serialization()))
+}
 /// The only loopback origins a debug build may reach, for tests.
 static FIXTURES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
@@ -88,7 +120,7 @@ pub(crate) fn is_fixture(raw: &str) -> bool {
     cfg!(debug_assertions) && Url::parse(raw).is_ok_and(known)
 }
 pub async fn client_for(raw: &str) -> Result<Client> {
-    if is_fixture(raw) {
+    if is_fixture(raw) || is_local(raw) {
         return Ok(Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -174,6 +206,19 @@ mod tests {
             assert!(cloud_url(url).is_err(), "{url}");
         }
         assert!(cloud_url("https://api.example.com/v1").is_ok());
+    }
+    #[test]
+    fn a_local_server_is_loopback_only_and_only_once_allowed() {
+        for ok in ["http://localhost:1234/v1", "http://127.0.0.1:11434/v1", "https://[::1]:8080"] {
+            assert!(loopback_url(ok).is_some(), "{ok}");
+        }
+        for bad in ["http://192.168.1.5:1234/v1", "http://u:p@localhost/v1", "http://localhost/v1?x=1", "ftp://localhost", "http://localhost.evil.com"] {
+            assert!(loopback_url(bad).is_none(), "{bad}");
+        }
+        assert!(!is_local("http://127.0.0.1:59999/v1/models"));
+        allow_local("http://127.0.0.1:59999/v1");
+        assert!(is_local("http://127.0.0.1:59999/v1/models"));
+        assert!(!is_local("http://127.0.0.1:59998/v1/models"), "another port is another server");
     }
     #[test]
     fn rejects_special_ranges() {

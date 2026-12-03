@@ -278,7 +278,9 @@ fn custom_cloud_blocks_unsafe_destinations() {
     let (_d, p) = platform();
     for base in [
         "http://example.com/v1",
-        "https://127.0.0.1/v1",
+        // A server on this computer is allowed for an owner's endpoint (custom_endpoints.rs);
+        // the LAN and the metadata address never are.
+        "https://192.168.1.10/v1",
         "https://169.254.169.254/latest",
         "https://user:secret@example.com",
     ] {

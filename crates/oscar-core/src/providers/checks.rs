@@ -192,6 +192,38 @@ impl Platform {
         RUNNING.lock().unwrap().retain(|s| *s != scope);
         result
     }
+    /// One short reply from each model of the owner's own endpoint. Only when nothing can
+    /// cost money: a server on this computer, or a key the owner marked as a free account.
+    pub async fn check_endpoint(&self, id: &str, cancel: &CancellationToken) -> Result<Value> {
+        let provider = self.provider(id)?;
+        if !super::catalog::is_custom(id) {
+            return Err(anyhow!("Use Check models for this provider."));
+        }
+        let local = super::network::loopback_url(&provider.base).is_some();
+        let (credential, _) = self.credential(id, None)?;
+        if !local && !self.free_credentials(id)?.contains(&credential) {
+            return Err(anyhow!("A check sends a short request, which may cost money on this endpoint. Mark its key as a free account first, or just try a model in chat."));
+        }
+        let mut results = vec![];
+        for (i, model) in self.models(Some(id))?.into_iter().filter(|m| m.enabled).take(MODELS_PER_PROVIDER).enumerate() {
+            crate::turn::stopped(cancel)?;
+            if i > 0 && !local {
+                tokio::time::sleep(PAUSE).await;
+            }
+            let mut target = Target { spec: model.spec.clone(), provider: provider.clone(), credential: Some(credential.clone()), reasoning: None, private: false };
+            target.spec.input_price = Some(0.);
+            target.spec.output_price = Some(0.);
+            target.spec.free = true;
+            target.spec.context = target.spec.context.or(Some(super::routing::PROVEN_CONTEXT));
+            target.spec.output = Some(400);
+            let chat = self.probe_chat(&target, cancel).await;
+            let status = chat.as_ref().map_or_else(classify, |_| Status::Works);
+            let detail = chat.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+            self.record(&model.spec.id, &credential, "chat", status, &detail)?;
+            results.push(json!({"model": model.spec.model, "status": status, "detail": detail}));
+        }
+        Ok(json!({"provider": id, "checked": results.len(), "works": results.iter().filter(|r| r["status"] == "works").count(), "models": results}))
+    }
     pub(crate) fn record(
         &self,
         model: &str,

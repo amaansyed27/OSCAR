@@ -281,3 +281,9 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Auto Free is ranked by real chat outcomes (Groq, then Cloudflare, then OpenRouter; NIM last; two fails rest a model for the day) and says why it picked.
 - Usage → Limits: per-model requests and tokens per minute and day from headers, measured use or dated docs, otherwise "not published". Cloudflare counts neurons.
 - Cloudflare: account from the loader, models named as requests name them, free plan honoured. A refusal for one model no longer rests the key for 30 days. 13 of 25 chat models answer live.
+
+## 2026-12-03: Slice 08 sidebar feedback, the model fixes merged, custom endpoints
+- Sidebar: the lens is gone (the open row is marked by its text alone), no times in the rail, and the Projects section folds as a whole from its header, remembered and keyboard-friendly. The dock is unchanged.
+- Merged `claude/models-009cb0` into `feat/slice-08` locally (owner-approved); both sides kept.
+- Custom endpoints under "Your own endpoint": name, base URL, OpenAI / Anthropic / Gemini protocol, optional key, Fetch available models or add by ID with a context window; edit and delete. Keys use the encrypted store. A server on this computer (loopback, owner-made endpoints only) costs 0; LAN and metadata addresses stay blocked. The empty Custom OpenAI / Anthropic templates are gone.
+- Tests: sidebar shots 10/10, projects 15/15, desktop passes (in app); custom endpoints 7/7 desktop and 2/2 core against a mock server on 127.0.0.1; core 345 passed, 0 failed. Gemini and remote endpoints not verified live. Report encoding fixed after the merge. target 22 GB.

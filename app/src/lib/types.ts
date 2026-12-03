@@ -553,6 +553,12 @@ export interface Actions {
   cloudModels: [{ provider?: string } | null, CatalogModel[]];
   autoFree: [null, AutoFree];
   discoverModels: [{ provider: string }, { models: number }];
+  /** The owner's own endpoints: save, list without keeping, keep the picked, delete, check. */
+  saveProvider: [{ id?: string; name: string; base: string; protocol: string; auth?: string }, Provider];
+  listModels: [{ provider: string }, { model: string; name: string; context: number | null; added: boolean }[]];
+  setCustomModels: [{ provider: string; models: { model: string; context?: number }[] }, unknown];
+  removeProvider: [string, null];
+  checkEndpoint: [string, { checked: number; works: number }];
   saveCredential: [{ provider: string; nickname?: string; secret: string; id?: string }, { id: string }];
   credentialAction: [{ id: string; enabled?: boolean; remove?: boolean; free_account?: boolean }, null];
   toggleModel: [{ id: string; enabled: boolean }, null];

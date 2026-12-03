@@ -145,6 +145,14 @@ pub enum Action {
     SaveCredential(CredentialForm),
     CredentialAction(CredentialChange),
     RegisterModel(ModelForm),
+    /// What one of the owner's own endpoints lists, without keeping it.
+    ListModels(Discover),
+    /// The models the owner picked or added by ID for their own endpoint.
+    SetCustomModels(CustomModels),
+    /// Deletes one of the owner's own endpoints, with its keys and models.
+    RemoveProvider(String),
+    /// One short reply from each model of the owner's own endpoint (free ones only).
+    CheckEndpoint(String),
     ToggleModel(ToggleModel),
     TestConnection(TestConnection),
     /// Live, free-only checks of keys and models. Slow; reports progress as events.
@@ -551,6 +559,18 @@ pub struct ModelForm {
     pub output_price: Option<f64>,
     pub reasoning: Option<Vec<String>>,
     pub reasoning_parameter: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct CustomModels {
+    pub provider: String,
+    pub models: Vec<CustomModel>,
+}
+#[derive(Debug, Default, Deserialize)]
+pub struct CustomModel {
+    pub model: String,
+    #[serde(default)]
+    pub context: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]

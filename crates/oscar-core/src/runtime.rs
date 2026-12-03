@@ -702,6 +702,10 @@ impl Runtime {
             }
             Action::CredentialAction(change) => output(self.platform.change_credential(&change)?),
             Action::RegisterModel(form) => output(self.platform.register(&form)?),
+            Action::ListModels(d) => output(self.platform.list_models(&d.provider).await?),
+            Action::SetCustomModels(form) => output(self.platform.set_models(&form)?),
+            Action::RemoveProvider(id) => output(self.platform.remove_provider(&id)?),
+            Action::CheckEndpoint(id) => self.platform.check_endpoint(&id, &self.shutdown.child_token()).await,
             Action::ToggleModel(t) => output(self.platform.toggle_model(&t.id, t.enabled)?),
             Action::TestConnection(test) => self.test_connection(test).await,
             Action::CheckModels(run) => {

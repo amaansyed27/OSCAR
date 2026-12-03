@@ -11,14 +11,22 @@
   import type { CredentialSummary, Provider } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
+  import CustomEndpoint from "./CustomEndpoint.svelte";
 
   const FREE_TIERS = ["groq", "gemini", "nvidia", "openrouter", "ollama", "cerebras", "huggingface", "sambanova"];
-  const OWN = ["custom-openai", "custom-anthropic", "azure", "bedrock", "vertex", "baseten", "cloudflare"];
+  const OWN = ["azure", "bedrock", "vertex", "baseten", "cloudflare"];
+  /** One of the owner's own endpoints (each has its own generated id). */
+  const isCustom = (x: Provider) => x.id.startsWith("custom-") && x.id !== "custom-openai" && x.id !== "custom-anthropic";
+  const onThisComputer = (x: Provider) => /^https?:\/\/(localhost|127\.|\[::1\])/i.test(x.base);
+  const PROTOCOL: Record<string, string> = { openai: "OpenAI Chat Completions", anthropic: "Anthropic Messages", gemini: "Gemini" };
+  /** The custom endpoint form: "new", or the endpoint being edited. */
+  let custom = $state<string | null>(null);
+  let deleting = $state<string | null>(null);
   const rank = (id: string) => (FREE_TIERS.includes(id) ? FREE_TIERS.indexOf(id) : FREE_TIERS.length);
   const s = $derived(app.settings!);
   const inference = $derived(app.providers.filter((p) => p.kind !== "search" && p.protocol !== "restricted"));
-  const connected = $derived(inference.filter((p) => p.credentials.length));
-  const others = $derived(inference.filter((p) => !p.credentials.length).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)));
+  const connected = $derived(inference.filter((p) => p.credentials.length || isCustom(p)));
+  const others = $derived(inference.filter((p) => !p.credentials.length && !isCustom(p)).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)));
   const allKeys = $derived(connected.flatMap((p) => p.credentials));
   const envKeys = $derived(allKeys.filter((c) => c.source.startsWith("env")));
   const allFree = $derived(envKeys.length > 0 && envKeys.every((c) => c.free_account));
@@ -56,10 +64,11 @@
   async function checkNow(provider: string) {
     checking = provider;
     try {
-      await app.call("checkModels", { provider });
+      if (provider.startsWith("custom-")) await app.call("checkEndpoint", provider);
+      else await app.call("checkModels", { provider });
       await app.refresh();
       const ok = app.models.filter((m) => m.provider === provider && m.verified).length;
-      message = { provider, ok: ok > 0, text: ok ? `${ok} models answered. You can start talking.` : "No model answered yet. Try again in a minute, or check the key." };
+      message = { provider, ok: ok > 0, text: ok ? `${ok} ${ok === 1 ? "model" : "models"} answered. You can start talking.` : "No model answered yet. Try again in a minute, or check the key." };
     } catch (e) {
       message = { provider, ok: false, text: (e as Error).message };
     } finally {
@@ -103,6 +112,18 @@
     [tally.wait && `${tally.wait} resting`, tally.bad && `${tally.bad} refused`, tally.off && `${tally.off} off`, tally.new && `${tally.new} not used yet`].filter(Boolean).join(" · ") || "All answering",
   );
   const working = (x: Provider) => x.credentials.filter((c) => health(c).tone === "ok").length;
+  const sub = (x: Provider) => (x.credentials.length ? `${working(x)} of ${x.credentials.length} working` : `No key · ${x.model_count} ${x.model_count === 1 ? "model" : "models"}`);
+  async function remove(x: Provider) {
+    await app.call("removeProvider", x.id).catch((e) => (message = { provider: x.id, text: (e as Error).message, ok: false }));
+    deleting = null;
+    picked = null;
+    await app.refresh();
+  }
+  function added(id: string) {
+    custom = null;
+    picked = id;
+    message = { provider: id, ok: true, text: "Saved. Check models to see which answer." };
+  }
 </script>
 
 <h2>Providers and keys</h2>
@@ -128,9 +149,9 @@
 <div class="split">
   <nav class="list" aria-label="Providers">
     {#each connected as x (x.id)}
-      <button class="pick" aria-current={current === x.id ? "true" : undefined} onclick={() => ((picked = x.id), (adding = null))}>
+      <button class="pick" aria-current={current === x.id ? "true" : undefined} onclick={() => ((picked = x.id), (adding = null), (custom = null), (deleting = null))}>
         <i class="swatch" style:background={colorOf(x.id)}></i>
-        <span class="pn">{x.name}<small>{working(x)} of {x.credentials.length} working</small></span>
+        <span class="pn">{x.name}<small>{sub(x)}</small></span>
         <span class="pdots">{#each x.credentials as c (c.id)}<i class="dot {health(c).tone}" class:blink={recent(c)}></i>{/each}</span>
       </button>
     {/each}
@@ -150,14 +171,38 @@
             <div>
               <h3>{p.name}</h3>
               <p>
-                <span>{p.bills_free_accounts ? "Can bill a key with credit" : "Never bills a free key"}</span>
-                <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span>
+                {#if isCustom(p)}
+                  <span>{onThisComputer(p) ? "On this computer · costs nothing" : "Your endpoint · its own terms"}</span>
+                {:else}
+                  <span>{p.bills_free_accounts ? "Can bill a key with credit" : "Never bills a free key"}</span>
+                  <span class:trains={pol.trains} class="pol" title={pol.text}>{pol.trains ? "May train on prompts" : "Doesn't train on prompts"}</span>
+                {/if}
                 <span class="mono">{p.model_count} {p.model_count === 1 ? "model" : "models"}</span>
                 {#if p.account_from_environment}<span>Account ID from your environment</span>{/if}
               </p>
             </div>
             {#if p.docs}<button class="btn" onclick={() => app.openLink(p.docs!)}>Docs</button>{/if}
+            {#if isCustom(p) && custom !== p.id}
+              <button class="btn" onclick={() => ((custom = p.id), (deleting = null))}>Edit</button>
+              <button class="btn" onclick={() => (deleting = p.id)}>Delete</button>
+            {/if}
           </header>
+          {#if isCustom(p)}
+            <p class="endpoint"><span class="mono">{p.base}</span><span>{PROTOCOL[p.protocol] ?? p.protocol}</span></p>
+            {#if deleting === p.id}
+              <div class="confirm" role="alertdialog" aria-label="Delete {p.name}">
+                <span>Delete {p.name} with its {p.model_count} {p.model_count === 1 ? "model" : "models"}{p.credentials.length ? " and its key" : ""}? This can't be undone.</span>
+                <button class="btn danger" onclick={() => remove(p)}>Delete</button>
+                <button class="btn" onclick={() => (deleting = null)}>Keep</button>
+              </div>
+            {/if}
+            {#if custom === p.id}
+              <CustomEndpoint editing={p} done={added} cancel={() => (custom = null)} />
+            {:else}
+              {#if !p.credentials.length}<p class="quiet nokey">No key: a server on this computer.</p>{/if}
+              <button class="btn checkbtn" disabled={checking === p.id} onclick={() => checkNow(p.id)}>Check models</button>
+            {/if}
+          {/if}
           <ul class="keys">
             {#each p.credentials as c, i (c.id)}
               {@const h = health(c)}
@@ -189,6 +234,17 @@
               <button aria-pressed={shelf === "own"} onclick={() => (shelf = "own")}>Your own endpoint</button>
             </div>
           </header>
+          {#if shelf === "own"}
+            <div class="orow" class:open={custom === "new"}>
+              <div class="oh">
+                <span class="on">Add a custom endpoint</span>
+                <span class="meta">Any OpenAI- or Anthropic-compatible URL, or a server on this computer</span>
+                <span class="push"></span>
+                {#if custom !== "new"}<button class="btn" onclick={() => (custom = "new")}>Add</button>{/if}
+              </div>
+              {#if custom === "new"}<CustomEndpoint done={added} cancel={() => (custom = null)} />{/if}
+            </div>
+          {/if}
           {#each shelfList as o (o.id)}
             {@const pol = privacy(o)}
             <div class="orow" class:open={adding === o.id}>
@@ -309,6 +365,13 @@
   .msg.bad { color: var(--accent); }
   .go { margin-left: 8px; height: 30px; }
   .quiet { color: var(--ink-3); font-size: 14px; }
+  .endpoint { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: 12.5px; color: var(--ink-3); }
+  .endpoint .mono { font-family: "DM Mono", monospace; color: var(--ink-2); }
+  .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
+  .confirm span { flex: 1 1 260px; }
+  .danger { color: var(--accent); }
+  .nokey { margin: 0 0 6px; font-size: 13px; }
+  .checkbtn { margin: 2px 0 10px; }
   @media (max-width: 900px) {
     .split { grid-template-columns: 1fr; }
     .list { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule); }

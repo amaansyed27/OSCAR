@@ -391,18 +391,21 @@ impl Platform {
     pub fn headers(&self, p: &Provider, key: &str) -> Result<HeaderMap> {
         let mut headers = HeaderMap::new();
         let (name, value) = match p.auth {
-            Auth::None => return Ok(headers),
+            // No key (a server on this computer): its connection headers still go.
+            Auth::None => ("", String::new()),
             Auth::AnthropicKey => ("x-api-key", key.to_owned()),
             Auth::GoogleKey => ("x-goog-api-key", key.to_owned()),
             Auth::AzureKey => ("api-key", key.to_owned()),
             Auth::ApiKey => ("authorization", format!("Api-Key {key}")),
             _ => ("authorization", format!("Bearer {key}")),
         };
-        headers.insert(
-            HeaderName::from_static(name),
-            HeaderValue::from_str(&value)
-                .map_err(|_| anyhow!("Credential contains invalid header characters."))?,
-        );
+        if !name.is_empty() {
+            headers.insert(
+                HeaderName::from_static(name),
+                HeaderValue::from_str(&value)
+                    .map_err(|_| anyhow!("Credential contains invalid header characters."))?,
+            );
+        }
         for (name, value) in &p.headers {
             headers.insert(
                 HeaderName::from_bytes(name.as_bytes())?,
