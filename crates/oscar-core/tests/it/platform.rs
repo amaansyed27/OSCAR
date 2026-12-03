@@ -374,10 +374,11 @@ fn reasoning_is_model_specific() {
     t.spec.reasoning_parameter = Some("reasoning_effort".into());
     let d = routing::decide("Prove this theorem", SearchMode::Auto, false, false);
     assert_eq!(
-        routing::select_reasoning(&t.spec, "auto", &d).unwrap(),
+        routing::select_reasoning(&t.spec, "auto", &d),
         Some("high".into())
     );
-    assert!(routing::select_reasoning(&t.spec, "xhigh", &d).is_err());
+    // A level the model doesn't offer no longer fails the turn: it gets its usual one.
+    assert_eq!(routing::select_reasoning(&t.spec, "xhigh", &d), Some("low".into()));
     t.reasoning = Some("high".into());
     assert_eq!(
         request_body(&t, json!([]), false, true).unwrap().1["reasoning_effort"],

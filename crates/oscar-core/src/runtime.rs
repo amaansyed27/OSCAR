@@ -741,17 +741,16 @@ impl Runtime {
         if let Some(model) = &patch.model {
             self.check_selection(model, &patch).await?;
             self.interrupt();
-            // A reasoning level the new model does not offer would fail every reply:
-            // let the model choose instead.
-            if patch.reasoning.is_none() {
-                let current = self.settings().await?.reasoning;
-                let offered = self
-                    .platform
-                    .spec(model)
-                    .map(|s| s.reasoning.contains(&current))
-                    .unwrap_or(true);
-                if current != "auto" && !offered {
-                    patch.reasoning = Some("auto".into());
+            // A level the new model doesn't offer: keep it if it has it, else its usual one
+            // (medium, default or low, else its first), as the picker shows. A model with no
+            // levels goes back to auto.
+            let wanted = match &patch.reasoning {
+                Some(level) => level.clone(),
+                None => self.settings().await?.reasoning,
+            };
+            if let Ok(spec) = self.platform.spec(model) {
+                if wanted != "auto" && !spec.reasoning.contains(&wanted) {
+                    patch.reasoning = Some(crate::providers::routing::usual_level(&spec).unwrap_or_else(|| "auto".into()));
                 }
             }
         }

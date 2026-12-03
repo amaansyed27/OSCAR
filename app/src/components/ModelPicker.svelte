@@ -51,6 +51,8 @@
   const profiles = $derived(app.settings?.waterfall_profiles ?? []);
   const usable = $derived(app.models.filter((m) => m.enabled));
   const chosenModel = $derived(usable.find((m) => m.id === selected));
+  /** Off, Auto and Deep are a waterfall's own (built in or the owner's). */
+  const waterfall = $derived(selected.startsWith("auto:") || selected.startsWith("waterfall:"));
   const providers = $derived.by(() => {
     const ids = [...new Set(usable.map((m) => m.provider))];
     return ids.map((id) => ({ id, provider: app.providers.find((p) => p.id === id), count: usable.filter((m) => m.provider === id).length }));
@@ -126,17 +128,30 @@
       {#if profiles.length < 12}
         <button class="more" onclick={() => editWaterfall("")}><Icon name="plus" size={14} />New waterfall</button>
       {/if}
-      <h5>Thinking <span class="note">for waterfalls</span></h5>
-      <div class="seg" role="radiogroup" aria-label="How hard waterfalls think">
-        {#each thinking as t}
-          <button role="radio" aria-checked={app.settings?.waterfall_thinking === t.id} class:on={app.settings?.waterfall_thinking === t.id} onclick={() => app.choose({ waterfall_thinking: t.id })}>{t.label}</button>
-        {/each}
-      </div>
+      {#if waterfall}
+        <h5>Thinking</h5>
+        <div class="seg" role="radiogroup" aria-label="How hard waterfalls think">
+          {#each thinking as t}
+            <button role="radio" aria-checked={app.settings?.waterfall_thinking === t.id} class:on={app.settings?.waterfall_thinking === t.id} onclick={() => app.choose({ waterfall_thinking: t.id })}>{t.label}</button>
+          {/each}
+        </div>
+      {/if}
       <hr />
       <button class="row next" class:on={!!chosenModel} onclick={() => (view = chosenModel ? chosenModel.provider : "providers")}>
         <span class="name">{chosenModel ? shortName(chosenModel.id, app.models) : "Choose a model"}</span>
         <span class="aside">{chosenModel ? (app.providers.find((p) => p.id === chosenModel.provider)?.name ?? chosenModel.provider) : `${providers.length} providers`}<Icon name="right" size={14} /></span>
       </button>
+      {#if chosenModel}
+        {#if chosenModel.reasoning.length}
+          <div class="seg" role="radiogroup" aria-label="How hard {chosenModel.name} thinks">
+            {#each chosenModel.reasoning as level}
+              <button role="radio" aria-checked={app.settings?.reasoning === level} class:on={app.settings?.reasoning === level} onclick={() => app.choose({ reasoning: level })}>{level}</button>
+            {/each}
+          </div>
+        {:else}
+          <p class="flat">No thinking levels</p>
+        {/if}
+      {/if}
     </div>
   {:else}
     <div class="top">
@@ -189,16 +204,6 @@
         {/if}
       {/if}
     </div>
-    {#if chosenModel && chosenModel.reasoning.length && (chosenModel.provider === view || query)}
-      <div class="levels">
-        <h5>{chosenModel.name} thinks</h5>
-        <div class="seg" role="radiogroup" aria-label="How hard {chosenModel.name} thinks">
-          {#each chosenModel.reasoning as level}
-            <button role="radio" aria-checked={app.settings?.reasoning === level} class:on={app.settings?.reasoning === level} onclick={() => app.choose({ reasoning: level })}>{level}</button>
-          {/each}
-        </div>
-      </div>
-    {/if}
   {/if}
 </div>
 
@@ -206,7 +211,7 @@
   .scrim { position: fixed; inset: 0; z-index: 30; cursor: default; }
   .picker { position: absolute; z-index: 31; bottom: calc(100% + 8px); right: 0; width: min(380px, calc(100vw - 32px)); max-height: min(520px, 70vh); display: flex; flex-direction: column; border-radius: 14px; background: var(--raised); box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }
   .picker.down { bottom: auto; top: calc(100% + 8px); animation-name: drop; }
-  .top, .levels { flex-shrink: 0; }
+  .top { flex-shrink: 0; }
   .list { min-height: 0; }
   .top { display: flex; align-items: center; gap: 6px; padding: 8px 12px 8px 6px; border-bottom: 1px solid var(--rule); color: var(--ink-3); }
   .back { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--ink-2); }
@@ -216,7 +221,6 @@
   .switch input { accent-color: var(--sage); margin: 0; }
   .list { padding: 4px 6px 8px; overflow-y: auto; }
   h5 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 10px 10px 4px; font-weight: 400; font-size: 12px; color: var(--ink-3); letter-spacing: .02em; }
-  .note { font-size: 11.5px; }
   .policy { font-size: 11.5px; color: var(--sage); }
   .policy.trains { color: var(--warn); }
   .row { position: relative; display: grid; gap: 1px; width: 100%; padding: 7px 34px 7px 10px; border-radius: 9px; text-align: left; }
@@ -242,7 +246,7 @@
   .seg button:hover { color: var(--ink); }
   .seg button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
   hr { border: 0; border-top: 1px solid var(--rule); margin: 8px 4px 4px; }
-  .levels { border-top: 1px solid var(--rule); padding: 0 6px 8px; }
+  .flat { margin: 2px 10px 4px; font-size: 12.5px; color: var(--ink-3); }
   .none { margin: 18px 12px; color: var(--ink-3); font-size: 13.5px; }
   .more { display: inline-flex; align-items: center; gap: 6px; margin: 6px 10px 4px; font-size: 13px; color: var(--accent); }
   .own { position: relative; }

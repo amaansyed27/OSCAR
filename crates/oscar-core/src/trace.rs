@@ -22,6 +22,11 @@ pub struct Trace {
     pub started: String,
     pub ms: u64,
     pub outcome: String,
+    /// What the owner chose: a model id, a waterfall or an automatic mode.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub chosen: String,
+    /// Each model that may answer, with the thinking level asked for and the one it is sent.
+    pub targets: Vec<Value>,
     pub calls: Vec<Call>,
     pub waits: Vec<Value>,
     pub tools: Vec<Value>,
@@ -122,6 +127,21 @@ pub fn failed(row: i64, error: &str) {
         if let Some(c) = t.calls.iter_mut().rev().find(|c| c.row == row) {
             c.end_ms = Some(now);
             c.error = Some(redact(error));
+        }
+    });
+}
+
+/// What answers this turn, as chosen, before any call.
+pub fn chosen(selection: &str) {
+    with(|t, _| t.chosen = selection.into());
+}
+
+/// A model that may answer: the level asked for and the one it is sent (none: no level).
+pub fn target(model: &str, asked: &str, used: Option<&str>) {
+    let row = json!({"model": model, "asked": asked, "used": used});
+    with(|t, _| {
+        if !t.targets.contains(&row) {
+            t.targets.push(row)
         }
     });
 }

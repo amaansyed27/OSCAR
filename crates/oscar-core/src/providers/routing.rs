@@ -174,20 +174,57 @@ pub fn estimated_quality(m: &Spec) -> f64 {
 pub fn estimate(m: &Spec, input: usize, output: usize) -> Option<f64> {
     Some((m.input_price? * input as f64 + m.output_price? * output as f64) / 1_000_000.)
 }
-pub fn select_reasoning(spec: &Spec, choice: &str, decision: &Decision) -> Result<Option<String>> {
+/// Thinking levels on one scale, lowest first, by the names providers use. A name not here
+/// is placed by the first of these words it contains ("reasoning-high" is high).
+const SCALE: [(&str, u8); 13] = [
+    ("none", 0), ("off", 0), ("minimal", 1), ("low", 2), ("light", 2), ("default", 3),
+    ("medium", 3), ("auto", 3), ("high", 4), ("deep", 4), ("xhigh", 5), ("max", 5), ("extended", 5),
+];
+fn step_of(level: &str) -> Option<u8> {
+    let level = level.to_lowercase();
+    if let Some((_, n)) = SCALE.iter().find(|(name, _)| *name == level) {
+        return Some(*n);
+    }
+    // Longer words first, so "xhigh" is not read as "high" nor "minimal" as "min".
+    let mut words = SCALE;
+    words.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    words.iter().find(|(name, _)| level.contains(name)).map(|(_, n)| *n)
+}
+/// The model's level nearest to `wanted` on the scale (the lower one on a tie). A wanted
+/// level off the scale counts as medium; a model whose names are all off it gets its usual one.
+pub fn nearest_level(spec: &Spec, wanted: &str) -> Option<String> {
+    let target = step_of(wanted).unwrap_or(3) as i16;
+    spec.reasoning
+        .iter()
+        .filter_map(|l| Some((l, step_of(l)? as i16)))
+        .min_by_key(|(_, n)| ((n - target).abs(), *n))
+        .map(|(l, _)| l.clone())
+        .or_else(|| usual_level(spec))
+}
+/// The level to use when the saved one isn't offered: medium, default or low, else the
+/// first (the picker's own choice). None for a model with no levels.
+pub fn usual_level(spec: &Spec) -> Option<String> {
+    let has = |l: &str| spec.reasoning.iter().any(|s| s == l);
+    ["medium", "default", "low"]
+        .into_iter()
+        .find(|l| has(l))
+        .map(String::from)
+        .or_else(|| spec.reasoning.first().cloned())
+}
+/// The level a model picked by hand is sent. "auto" maps the message's own level onto the
+/// model's; a saved level the model doesn't offer (left from another model, or its levels
+/// changed) falls back to its usual one: a turn never fails over this.
+pub fn select_reasoning(spec: &Spec, choice: &str, decision: &Decision) -> Option<String> {
+    if spec.reasoning.is_empty() {
+        return None;
+    }
     if choice == "auto" || choice.is_empty() {
-        return Ok(spec
-            .reasoning
-            .iter()
-            .find(|s| *s == &decision.reasoning)
-            .cloned());
+        return nearest_level(spec, &decision.reasoning);
     }
-    if !spec.reasoning.iter().any(|s| s == choice) {
-        return Err(anyhow!(
-            "That reasoning level is not supported by the selected model."
-        ));
+    if spec.reasoning.iter().any(|s| s == choice) {
+        return Some(choice.into());
     }
-    Ok(Some(choice.into()))
+    usual_level(spec)
 }
 
 /// A waterfall's Off, Auto or Deep, in each model's own levels. Off is the least thinking
@@ -208,11 +245,8 @@ pub fn waterfall_reasoning(
         "deep" => pick(&["high", "xhigh", "max"]).or_else(|| spec.reasoning.last().cloned()),
         _ => match own {
             Some(l) if has(l) => Some(l.into()),
-            _ => spec
-                .reasoning
-                .iter()
-                .find(|s| *s == &decision.reasoning)
-                .cloned(),
+            _ if spec.reasoning.is_empty() => None,
+            _ => nearest_level(spec, &decision.reasoning),
         },
     }
 }
@@ -301,6 +335,25 @@ pub fn free_reason(top: &Spec, outcome: Option<&Outcome>, rested: usize) -> Stri
 }
 
 impl Platform {
+    /// A model picked by hand keeps a level it offers: a saved level it doesn't (its levels
+    /// changed after a check) becomes its usual one. "auto" and waterfalls are left alone.
+    pub fn heal_reasoning(&self) -> Result<Option<String>> {
+        let settings = self.store().settings();
+        if settings.reasoning == "auto" || settings.model.starts_with("auto:") || settings.model.starts_with("waterfall:") {
+            return Ok(None);
+        }
+        let Ok(spec) = self.spec(&settings.model) else {
+            return Ok(None);
+        };
+        if spec.reasoning.is_empty() || spec.reasoning.contains(&settings.reasoning) {
+            return Ok(None);
+        }
+        let level = usual_level(&spec);
+        if let Some(level) = &level {
+            self.store().set("reasoning", level)?;
+        }
+        Ok(level)
+    }
     /// Each model's real outcomes from the usage ledger. A reply still streaming is not
     /// counted, nor are the check's own probes (a vision probe refused is not a failed chat).
     pub fn outcomes(&self) -> std::collections::HashMap<String, Outcome> {
@@ -456,6 +509,7 @@ impl Platform {
         let settings = self.store().settings();
         let decision =
             decided.unwrap_or_else(|| decide(text, settings.search_mode, vision, documents));
+        crate::trace::chosen(selection);
         let automatic = selection.strip_prefix("auto:");
         let mut chosen: Vec<(Spec, Option<Fallback>)> = vec![];
         if let Some(mode) = automatic {
@@ -562,12 +616,18 @@ impl Platform {
             {
                 continue;
             }
-            let reasoning = if step.is_none() && automatic.is_none() {
-                select_reasoning(&spec, &settings.reasoning, &decision)?
+            let (asked, reasoning) = if step.is_none() && automatic.is_none() {
+                (settings.reasoning.clone(), select_reasoning(&spec, &settings.reasoning, &decision))
             } else {
                 let own = step.as_ref().and_then(|s| s.reasoning.as_deref());
-                waterfall_reasoning(&spec, &settings.waterfall_thinking, own, &decision)
+                let asked = match (settings.waterfall_thinking.as_str(), own) {
+                    ("auto", Some(own)) => own.to_owned(),
+                    ("auto", None) => format!("auto ({})", decision.reasoning),
+                    (mode, _) => mode.to_owned(),
+                };
+                (asked, waterfall_reasoning(&spec, &settings.waterfall_thinking, own, &decision))
             };
+            crate::trace::target(&spec.id, &asked, reasoning.as_deref());
             targets.push(Target {
                 reasoning,
                 spec,

@@ -527,6 +527,8 @@ impl Platform {
             }
             progress(&format!("Checked {}", provider.name), Some((&provider.id, total, total)));
         }
+        // A check can change a model's levels: the hand-picked one keeps a level it has.
+        self.heal_reasoning()?;
         Ok(report)
     }
     /// Records a probe. Returns true when the provider must not be tried further.

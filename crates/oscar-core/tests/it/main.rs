@@ -27,6 +27,7 @@ mod model_checks;
 mod model_fixes;
 mod platform;
 mod projects;
+mod reasoning_levels;
 mod recall_vectors;
 mod skills;
 mod usage;
