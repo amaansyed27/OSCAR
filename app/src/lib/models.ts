@@ -57,3 +57,18 @@ export function checkedOn(m: CatalogModel): string | null {
   const latest = Math.max(0, ...m.checks.filter((c) => c.status === "works").map((c) => c.checked));
   return latest ? new Date(latest * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : null;
 }
+
+const LEVEL_NAMES: Record<string, string> = { xhigh: "X-high", off: "Off", on: "On" };
+/** A model's thinking levels in words, and where they came from (shown in its details only). */
+export function levelsText(m: CatalogModel): { levels: string; from: string } {
+  const levels = m.reasoning.length ? m.reasoning.map((l) => LEVEL_NAMES[l] ?? l.charAt(0).toUpperCase() + l.slice(1)).join(", ") : "No thinking levels";
+  const from: Record<string, string> = {
+    hand: "your setting",
+    guess: "not confirmed yet",
+    listed: "listed by the provider · not confirmed yet",
+    unconfirmed: "not confirmed yet · took the field without showing thought",
+    confirmed: "confirmed by the check",
+    refused: "the provider refused the thinking field",
+  };
+  return { levels, from: m.levels_source ? from[m.levels_source] ?? "" : m.reasoning.length ? "from the provider" : "" };
+}

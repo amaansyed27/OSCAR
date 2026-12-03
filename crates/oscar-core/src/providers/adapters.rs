@@ -349,6 +349,8 @@ pub fn request_body_with(
                 body["thinking"] =
                     json!({"type":if level=="off"{"disabled"}else{"enabled"},"budget_tokens":1024})
             }
+            // The owner's own field or JSON path (Settings: Thinking → Custom).
+            Some(p) if p.starts_with("field:") => super::levels::set_field(&mut body, &p[6..], level),
             _ => {}
         }
     }
@@ -624,7 +626,9 @@ async fn request(
         let said = format!("{} returned HTTP {status}. {reason}", target.provider.name);
         crate::trace::failed(row, &said);
         let named = |w: &str| reason.to_lowercase().contains(w);
-        if matches!(status, 400 | 422) && target.reasoning.is_some() && (named("think") || named("reasoning") || named("chat_template_kwargs")) {
+        // A custom field is refused by its own name (its last part, "effort" in "a.effort").
+        let field = target.spec.reasoning_parameter.as_deref().and_then(|p| p.strip_prefix("field:")).and_then(|p| p.rsplit('.').next()).map(str::to_lowercase);
+        if matches!(status, 400 | 422) && target.reasoning.is_some() && (named("think") || named("reasoning") || named("chat_template_kwargs") || field.as_deref().is_some_and(named)) {
             return Err(ThinkingRefused(said).into());
         }
         return Err(if status >= 500 {

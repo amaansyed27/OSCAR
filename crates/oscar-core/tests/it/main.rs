@@ -30,5 +30,6 @@ mod projects;
 mod reasoning_levels;
 mod recall_vectors;
 mod skills;
+mod thinking_generic;
 mod usage;
 mod work;

@@ -1,6 +1,6 @@
 //! Which providers and models exist, and what is known about them.
 use super::{
-    credentials::CredentialSummary, network, Auth, Kind, Platform, Protocol, Provider, Spec,
+    credentials::CredentialSummary, network, Auth, Kind, Platform, Protocol, Provider, Spec, Thinking,
 };
 use crate::{
     action::{CustomModels, ModelForm, ProviderForm},
@@ -249,16 +249,16 @@ impl Platform {
     /// Saved models with no levels take their provider's documented ones, once at start, so
     /// they show without waiting for the next listing (no request is made).
     pub fn rederive_levels(&self) -> Result<()> {
+        let protocols: HashMap<String, Protocol> = self.all_providers()?.into_iter().map(|p| (p.id, p.protocol)).collect();
         let s = self.store();
         let saved: Vec<(String, String)> = s.rows("SELECT id,definition FROM cloud_models", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
         for (id, definition) in saved {
             let Ok(mut spec) = serde_json::from_str::<Spec>(&definition) else { continue };
-            if !spec.reasoning.is_empty() || spec.reasoning_parameter.is_some() {
+            if !spec.reasoning.is_empty() || spec.reasoning_parameter.is_some() || spec.levels_source.is_some() {
                 continue;
             }
-            if let Some((levels, parameter)) = super::levels::documented(&spec.provider, &spec.model) {
-                spec.reasoning = levels;
-                spec.reasoning_parameter = Some(parameter.into());
+            let protocol = protocols.get(&spec.provider).copied();
+            if automatic(&mut spec, protocol) {
                 s.db.execute("UPDATE cloud_models SET definition=? WHERE id=?", params![serde_json::to_string(&spec)?, id])?;
             }
         }
@@ -267,6 +267,15 @@ impl Platform {
     /// The provider refused this thinking level for the model: it is no longer offered.
     pub fn drop_level(&self, model: &str, level: &str) -> Result<()> {
         let mut spec = self.spec(model)?;
+        // The owner's own setting stays; the turn is still asked again without a level.
+        if spec.thinking.is_some() {
+            return Ok(());
+        }
+        // A guessed field refused: the model takes none of it.
+        if super::levels::unconfirmed(spec.levels_source.as_deref()) {
+            spec.reasoning.clear();
+            spec.levels_source = Some("refused".into());
+        }
         spec.reasoning.retain(|l| l != level);
         if spec.reasoning.is_empty() {
             spec.reasoning_parameter = None;
@@ -278,7 +287,43 @@ impl Platform {
         self.heal_reasoning()?;
         Ok(())
     }
+    /// The owner's Thinking setting for a model: "auto" hands it back to OSCAR (docs, then the
+    /// protocol's guess), anything else is kept as given and wins over every other source.
+    pub(crate) fn set_hand(&self, spec: &mut Spec, provider: &Provider, t: &Thinking) -> Result<()> {
+        if t.mode == "auto" {
+            if spec.thinking.take().is_some() || spec.levels_source.as_deref() == Some("hand") {
+                spec.reasoning.clear();
+                spec.reasoning_parameter = None;
+                spec.levels_source = None;
+                automatic(spec, Some(provider.protocol));
+            }
+            return Ok(());
+        }
+        // Checked now, so a bad setting is refused rather than saved.
+        super::levels::hand(provider.protocol, &t.mode, &t.levels, &t.field)?;
+        spec.thinking = Some(t.clone());
+        Ok(())
+    }
+    /// Sets one model's Thinking from Settings → Models.
+    pub fn set_thinking(&self, id: &str, t: &Thinking) -> Result<Spec> {
+        let mut spec = self.spec(id)?;
+        let provider = self.provider(&spec.provider)?;
+        self.set_hand(&mut spec, &provider, t)?;
+        let enabled = self.store().exists("SELECT 1 FROM cloud_models WHERE id=? AND enabled=1", [id])?;
+        self.persist(&spec, enabled)?;
+        self.heal_reasoning()?;
+        self.spec(id)
+    }
     pub fn persist(&self, spec: &Spec, enabled: bool) -> Result<()> {
+        let mut spec = spec.clone();
+        if let Some(t) = spec.thinking.clone() {
+            let protocol = self.provider(&spec.provider)?.protocol;
+            let (levels, parameter) = super::levels::hand(protocol, &t.mode, &t.levels, &t.field)?;
+            spec.reasoning = levels;
+            spec.reasoning_parameter = parameter;
+            spec.levels_source = Some("hand".into());
+        }
+        let spec = &spec;
         self.store().db.execute(
             "INSERT INTO cloud_models VALUES(?,?,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET definition=excluded.definition,updated=excluded.updated",
             params![spec.id, spec.provider, serde_json::to_string(spec)?, enabled],
@@ -399,9 +444,9 @@ impl Platform {
         let mut out: Vec<Value> = list
             .iter()
             .take(3000)
-            .filter_map(|item| describe(id, item))
+            .filter_map(|item| described(id, Some(p.protocol), item, &HashMap::new()))
             .filter(|s| s.kind.as_deref().is_none_or(|k| k == "chat"))
-            .map(|s| json!({"model": s.model, "name": s.name, "context": s.context, "added": known.contains(&s.model)}))
+            .map(|s| json!({"model": s.model, "name": s.name, "context": s.context, "reasoning": s.reasoning, "levels_source": s.levels_source, "added": known.contains(&s.model)}))
             .collect();
         out.sort_by(|a, b| a["model"].as_str().cmp(&b["model"].as_str()));
         Ok(out)
@@ -423,6 +468,8 @@ impl Platform {
                 provider: form.provider.clone(),
                 model: m.model.trim().to_owned(),
                 context: m.context,
+                // Automatic clears an earlier hand setting.
+                thinking: Some(m.thinking.clone().unwrap_or_else(|| Thinking { mode: "auto".into(), ..Default::default() })),
                 streaming: Some(true),
                 input_price: local,
                 output_price: local,
@@ -560,11 +607,17 @@ impl Platform {
                 Some(reasoning_parameter(&provider, &form.reasoning_parameter)?)
             };
         }
+        if let Some(t) = &form.thinking {
+            self.set_hand(&mut spec, &provider, t)?;
+        }
+        if spec.thinking.is_none() && spec.reasoning.is_empty() && spec.reasoning_parameter.is_none() && spec.levels_source.is_none() {
+            automatic(&mut spec, Some(provider.protocol));
+        }
         spec.free &= spec.input_price == Some(0.)
             && spec.output_price == Some(0.)
             && spec.model.ends_with(":free");
         self.persist(&spec, true)?;
-        Ok(spec)
+        self.spec(&spec.id)
     }
     pub async fn discover(&self, id: &str, credential: Option<&str>) -> Result<Value> {
         let p = self.provider(id)?;
@@ -618,7 +671,7 @@ impl Platform {
         let mut count = 0;
         let mut listed: Vec<String> = vec![];
         for item in list.iter().take(3000) {
-            let Some(mut spec) = described(id, item, &known) else {
+            let Some(mut spec) = described(id, Some(p.protocol), item, &known) else {
                 continue;
             };
             listed.push(spec.id.clone());
@@ -695,6 +748,12 @@ fn plain(value: &str) -> bool {
 
 fn reasoning_parameter(p: &Provider, parameter: &str) -> Result<String> {
     use Protocol::*;
+    if let Some(path) = parameter.strip_prefix("field:") {
+        if matches!(p.protocol, Bedrock | Replicate | Search | Restricted) {
+            return Err(anyhow!("Reasoning parameter does not match this API protocol."));
+        }
+        return super::levels::custom_field(path);
+    }
     let fits = match parameter {
         "thinking.budget" | "thinking.level" => p.protocol == Gemini,
         "thinking.adaptive" | "thinking.enabled" => p.protocol == Anthropic,
@@ -737,7 +796,24 @@ fn discovery_url(p: &Provider) -> Result<String> {
 
 /// What a provider's own listing says about one model.
 pub fn describe(provider: &str, item: &Value) -> Option<Spec> {
-    described(provider, item, &HashMap::new())
+    described(provider, None, item, &HashMap::new())
+}
+
+/// No levels from a listing: the provider's documented ones, else (for a provider OSCAR has
+/// no reader or table for) the protocol's usual field as a guess the check confirms.
+/// True when it found any.
+fn automatic(spec: &mut Spec, protocol: Option<Protocol>) -> bool {
+    let (found, source) = match super::levels::documented(&spec.provider, &spec.model) {
+        Some(found) => (found, None),
+        None => match protocol.and_then(|p| super::levels::guess(&spec.provider, p)) {
+            Some(found) => (found, Some("guess")),
+            None => return false,
+        },
+    };
+    spec.reasoning = found.0;
+    spec.reasoning_parameter = Some(found.1.into());
+    spec.levels_source = source.map(String::from);
+    true
 }
 
 /// Gemini models and the thinkingLevel values each takes, from Google's thinking docs
@@ -783,7 +859,7 @@ pub fn gemini_thinking(model: &str, thinks: Option<bool>) -> Option<(Vec<String>
     }
 }
 
-fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Option<Spec> {
+fn described(provider: &str, protocol: Option<Protocol>, item: &Value, known: &HashMap<String, Spec>) -> Option<Spec> {
     // Cloudflare's id is a UUID; requests name the model ("@cf/…"), and its task says the kind.
     let cloudflare = item["task"].is_object();
     let fields: &[&str] = if cloudflare { &["name"] } else { &["id", "name", "model"] };
@@ -960,6 +1036,21 @@ fn described(provider: &str, item: &Value, known: &HashMap<String, Spec>) -> Opt
         if let Some((levels, parameter)) = super::levels::documented(provider, model) {
             spec.reasoning = levels;
             spec.reasoning_parameter = Some(parameter.into());
+        }
+    }
+    // Any other provider: what its listing says about reasoning, else the protocol's guess.
+    // A model the check already settled keeps what it found.
+    if let Some(protocol) = protocol.filter(|_| !super::levels::DESCRIBED.contains(&provider)) {
+        let open = spec.levels_source.is_none() || spec.levels_source.as_deref() == Some("guess");
+        if open {
+            if let Some((levels, parameter)) = super::levels::listed(item, protocol) {
+                spec.reasoning = levels;
+                spec.reasoning_parameter = Some(parameter.into());
+                spec.levels_source = Some("listed".into());
+            }
+        }
+        if spec.reasoning.is_empty() && spec.reasoning_parameter.is_none() && spec.levels_source.is_none() {
+            automatic(&mut spec, Some(protocol));
         }
     }
     spec.free = spec.input_price == Some(0.) && spec.output_price == Some(0.);

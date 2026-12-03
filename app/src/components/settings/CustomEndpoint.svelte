@@ -1,11 +1,13 @@
 <!--
   Your own endpoint: a name, a base URL, the protocol it speaks, an optional key (a server on
   this computer needs none), and its models: fetched from the endpoint and ticked, or added by
-  ID, each with an optional context window. The same form edits an endpoint later.
+  ID, each with an optional context window and its Thinking (Automatic unless set). The same
+  form edits an endpoint later.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
-  import type { Provider } from "../../lib/types";
+  import type { Provider, Thinking } from "../../lib/types";
+  import ThinkingSetting from "./ThinkingSetting.svelte";
 
   let { editing = null, done, cancel }: { editing?: Provider | null; done: (id: string) => void; cancel: () => void } = $props();
 
@@ -14,7 +16,7 @@
     { id: "anthropic", label: "Anthropic Messages" },
     { id: "gemini", label: "Gemini" },
   ];
-  type Row = { model: string; context: string; on: boolean };
+  type Row = { model: string; context: string; on: boolean; thinking: Thinking | null };
 
   // svelte-ignore state_referenced_locally
   let id = $state(editing?.id ?? "");
@@ -26,9 +28,12 @@
   let protocol = $state(editing?.protocol ?? "openai");
   let key = $state("");
   // svelte-ignore state_referenced_locally
-  let rows = $state<Row[]>(app.models.filter((m) => m.provider === editing?.id).map((m) => ({ model: m.model, context: m.context ? String(m.context) : "", on: true })));
+  let rows = $state<Row[]>(app.models.filter((m) => m.provider === editing?.id).map((m) => ({ model: m.model, context: m.context ? String(m.context) : "", on: true, thinking: m.thinking })));
   let byId = $state("");
   let byIdContext = $state("");
+  let byIdThinking = $state<Thinking | null>(null);
+  // Starts the new row's Thinking control over after each add.
+  let added = $state(0);
   let busy = $state<"" | "fetch" | "save">("");
   let error = $state("");
   let fetched = $state(false);
@@ -58,7 +63,7 @@
     try {
       const listed = await app.call("listModels", { provider: await store() });
       for (const m of listed) {
-        if (!rows.some((r) => r.model === m.model)) rows.push({ model: m.model, context: m.context ? String(m.context) : "", on: false });
+        if (!rows.some((r) => r.model === m.model)) rows.push({ model: m.model, context: m.context ? String(m.context) : "", on: false, thinking: null });
       }
       fetched = true;
       if (!listed.length) error = "The endpoint listed no chat models. Add one by its ID.";
@@ -73,9 +78,11 @@
     if (!model) return;
     const row = rows.find((r) => r.model === model);
     if (row) row.on = true;
-    else rows.push({ model, context: byIdContext.trim(), on: true });
+    else rows.push({ model, context: byIdContext.trim(), on: true, thinking: byIdThinking });
     byId = "";
     byIdContext = "";
+    byIdThinking = null;
+    added++;
   }
   async function save() {
     busy = "save";
@@ -84,7 +91,7 @@
       const provider = await store();
       const bad = picked.find((r) => r.context && !(Number(r.context) >= 2048));
       if (bad) throw new Error(`The context window for ${bad.model} should be at least 2048 tokens, or left empty.`);
-      await app.call("setCustomModels", { provider, models: picked.map((r) => ({ model: r.model, context: r.context ? Number(r.context) : undefined })) });
+      await app.call("setCustomModels", { provider, models: picked.map((r) => ({ model: r.model, context: r.context ? Number(r.context) : undefined, thinking: r.thinking })) });
       await app.refresh();
       draft = false;
       done(provider);
@@ -126,6 +133,7 @@
           <li class:on={r.on}>
             <label class="tick"><input type="checkbox" bind:checked={r.on} /><span class="mono">{r.model}</span></label>
             <input class="field ctx mono" inputmode="numeric" bind:value={r.context} placeholder="context" aria-label="Context window for {r.model}" />
+            <ThinkingSetting value={r.thinking} label={r.model} change={(t) => (r.thinking = t)} />
           </li>
         {/each}
       </ul>
@@ -133,6 +141,7 @@
     <div class="byid">
       <input class="field mono" bind:value={byId} placeholder="+ Add model by ID" aria-label="Model ID" onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), addById())} />
       <input class="field ctx mono" inputmode="numeric" bind:value={byIdContext} placeholder="context" aria-label="Context window for the new model" />
+      {#key added}<ThinkingSetting value={null} label="the new model" change={(t) => (byIdThinking = t)} />{/key}
       <button type="button" class="btn" disabled={!byId.trim()} onclick={addById}>Add</button>
     </div>
   </div>
@@ -157,13 +166,13 @@
   .mh b { font-weight: 400; font-size: 14.5px; }
   .count { font-size: 12.5px; color: var(--ink-3); }
   .push { flex: 1; }
-  .rows { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
-  .rows li { display: grid; grid-template-columns: minmax(0, 1fr) 110px; align-items: center; gap: 10px; padding: 3px 0; color: var(--ink-3); }
+  .rows { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+  .rows li { display: grid; grid-template-columns: minmax(0, 1fr) 110px 170px; align-items: center; gap: 10px; padding: 3px 0; color: var(--ink-3); }
   .rows li.on { color: var(--ink); }
   .tick { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .tick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ctx { height: 30px; }
-  .byid { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 10px; margin-top: 10px; }
+  .byid { display: grid; grid-template-columns: minmax(0, 1fr) 110px 170px auto; gap: 10px; margin-top: 10px; }
   .err { margin: 0; font-size: 13px; color: var(--accent); }
   .act { display: flex; gap: 8px; }
   @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }

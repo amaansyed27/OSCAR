@@ -718,6 +718,7 @@ impl Runtime {
             Action::RemoveProvider(id) => output(self.platform.remove_provider(&id)?),
             Action::CheckEndpoint(id) => self.platform.check_endpoint(&id, &self.shutdown.child_token()).await,
             Action::ToggleModel(t) => output(self.platform.toggle_model(&t.id, t.enabled)?),
+            Action::SetThinking(t) => output(self.platform.set_thinking(&t.id, &t.thinking)?),
             Action::TestConnection(test) => self.test_connection(test).await,
             Action::CheckModels(run) => {
                 let cancel = self.shutdown.child_token();

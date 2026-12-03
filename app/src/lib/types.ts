@@ -380,10 +380,16 @@ export interface CheckReport {
 }
 
 export interface Check {
-  probe: "chat" | "tools" | "vision";
+  probe: "chat" | "tools" | "vision" | "thinking";
   status: "works" | "rate-limited" | "auth-failed" | "unsupported" | "billing" | "failed" | "policy-blocked" | "gone" | "provider-down" | "tool-only" | "quota-used";
   detail: string;
   checked: number;
+}
+
+export interface Thinking {
+  mode: "none" | "offon" | "lmh" | "custom" | string;
+  levels: string[];
+  field: string;
 }
 
 export interface CatalogModel {
@@ -396,6 +402,11 @@ export interface CatalogModel {
   vision: boolean | null;
   tools: boolean | null;
   reasoning: string[];
+  reasoning_parameter: string | null;
+  /** How OSCAR worked out its levels: guess, listed, confirmed, unconfirmed, refused or hand. */
+  levels_source: string | null;
+  /** The owner's own Thinking setting; null is Automatic. */
+  thinking: Thinking | null;
   input_price: number | null;
   output_price: number | null;
   kind: string | null;
@@ -567,8 +578,9 @@ export interface Actions {
   discoverModels: [{ provider: string }, { models: number }];
   /** The owner's own endpoints: save, list without keeping, keep the picked, delete, check. */
   saveProvider: [{ id?: string; name: string; base: string; protocol: string; auth?: string }, Provider];
-  listModels: [{ provider: string }, { model: string; name: string; context: number | null; added: boolean }[]];
-  setCustomModels: [{ provider: string; models: { model: string; context?: number }[] }, unknown];
+  listModels: [{ provider: string }, { model: string; name: string; context: number | null; reasoning: string[]; levels_source: string | null; added: boolean }[]];
+  setCustomModels: [{ provider: string; models: { model: string; context?: number; thinking?: Thinking | null }[] }, unknown];
+  setThinking: [{ id: string; thinking: Thinking }, CatalogModel];
   removeProvider: [string, null];
   checkEndpoint: [string, { checked: number; works: number }];
   saveCredential: [{ provider: string; nickname?: string; secret: string; id?: string }, { id: string }];

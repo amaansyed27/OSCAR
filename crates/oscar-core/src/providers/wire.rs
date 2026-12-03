@@ -179,7 +179,7 @@ impl Decoder {
             usage = json!({"completion_tokens":v["usage"]["output_tokens"]});
         }
         if !v["usageMetadata"].is_null() {
-            usage = json!({"prompt_tokens":v["usageMetadata"]["promptTokenCount"],"completion_tokens":v["usageMetadata"]["candidatesTokenCount"]});
+            usage = json!({"prompt_tokens":v["usageMetadata"]["promptTokenCount"],"completion_tokens":v["usageMetadata"]["candidatesTokenCount"],"reasoning_tokens":v["usageMetadata"]["thoughtsTokenCount"]});
         }
         if !v["response"]["usage"].is_null() {
             usage = json!({"prompt_tokens":v["response"]["usage"]["input_tokens"],"completion_tokens":v["response"]["usage"]["output_tokens"]});

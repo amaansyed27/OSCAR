@@ -133,6 +133,24 @@ pub struct Spec {
     #[serde(default)]
     pub kind: Option<String>,
     pub evidence: String,
+    /// Where its thinking levels came from when OSCAR had to work them out: "guess" (the
+    /// protocol's usual field), "listed" (a listing said it reasons), then what the model check
+    /// found: "confirmed", "unconfirmed" or "refused". "hand" is the owner's own setting.
+    #[serde(default)]
+    pub levels_source: Option<String>,
+    /// The owner's Thinking setting for this model. Wins over everything else.
+    #[serde(default)]
+    pub thinking: Option<Thinking>,
+}
+
+/// The owner's Thinking setting: none, offon, lmh or custom (named levels and a field).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Thinking {
+    pub mode: String,
+    #[serde(default)]
+    pub levels: Vec<String>,
+    #[serde(default)]
+    pub field: String,
 }
 impl Spec {
     pub fn manual(provider: &str, model: &str) -> Self {
@@ -158,6 +176,8 @@ impl Spec {
             task_quality: HashMap::new(),
             task_evidence: String::new(),
             kind: None,
+            levels_source: None,
+            thinking: None,
             evidence: "manual registration; limits/capabilities unknown until supplied or tested"
                 .into(),
         }

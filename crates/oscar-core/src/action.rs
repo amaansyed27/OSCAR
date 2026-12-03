@@ -158,6 +158,8 @@ pub enum Action {
     /// One short reply from each model of the owner's own endpoint (free ones only).
     CheckEndpoint(String),
     ToggleModel(ToggleModel),
+    /// The owner's Thinking setting for one model.
+    SetThinking(SetThinking),
     TestConnection(TestConnection),
     /// Live, free-only checks of keys and models. Slow; reports progress as events.
     #[serde(deserialize_with = "or_default")]
@@ -563,6 +565,8 @@ pub struct ModelForm {
     pub output_price: Option<f64>,
     pub reasoning: Option<Vec<String>>,
     pub reasoning_parameter: String,
+    /// The owner's Thinking setting; None leaves it as it was.
+    pub thinking: Option<crate::providers::Thinking>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -575,6 +579,15 @@ pub struct CustomModel {
     pub model: String,
     #[serde(default)]
     pub context: Option<u64>,
+    /// None is Automatic.
+    #[serde(default)]
+    pub thinking: Option<crate::providers::Thinking>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetThinking {
+    pub id: String,
+    pub thinking: crate::providers::Thinking,
 }
 
 #[derive(Debug, Deserialize)]

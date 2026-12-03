@@ -6,11 +6,12 @@
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
-  import { checkedOn, count, price, privacy, quota } from "../../lib/models";
+  import { checkedOn, count, levelsText, price, privacy, quota } from "../../lib/models";
   import { colorOf } from "../../lib/colors";
   import type { AutoFree, CatalogModel } from "../../lib/types";
   import Icon from "../Icon.svelte";
   import Switch from "../Switch.svelte";
+  import ThinkingSetting from "./ThinkingSetting.svelte";
 
   let running = $state(false);
   let result = $state<string | null>(null);
@@ -108,6 +109,9 @@
     };
     return { tone: "bad", text: reason[c.status] ?? c.detail };
   }
+  // The model whose details are open under its row.
+  let opened = $state<string | null>(null);
+  const think = async (m: CatalogModel, t: CatalogModel["thinking"]) => (await app.call("setThinking", { id: m.id, thinking: t ?? { mode: "auto", levels: [], field: "" } }), await app.refresh());
   const toggle = async (m: CatalogModel, v: boolean) => (await app.call("toggleModel", { id: m.id, enabled: v }), await app.refresh());
 </script>
 
@@ -194,7 +198,7 @@
   {@const left = quota(m)}
   <div class="model" class:off={!m.enabled} style:--i={i}>
     {#if q}<i class="swatch" style:background={colorOf(m.provider)} title={m.provider}></i>{:else}<span class="st-dot {s.tone}"></span>{/if}
-    <b title={m.model}>{m.name}</b>
+    <button class="name" aria-expanded={opened === m.id} title={m.model} onclick={() => (opened = opened === m.id ? null : m.id)}>{m.name}</button>
     <span class:free={cost.free} class:paid={!cost.free && cost.known} title={cost.text}>{cost.free ? "Free" : cost.known ? cost.text.replace(" per 1M", "") : "Price unknown"}</span>
     {#if busy[m.id] || busy[`p:${m.provider}`] && app.checking === `Checking ${m.name}`}<span class="st checking"><i class="spinner" aria-hidden="true"></i>Checking…</span>
     {:else if said[m.id]}<span class="st bad" title={said[m.id]}>{said[m.id]}</span>
@@ -203,6 +207,14 @@
     <button class="one" aria-label="Check {m.name}" title="Check {m.name}" disabled={busy[m.id] || busy[`p:${m.provider}`] || running} onclick={() => checkOne(m.id, { model: m.id })}><Icon name="retry" size={14} /></button>
     <Switch on={m.enabled} label="Offer {m.name}" change={(v) => toggle(m, v)} />
   </div>
+  {#if opened === m.id}
+    {@const lv = levelsText(m)}
+    <div class="more-of">
+      <span class="k">Thinking</span>
+      <ThinkingSetting value={m.thinking} label={m.name} change={(t) => think(m, t)} />
+      <span class="lv">{lv.levels}{#if lv.from}<small> · {lv.from}</small>{/if}</span>
+    </div>
+  {/if}
 {/snippet}
 
 <style>
@@ -259,8 +271,13 @@
   .pick .spinner { align-self: start; margin-top: 5px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .model { display: grid; grid-template-columns: 10px minmax(0, 1fr) 96px 190px 56px 26px auto; align-items: center; gap: 14px; height: 42px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); position: relative; }
-  .model b { font-weight: 400; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .model.off b { color: var(--ink-3); }
+  .model .name { min-width: 0; text-align: left; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model .name:hover { text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+  .model.off .name { color: var(--ink-3); }
+  /* A model's details, opened from its name: its thinking levels and the owner's own setting. */
+  .more-of { display: grid; grid-template-columns: 70px 170px minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 4px 0 10px 24px; font-size: 12.5px; color: var(--ink-3); }
+  .more-of .lv { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .more-of small { font-size: inherit; color: var(--ink-3); }
   .model > span, .model > .linked { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .st-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rule-2); }
   .st-dot.ok { background: var(--sage); }

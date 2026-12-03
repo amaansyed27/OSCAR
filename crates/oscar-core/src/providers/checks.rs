@@ -226,13 +226,20 @@ impl Platform {
             if i > 0 && !local {
                 tokio::time::sleep(PAUSE).await;
             }
-            let mut target = Target { spec: model.spec.clone(), provider: provider.clone(), credential: Some(credential.clone()), reasoning: None, private: false };
+            let mut target = Target { spec: model.spec.clone(), provider: provider.clone(), credential: Some(credential.clone()), reasoning: probe_level(&model.spec), private: false };
             target.spec.input_price = Some(0.);
             target.spec.output_price = Some(0.);
             target.spec.free = true;
             target.spec.context = target.spec.context.or(Some(super::routing::PROVEN_CONTEXT));
-            target.spec.output = Some(400);
+            target.spec.output = Some(probe_room(&target));
+            let probing = super::levels::unconfirmed(model.spec.levels_source.as_deref()) && target.reasoning.is_some();
             let chat = self.probe_chat(&target, cancel).await;
+            if probing {
+                if let Ok((_, thought)) = &chat {
+                    self.record_thinking(&model.spec.id, &credential, *thought)?;
+                }
+            }
+            let chat = chat.map(|(ms, _)| ms);
             let status = chat.as_ref().map_or_else(classify, |_| Status::Works);
             let detail = chat.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
             self.record(&model.spec.id, &credential, "chat", status, &detail)?;
@@ -424,7 +431,9 @@ impl Platform {
                     spec: model.spec.clone(),
                     provider: provider.clone(),
                     credential: Some(credential.clone()),
-                    reasoning: model.spec.reasoning.iter().find(|l| *l == "low").cloned(),
+                    // Low where it has it; a guessed on/off field is sent switched on, so the
+                    // check learns whether the model takes it (no extra request).
+                    reasoning: probe_level(&model.spec),
                     // The way a chat calls it. Forcing the strict path here hid models the
                     // owner's own account policy allows (OpenRouter data_collection: deny).
                     private: false,
@@ -441,7 +450,9 @@ impl Platform {
                     // Enough to answer one word, whatever the real window is.
                     target.spec.context = Some(super::routing::PROVEN_CONTEXT);
                 }
-                target.spec.output = Some(400);
+                // Anthropic's thinking budget (1024) needs more room than one word.
+                target.spec.output = Some(probe_room(&target));
+                let probing = super::levels::unconfirmed(model.spec.levels_source.as_deref()) && target.reasoning.is_some();
                 let mut outcome = json!({"model": model.spec.id});
                 let mut chat = self.probe_chat(&target, cancel).await;
                 // A refused key is set aside by the adapter; carry on with the next one.
@@ -478,6 +489,11 @@ impl Platform {
                 )? {
                     break;
                 }
+                if probing && chat.is_ok() {
+                    self.record_thinking(&model.spec.id, &credential, chat.as_ref().is_ok_and(|(_, thought)| *thought))?;
+                    outcome["thinking"] = json!(self.spec(&model.spec.id)?.levels_source);
+                }
+                let chat = chat.map(|(ms, _)| ms);
                 let status = chat.as_ref().map_or_else(classify, |_| Status::Works);
                 self.record_private(&model.spec.id, &credential, provider.id == "openrouter", status, was_blocked)?;
                 limited_in_a_row = if status == Status::RateLimited {
@@ -570,10 +586,28 @@ impl Platform {
         )?;
         Ok(())
     }
-    async fn probe_chat(&self, target: &Target, cancel: &CancellationToken) -> Result<f64> {
+    /// What the check's call said about a guessed thinking field: refused (the adapter already
+    /// dropped it and asked again without), thought shown, or a quiet 200.
+    fn record_thinking(&self, model: &str, credential: &str, thought: bool) -> Result<()> {
+        let spec = self.spec(model)?;
+        let (source, status, detail) = if spec.levels_source.as_deref() == Some("refused") {
+            ("refused", Status::Unsupported, "Refused the thinking field; no levels.")
+        } else if thought {
+            ("confirmed", Status::Works, "Thought when asked.")
+        } else {
+            ("unconfirmed", Status::Works, "Took the thinking field without showing thought.")
+        };
+        self.store().db.execute(
+            "UPDATE cloud_models SET definition=json_set(definition,'$.levels_source',?) WHERE id=?",
+            params![source, model],
+        )?;
+        self.record(model, credential, "thinking", status, detail)
+    }
+    /// One word back: how long it took and whether any thinking showed.
+    async fn probe_chat(&self, target: &Target, cancel: &CancellationToken) -> Result<(f64, bool)> {
         let started = std::time::Instant::now();
         let messages = json!([{"role": "user", "content": "Reply with the single word: ready"}]);
-        let (text, _) = adapters::stream(
+        let (text, usage) = adapters::stream(
             self,
             std::slice::from_ref(target),
             messages,
@@ -584,7 +618,7 @@ impl Platform {
         if text.trim().is_empty() {
             return Err(anyhow!("No text came back."));
         }
-        Ok(started.elapsed().as_secs_f64() * 1000.)
+        Ok((started.elapsed().as_secs_f64() * 1000., super::levels::thought_seen(&usage)))
     }
     async fn probe_tools(&self, target: &Target, cancel: &CancellationToken) -> Result<()> {
         let tool = ToolSpec {
@@ -636,6 +670,17 @@ impl Platform {
 
 /// Some provider lists call speech, image, embedding and guard models "chat". Their names
 /// give them away; skipping them saves free requests in checks and keeps them out of Auto.
+/// The level a check sends: low where the model has it; a guessed on/off field switched on,
+/// so the check's one call also learns whether the model takes it.
+fn probe_level(spec: &super::Spec) -> Option<String> {
+    let has = |l: &str| spec.reasoning.iter().find(|x| *x == l).cloned();
+    has("low").or_else(|| super::levels::unconfirmed(spec.levels_source.as_deref()).then(|| has("on")).flatten())
+}
+/// Room for one word, or for Anthropic's 1024-token thinking budget when that is sent.
+fn probe_room(target: &Target) -> usize {
+    if target.reasoning.is_some() && target.spec.reasoning_parameter.as_deref() == Some("thinking.enabled") { 2048 } else { 400 }
+}
+
 pub fn looks_like_chat(spec: &super::Spec) -> bool {
     const NOT_CHAT: [&str; 16] = [
         "embed", "tts", "clip", "rerank", "retriever", "detector", "lyria", "banana", "imagen",

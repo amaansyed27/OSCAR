@@ -157,7 +157,7 @@ const model = (id: string, name: string, extra: Partial<CatalogModel> = {}): Cat
   const [provider = "", ...rest] = id.split("::");
   return {
     id, provider, model: rest.join("::"), name, context: 131072, output: 8192, vision: false, tools: true,
-    reasoning: [], input_price: null, output_price: null, kind: "chat", latency_ms: 420, enabled: true,
+    reasoning: [], reasoning_parameter: null, levels_source: null, thinking: null, input_price: null, output_price: null, kind: "chat", latency_ms: 420, enabled: true,
     free_here: true, verified: true, checks: [], quota: null, ...extra,
   };
 };
@@ -510,6 +510,13 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
     const id = `${f.provider}-saved-${p.credentials.length}`;
     p.credentials.push({ id, nickname: f.nickname || `${p.name} key`, source: "saved", enabled: 1, cooldown_until: 0, last_success: null, last_error: null, duplicate: 0, free_account: true, last_check: null, last_check_status: null });
     return { id };
+  },
+  setThinking: (t) => {
+    const m = models.find((x) => x.id === t.id)!;
+    m.thinking = t.thinking.mode === "auto" ? null : t.thinking;
+    m.reasoning = t.thinking.mode === "none" ? [] : t.thinking.mode === "offon" ? ["off", "on"] : t.thinking.mode === "lmh" ? ["low", "medium", "high"] : t.thinking.levels.length ? t.thinking.levels : m.reasoning;
+    m.levels_source = m.thinking ? "hand" : m.levels_source;
+    return m;
   },
   toggleModel: (t) => {
     const m = models.find((x) => x.id === t.id);
