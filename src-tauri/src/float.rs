@@ -7,9 +7,9 @@ use tauri::{
 };
 
 pub const LABEL: &str = "orb";
-/// The companion's window (the Archive companion's size): the Orb, and its toolbar under it.
-const W: f64 = 148.0;
-const H: f64 = 164.0;
+/// The companion's window: the Orb, and its toolbar under it.
+const W: f64 = 136.0;
+const H: f64 = 136.0;
 
 /// Shows or hides the floating Orb. Returns whether it is up. Async on purpose: building a
 /// window inside a synchronous command deadlocks the WebView on Windows.

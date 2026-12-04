@@ -1,13 +1,11 @@
 <!--
   Companion: who OSCAR is with you. A big live Orb with its own controls (mic, access, quiet,
   Auto), and one pad for character: drag across humour and down bluntness and hear how it
-  answers. Two layouts while picks are open: the controls as a card under the Orb (pad), or
-  as a ring around it (ring).
+  answers. The controls sit as a ring around the Orb.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import type { InitiativeKind, Personalization } from "../../lib/types";
-  import { options } from "../../lib/options.svelte";
   import Orb from "../Orb.svelte";
   import Icon from "../Icon.svelte";
   import QuickControls from "../QuickControls.svelte";
@@ -116,34 +114,19 @@
   <button class="floatchip" aria-pressed={app.floating} onclick={float}><Icon name="spark" size={14} />{app.floating ? "On your desktop" : "Put it on your desktop"}</button>
 {/snippet}
 
-{#if options.companion === "ring"}
-  <div class="stage">
-    <div class="ringbox">
-      <div class="big"><Orb size={128} /></div>
-      <QuickControls {look} {act} shape="ring" parts={[...ringParts]} at={{ x: 170, y: 150 }} toward={-Math.PI / 2} step={(2 * Math.PI) / 3} radius={112} labelled box={{ w: 340, h: 300 }} />
-    </div>
-    {@render character()}
+<div class="stage">
+  <div class="ringbox">
+    <div class="big"><Orb size={128} /></div>
+    <QuickControls {look} {act} shape="ring" parts={[...ringParts]} at={{ x: 170, y: 150 }} toward={-Math.PI / 2} step={(2 * Math.PI) / 3} radius={112} labelled box={{ w: 340, h: 300 }} />
   </div>
-  <div class="under">{@render floatChip()}{@render speaks()}</div>
-{:else}
-  <div class="stage">
-    <div class="side">
-      <div class="big plain"><Orb size={128} /></div>
-      {@render floatChip()}
-      <div class="controls"><QuickControls {look} {act} shape="card" parts={[...ringParts]} /></div>
-    </div>
-    {@render character()}
-  </div>
-  <div class="under">{@render speaks()}</div>
-{/if}
+  {@render character()}
+</div>
+<div class="under">{@render floatChip()}{@render speaks()}</div>
 {#if floatProblem}<p class="quiet">{floatProblem}</p>{/if}
 
 <style>
   .stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 32px; align-items: start; }
-  .side { display: grid; justify-items: center; gap: 12px; width: 300px; }
-  .controls { width: 100%; padding: 8px 10px; border-radius: 14px; background: var(--sunk); }
   .big { display: grid; place-items: center; }
-  .big.plain { height: 150px; }
   .ringbox { position: relative; width: 340px; height: 300px; margin-bottom: 92px; }
   .ringbox .big { position: absolute; inset: 0; }
   .voice { display: grid; gap: 10px; min-width: 0; max-width: 520px; }
