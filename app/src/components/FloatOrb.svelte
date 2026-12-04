@@ -73,7 +73,7 @@
   }
   async function openUp() {
     if (open) return;
-    await room(shape === "card" ? 380 : 480, shape === "card" ? 480 : 480);
+    await room(shape === "card" ? 380 : 420, shape === "card" ? 380 : 420);
     open = true;
   }
   async function close() {
@@ -85,6 +85,7 @@
   // Click: the quick controls. Drag (past 5 px, as the Archive companion did): move.
   let down: { x: number; y: number } | null = null;
   function press(e: PointerEvent) {
+    if (e.button !== 0) return;
     down = { x: e.screenX, y: e.screenY };
   }
   async function move(e: PointerEvent) {
@@ -93,6 +94,14 @@
     if (!desktop) return;
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().startDragging();
+  }
+  // Right-click: Open OSCAR and Hide Orb, as a small native menu (the tray has them too).
+  async function menu(e: MouseEvent) {
+    e.preventDefault();
+    down = null;
+    if (!desktop) return;
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("orb_menu");
   }
   function release() {
     if (!down) return;
@@ -114,6 +123,7 @@
   onpointerdown={press}
   onpointermove={move}
   onpointerup={release}
+  oncontextmenu={menu}
 >
   <Orb size={64} />
   {#if look.mic !== "off"}<span class="mark mic" title={mic(look.mic).label}><Icon name={mic(look.mic).icon} size={11} /></span>{/if}
@@ -122,7 +132,7 @@
 
 {#if open}
   {#if shape === "ring"}
-    <QuickControls {look} act={send} shape="ring" {at} {toward} radius={124} step={(19 * Math.PI) / 180} {box} />
+    <QuickControls {look} act={send} shape="ring" {at} {toward} radius={96} step={(32 * Math.PI) / 180} {box} />
   {:else}
     <div class="panel" style:left="{card.left}px" style:top={card.above ? "auto" : `${at.y + 44}px`} style:bottom={card.above ? `${box.h - at.y + 44}px` : "auto"}>
       <QuickControls {look} act={send} shape="card" />

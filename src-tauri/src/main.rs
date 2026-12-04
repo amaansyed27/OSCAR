@@ -421,6 +421,7 @@ fn main() {
             app.manage(runtime);
             Ok(())
         })
+        .on_menu_event(|app, event| float::menu_event(app, &event))
         .on_window_event(|window, event| {
             // With automations on, closing the window keeps OSCAR in the tray so they still run.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -449,6 +450,7 @@ fn main() {
             float::float_orb,
             float::orb_click,
             float::orb_room,
+            float::orb_menu,
             tray::tray_sync,
             tray::quit
         ])

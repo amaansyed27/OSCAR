@@ -1,6 +1,7 @@
 <!--
   The owner's live picks: a small bar to switch between the options still open (the floating
-  Orb's quick controls and Settings → Companion). Removed once the owner has picked.
+  Orb's quick controls and Settings → Companion). On the right edge, half way up: clear of the
+  floating Orb's corner, headers and side lists. Removed once the owner has picked.
 -->
 <script lang="ts">
   import { options, pick } from "../lib/options.svelte";
@@ -27,7 +28,7 @@
 </aside>
 
 <style>
-  .picks { position: fixed; right: 14px; bottom: 14px; z-index: 50; display: grid; gap: 4px; padding: 8px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-pop); font-size: 12px; }
+  .picks { position: fixed; right: 8px; top: 42%; z-index: 50; display: grid; gap: 4px; padding: 8px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-pop); font-size: 12px; }
   .picks:not(.open) { padding: 0; background: none; box-shadow: none; }
   .tab { justify-self: end; padding: 3px 9px; border-radius: 7px; background: var(--ink); color: var(--paper); font-size: 11.5px; }
   .row { display: flex; align-items: center; gap: 3px; }

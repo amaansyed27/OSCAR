@@ -73,7 +73,7 @@
   }
   const look = $derived(app.look(options.orb));
   const act = (a: Parameters<typeof app.quick>[0]) => void app.quick(a);
-  const ringParts = ["mic", "access", "quiet", "model"] as const;
+  const ringParts = ["mic", "access", "quiet"] as const;
 </script>
 
 <h2>Companion</h2>
@@ -120,7 +120,7 @@
   <div class="stage">
     <div class="ringbox">
       <div class="big"><Orb size={128} /></div>
-      <QuickControls {look} {act} shape="ring" parts={[...ringParts]} at={{ x: 170, y: 150 }} toward={Math.PI / 4} step={Math.PI / 2} radius={112} labelled box={{ w: 340, h: 300 }} />
+      <QuickControls {look} {act} shape="ring" parts={[...ringParts]} at={{ x: 170, y: 150 }} toward={-Math.PI / 2} step={(2 * Math.PI) / 3} radius={112} labelled box={{ w: 340, h: 300 }} />
     </div>
     {@render character()}
   </div>

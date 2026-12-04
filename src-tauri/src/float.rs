@@ -1,7 +1,10 @@
 //! The floating Orb: a small transparent window, always on top, that the owner can drag
 //! anywhere. It shows the same face as the Orb in OSCAR's window (the main window sends it
 //! every change) and a click brings OSCAR forward. It never talks to the core.
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    menu::{Menu, MenuEvent, MenuItem},
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder,
+};
 
 pub const LABEL: &str = "orb";
 const SIZE: f64 = 84.0;
@@ -80,4 +83,25 @@ pub async fn orb_room(w: f64, h: f64, cx: f64, cy: f64, app: AppHandle) -> Resul
 #[tauri::command]
 pub fn orb_click(app: AppHandle) {
     crate::show(&app);
+}
+
+/// Right-click on the floating Orb: Open OSCAR and Hide Orb (the tray has them too).
+#[tauri::command]
+pub async fn orb_menu(app: AppHandle) -> Result<(), String> {
+    let win = app.get_webview_window(LABEL).ok_or("The floating Orb is not up.")?;
+    let open = MenuItem::with_id(&app, "orb:open", "Open OSCAR", true, None::<&str>).map_err(|e| e.to_string())?;
+    let hide = MenuItem::with_id(&app, "orb:hide", "Hide Orb", true, None::<&str>).map_err(|e| e.to_string())?;
+    let menu = Menu::with_items(&app, &[&open, &hide]).map_err(|e| e.to_string())?;
+    win.popup_menu(&menu).map_err(|e| e.to_string())
+}
+
+/// The right-click menu's choices. Hiding goes through the main window, which remembers it.
+pub fn menu_event(app: &AppHandle, event: &MenuEvent) {
+    match event.id.as_ref() {
+        "orb:open" => crate::show(app),
+        "orb:hide" => {
+            let _ = app.emit_to("main", "oscar:quick", serde_json::json!({ "do": "hide" }));
+        }
+        _ => {}
+    }
 }

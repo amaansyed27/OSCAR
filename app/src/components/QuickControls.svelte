@@ -12,7 +12,7 @@
     look,
     act,
     shape,
-    parts = ["mic", "access", "quiet", "model", "ask", "open", "hide"],
+    parts = ["mic", "access", "quiet", "ask"],
     at = { x: 0, y: 0 },
     toward = -Math.PI / 2,
     radius = 82,
@@ -119,7 +119,7 @@
         style:animation-delay="{i * 18}ms"
         aria-label="{it.label}: {it.reading}"
         aria-expanded={["mic", "access", "quiet", "model", "ask"].includes(it.id) ? chosen === it.id : undefined}
-        title="{it.label} · {it.reading}"
+        data-tip={labelled ? undefined : it.reading}
         onclick={() => press(it.id)}
       >
         <Icon name={it.icon} size={17} />
@@ -168,6 +168,10 @@
   .item small { position: absolute; right: 2px; bottom: 0; font: 600 9.5px/1 "DM Mono", monospace; color: var(--blue); }
   .below { position: absolute; left: 50%; width: 440px; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
   .pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  /* The control's state in words, on hover or focus. */
+  .item[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 2px; padding: 3px 8px; border-radius: 6px; background: var(--ink); color: var(--paper); font-size: 11.5px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--fast) var(--ease), translate var(--fast) var(--ease); }
+  .item[data-tip]:hover::after, .item[data-tip]:focus-visible::after { opacity: 1; translate: -50% 0; transition-delay: 120ms; }
+  .item.chosen[data-tip]::after { opacity: 0; }
   .cap { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
   .item:hover, .item.chosen { color: var(--ink); background: var(--hover); }
   .item.lit { color: var(--blue); }
