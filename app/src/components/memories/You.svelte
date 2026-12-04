@@ -2,13 +2,11 @@
   You: the owner as OSCAR knows them. People, rhythms, what's on their mind, and what's
   coming up or still open. Every item is a memory, a task or a learned pattern, so it shows
   where it came from and can be corrected or forgotten like anywhere else.
-  Two looks are open for the owner to pick (options.you): shelves, or a portrait with the
-  day drawn as a dial.
+  Drawn as a portrait: the learned day as a dial, people as names, the rest in columns.
 -->
 <script lang="ts">
   import { app } from "../../lib/state.svelte";
   import type { Message, YouItem, YouView } from "../../lib/types";
-  import { options } from "../../lib/options.svelte";
   import { fold, rise } from "../../lib/motion";
   import Orb from "../Orb.svelte";
 
@@ -16,6 +14,7 @@
   let error = $state<string | null>(null);
   let chosen = $state<YouItem | null>(null);
   let source = $state<Message | null>(null);
+  let lost = $state(false);
   let editing = $state(false);
   let draft = $state("");
   let confirm = $state(false);
@@ -39,7 +38,8 @@
     const c = chosen;
     editing = confirm = false;
     source = null;
-    if (c?.source) void app.call("source", c.source).then((s) => (source = s)).catch(() => {});
+    lost = false;
+    if (c?.source) void app.call("source", c.source).then((s) => (source = s)).catch(() => (lost = true));
   });
 
   /** People grouped by who, most talked-about first. */
@@ -130,19 +130,6 @@
         <h2>OSCAR is still getting to know you</h2>
         <p>Talk about the people in your life, your plans and what's on your mind. Your rhythm shows up after a week or so of talking. You can also bring memories from another assistant.</p>
       </div>
-    {:else if you && options.you === "shelves"}
-      <div class="shelves" in:rise>
-        <section class="shelf">
-          <h2>People <span>{people.length || ""}</span></h2>
-          {#each people as [who, items] (who)}
-            <p class="who">{who}</p>
-            {#each items as i (i.kind + i.id)}{@render row(i)}{/each}
-          {:else}<p class="none">No one yet. Mention someone and OSCAR keeps them here.</p>{/each}
-        </section>
-        {@render shelf("Your rhythm", you.rhythms, "Learned from when you talk, after a week or so.")}
-        {@render shelf("On your mind", you.worries, "Nothing you've said you're worried about.")}
-        {@render shelf("Coming up and open", you.followups, "Nothing dated or unfinished.")}
-      </div>
     {:else if you}
       <div class="portrait" in:rise>
         <h1>{app.settings?.personalization.name || "You"}, as OSCAR knows you</h1>
@@ -208,7 +195,7 @@
         {#if source}
           <blockquote>{source.content}</blockquote>
           <p class="meta">{new Date(source.created).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
-        {:else}<p class="meta">…</p>{/if}
+        {:else}<p class="meta">{lost ? "That message is no longer in your history." : "…"}</p>{/if}
       </section>
     </aside>
   {/if}
@@ -217,9 +204,7 @@
 <style>
   .you { display: grid; grid-template-columns: 1fr auto; min-height: 0; height: 100%; }
   .main { padding: 24px 32px 40px; min-width: 0; }
-  .shelves { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 28px; align-items: start; }
   .shelf h2, .people h2 { display: flex; justify-content: space-between; margin: 6px 8px 4px; font-weight: 400; font-size: 12px; color: var(--ink-3); letter-spacing: .02em; }
-  .who { margin: 10px 8px 2px; font-size: 13px; color: var(--ink); }
   .row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: left; font-size: 14px; color: var(--ink-2); transition: background var(--fast) var(--ease); }
   .row .text { flex: 1; min-width: 0; }
   .row:hover { background: var(--hover); color: var(--ink); }

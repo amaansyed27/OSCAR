@@ -1,12 +1,11 @@
 <!--
   Companion: who OSCAR is with you. The hero is a sample answer that changes with the two
   dials (humour and bluntness shape how it talks, nothing else); then when it may speak first,
-  the floating Orb, and how the app moves.
+  and the floating Orb.
 -->
 <script lang="ts">
   import { app, utc } from "../../lib/state.svelte";
   import type { InitiativeKind, Personalization } from "../../lib/types";
-  import { FEELS, feel, setFeel, still, type Feel } from "../../lib/motion";
   import Switch from "../Switch.svelte";
   import Orb from "../Orb.svelte";
 
@@ -57,13 +56,6 @@
     if (!(await app.setFloating(on)) && on) floatProblem = "The floating Orb is only in the desktop app.";
   }
 
-  let picked = $state<Feel>(feel());
-  let play = $state(0);
-  function choose(f: Feel) {
-    picked = f;
-    setFeel(f);
-    play++;
-  }
 </script>
 
 <h2>Companion</h2>
@@ -109,19 +101,6 @@
   {#if floatProblem}<p class="quiet">{floatProblem}</p>{/if}
 </div>
 
-<div class="group">
-  <h3>Motion</h3>
-  <div class="feels" role="radiogroup" aria-label="How OSCAR moves">
-    {#each Object.entries(FEELS) as [id, f] (id)}
-      <button role="radio" aria-checked={picked === id} onclick={() => choose(id as Feel)} onmouseenter={() => play++} style:--e={f.ease} style:--d="{f.mid}ms" style:--t="{f.travel * 3}px">
-        <span class="demo" aria-hidden="true">{#key play}<i class:go={!still()}></i>{/key}</span>
-        <b>{f.name}</b><span>{f.about}</span>
-      </button>
-    {/each}
-  </div>
-  {#if still()}<p class="quiet">Your system asks for reduced motion, so OSCAR stays still whichever you pick.</p>{/if}
-</div>
-
 <style>
   .hero { display: flex; gap: 18px; align-items: flex-start; }
   .say { flex: 1; min-width: 0; }
@@ -130,13 +109,4 @@
   @keyframes in { from { opacity: 0; transform: translateY(var(--travel)); } }
   .what span { display: block; font-size: 13px; color: var(--ink-3); }
   .quiet { margin: 0 0 6px; color: var(--ink-3); font-size: 13.5px; }
-  .feels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .feels button { display: grid; gap: 2px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--rule-2); text-align: left; font-size: 13px; color: var(--ink-3); }
-  .feels b { font-weight: 400; font-size: 14px; color: var(--ink); }
-  .feels [aria-checked="true"] { border-color: var(--accent-fill); background: var(--accent-soft); }
-  .demo { position: relative; height: 26px; margin-bottom: 6px; border-radius: 13px; background: var(--sunk); overflow: hidden; }
-  .demo i { position: absolute; top: 5px; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-fill); transform: translateX(calc(100% * 0 + 60px)); }
-  .demo i.go { animation: glide var(--d) var(--e) both; }
-  @keyframes glide { from { transform: translateX(0) scale(.7); opacity: .4; } to { transform: translateX(60px) scale(1); opacity: 1; } }
-  @media (max-width: 720px) { .feels { grid-template-columns: 1fr; } }
 </style>

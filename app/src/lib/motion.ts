@@ -2,8 +2,6 @@
 // Motion is short (150–250 ms), has a purpose, and is fully still under reduced motion.
 import type { TransitionConfig } from "svelte/transition";
 
-/** A feel is one set of tokens; the owner picks one (Settings → Appearance). */
-export type Feel = "calm" | "springy" | "crisp";
 interface Tokens {
   /** Short and mid durations, ms. */
   fast: number;
@@ -12,53 +10,29 @@ interface Tokens {
   travel: number;
   /** Scale while pressed. */
   press: number;
-  /** Easing for arrivals: a gentle settle, or a small overshoot. */
+  /** Easing for arrivals: a gentle settle, no bounce. */
   ease: string;
-  /** Spring for knobs and the Orb's helpers: angular frequency and damping ratio. */
+  /** Spring for knobs and helpers: angular frequency and damping ratio. */
   spring: { w: number; z: number };
 }
-export const FEELS: Record<Feel, Tokens & { name: string; about: string }> = {
-  calm: { name: "Calm", about: "Soft fades, short glides, no bounce.", fast: 160, mid: 220, travel: 4, press: 0.98, ease: "cubic-bezier(.2,.8,.2,1)", spring: { w: 18, z: 1 } },
-  springy: { name: "Springy", about: "A little overshoot, like it's alive.", fast: 180, mid: 240, travel: 8, press: 0.95, ease: "cubic-bezier(.34,1.45,.5,1)", spring: { w: 16, z: 0.62 } },
-  crisp: { name: "Crisp", about: "Quick and exact, almost instant.", fast: 120, mid: 160, travel: 3, press: 0.97, ease: "cubic-bezier(.3,.9,.3,1)", spring: { w: 26, z: 0.9 } },
-};
+/** Calm: soft fades and short glides (picked 2026-12-04 over springy and crisp). */
+const CALM: Tokens = { fast: 160, mid: 220, travel: 4, press: 0.98, ease: "cubic-bezier(.2,.8,.2,1)", spring: { w: 18, z: 1 } };
 
 const media = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 /** Reduced motion: everything is still. Read live, so a change applies at once. */
 export const still = () => media?.matches ?? false;
+export const tokens = () => CALM;
 
-function readFeel(): Feel {
-  try {
-    const f = localStorage.getItem("oscar.feel");
-    return f === "calm" || f === "springy" || f === "crisp" ? f : "springy";
-  } catch {
-    return "springy";
-  }
-}
-let current: Feel = readFeel();
-export const feel = () => current;
-export const tokens = () => FEELS[current];
-
-/** Applies a feel to the CSS tokens every component already uses (--fast, --mid, --ease…). */
-export function setFeel(f: Feel) {
-  current = f;
-  try {
-    localStorage.setItem("oscar.feel", f);
-  } catch {
-    /* remembering is a convenience */
-  }
-  apply();
-}
+/** Writes the tokens every component already uses (--fast, --mid, --ease…); zero under reduced motion. */
 export function apply() {
-  const t = FEELS[current];
+  const t = CALM;
   const root = document.documentElement.style;
   root.setProperty("--fast", still() ? "0ms" : `${t.fast}ms`);
   root.setProperty("--mid", still() ? "0ms" : `${t.mid}ms`);
-  root.setProperty("--ease", t.ease === FEELS.springy.ease ? FEELS.calm.ease : t.ease);
+  root.setProperty("--ease", t.ease);
   root.setProperty("--arrive", t.ease);
   root.setProperty("--travel", `${t.travel}px`);
   root.setProperty("--press", String(t.press));
-  document.documentElement.dataset.feel = current;
 }
 media?.addEventListener("change", apply);
 
@@ -122,7 +96,7 @@ export function pop(_: Element): TransitionConfig {
 export function fold(node: Element): TransitionConfig {
   if (still()) return { duration: 0 };
   const h = (node as HTMLElement).offsetHeight;
-  return { duration: tokens().fast, easing: ease(FEELS.calm.ease), css: (k) => `opacity:${k};height:${k * h}px;overflow:hidden` };
+  return { duration: tokens().fast, easing: ease(CALM.ease), css: (k) => `opacity:${k};height:${k * h}px;overflow:hidden` };
 }
 
 /** Press: a pressable thing dips under the finger and springs back. */

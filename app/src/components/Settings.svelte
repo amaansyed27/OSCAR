@@ -19,7 +19,6 @@
   import Storage from "./settings/Storage.svelte";
   import Companion from "./settings/Companion.svelte";
   import Accounts from "./settings/Accounts.svelte";
-  import { FEELS, feel } from "../lib/motion";
   import type { IconName } from "./Icon.svelte";
 
   type Section = "providers" | "models" | "waterfalls" | "search" | "usage" | "privacy" | "you" | "style" | "companion" | "accounts" | "appearance" | "activity" | "login" | "storage";
@@ -29,13 +28,13 @@
   const HUMOUR = ["Straight", "Light", "Dry", "Playful", "Cheeky"];
   function companionReading() {
     const h = Number.parseInt(app.settings?.personalization.humor ?? "", 10);
-    return `${HUMOUR[Number.isFinite(h) ? Math.max(0, Math.min(4, h)) : 2]} · ${FEELS[feel()].name.toLowerCase()}`;
+    return HUMOUR[Number.isFinite(h) ? Math.max(0, Math.min(4, h)) : 2]!;
   }
   const SEARCH: Record<string, string> = { off: "Never", auto: "When it helps", on: "Every answer" };
   const sections: { id: Section; label: string; reading: () => string; group: string; icon: IconName; words: string }[] = [
     { group: "You", id: "you", icon: "user", label: "About you", reading: () => app.settings?.personalization.name || "", words: "name background projects profile instructions" },
     { group: "You", id: "style", icon: "wand", label: "Style", reading: () => STYLES[app.settings?.personalization.style ?? ""] ?? "Natural", words: "tone personality warmth emoji length" },
-    { group: "You", id: "companion", icon: "spark", label: "Companion", reading: () => companionReading(), words: "humour humor bluntness character initiative speak first hush floating orb motion feel animation" },
+    { group: "You", id: "companion", icon: "spark", label: "Companion", reading: () => companionReading(), words: "humour humor bluntness character initiative speak first hush floating orb " },
     { group: "You", id: "accounts", icon: "people", label: "Accounts", reading: () => "", words: "google account oscar own personal label identity" },
     { group: "You", id: "privacy", icon: "brain", label: "Memory and privacy", reading: () => (app.settings?.learn ? `${app.status?.memories ?? 0} kept` : "not learning"), words: "learn forget clear fresh background recall" },
     { group: "You", id: "activity", icon: "tools", label: "Activity", reading: () => (app.tools.calls ? `${app.tools.calls} today` : ""), words: "tool calls log history connectors approvals" },

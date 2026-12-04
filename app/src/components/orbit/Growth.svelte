@@ -3,12 +3,11 @@
   memory, seeded by its id so it never moves when others are added; one inner ring per learned
   pattern. Drag to turn it, hover a trace's node to read its memory, click to open it. Pulses run
   along the traces while OSCAR works; it dims when OSCAR is asleep or offline. The scrubber
-  replays the real dates. Two looks for the owner to pick (options.growth): stage or panel.
+  replays the real dates.
 -->
 <script lang="ts">
   import { app, utc } from "../../lib/state.svelte";
   import type { Memory, YouItem } from "../../lib/types";
-  import { options } from "../../lib/options.svelte";
   import { still } from "../../lib/motion";
   import ViewSwitch from "./ViewSwitch.svelte";
 
@@ -34,7 +33,6 @@
   const day = $derived(scrub ?? span);
   const cutoff = $derived(first + day * DAY);
   const shown = $derived(memories.filter((m) => utc(m.created).getTime() <= cutoff));
-  const lately = $derived([...memories].sort((a, b) => utc(b.created).getTime() - utc(a.created).getTime()).slice(0, 8));
   const date = (t: number) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
   // ── Geometry, seeded per memory ──
@@ -209,7 +207,7 @@
   }
 </script>
 
-<div class="growth {options.growth}">
+<div class="growth">
   <section class="stage" class:dim={app.face === "asleep" || app.face === "offline"} bind:this={host} bind:clientWidth={W} bind:clientHeight={H}>
     <canvas bind:this={canvas} style:width="{W}px" style:height="{H}px" class:point={!!hover} onpointerdown={down} onpointermove={move} onpointerup={up} onpointerleave={() => !drag && (hover = null)} aria-label="OSCAR's growth: {shown.length} memories and {patterns.length} patterns. Drag to turn it."></canvas>
     <div class="top"><h1>Orbit</h1><ViewSwitch /></div>
@@ -229,20 +227,6 @@
       </div>
     {/if}
   </section>
-  {#if options.growth === "panel"}
-    <aside class="lately">
-      <h2>Lately grown</h2>
-      <ul>
-        {#each lately as m (m.id)}
-          <li><button onclick={() => app.openMemory(m.id)} onmouseenter={() => (scrub = null)}><span>{m.text}</span><span class="mono">{date(utc(m.created).getTime())}</span></button></li>
-        {/each}
-      </ul>
-      {#if patterns.length}
-        <h2>Patterns</h2>
-        <ul>{#each patterns as p (p.id)}<li class="pat">{p.text}</li>{/each}</ul>
-      {/if}
-    </aside>
-  {/if}
 </div>
 
 <style>
@@ -262,11 +246,4 @@
   .hud input { flex: 1; max-width: 420px; accent-color: var(--accent-fill); }
   .hud .n { margin-left: auto; }
   .empty { position: absolute; left: 0; right: 0; bottom: 28px; text-align: center; color: var(--ink-3); font-size: 14px; }
-  .lately { width: 320px; flex: none; padding: 22px 20px; border-left: 1px solid var(--rule); overflow: auto; }
-  .lately h2 { margin: 0 0 8px; font-size: 12px; font-weight: 400; color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; }
-  .lately ul { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 1px; }
-  .lately button { display: grid; gap: 2px; width: 100%; padding: 7px 9px; border-radius: 9px; text-align: left; font-size: 13.5px; color: var(--ink); }
-  .lately button:hover { background: var(--hover); }
-  .lately button .mono, .pat { font-size: 11px; color: var(--ink-3); }
-  .pat { padding: 5px 9px; font-size: 13px; color: var(--ink-2); }
 </style>

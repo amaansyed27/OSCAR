@@ -13,7 +13,6 @@
   import { kick, shared } from "./lib/orb";
   import { rise } from "./lib/motion";
   import { bridge } from "./lib/bridge";
-  import Picks from "./components/Picks.svelte";
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
@@ -53,7 +52,6 @@
   </div>
   {/key}
 </div>
-<Picks />
 
 <style>
   .shell { display: flex; height: 100vh; }
