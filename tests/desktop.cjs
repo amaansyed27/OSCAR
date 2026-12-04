@@ -135,16 +135,16 @@ const step = (name) => console.log(`ok - ${name}`);
     await orb.waitForFunction(() => document.documentElement.dataset.face && document.querySelector("svg.orb"), null, { timeout: 10000 });
     const small = await orb.evaluate(() => innerWidth);
     assert.ok(small < 200, "the companion's window is small");
-    // Hover grows the handle into the Archive toolbar: Open, Access, Mic, Voice (not yet), More.
+    // Hover raises four controls on an arc under the Orb; a click steps one to its next state.
     await orb.locator(".companion").hover();
-    for (const name of ["Open OSCAR", /^Access: /, /^Mic: /, "Use voice", "More"]) await orb.getByRole("button", { name }).first().waitFor();
-    // A menu choice sends this act (the native menu itself is clicked by hand; tray.rs tests its ids).
-    await orb.evaluate(() => window.__TAURI__.event.emitTo("main", "oscar:quick", { do: "mic", value: "wake" }));
+    for (const name of ["Open OSCAR", /^Access: /, /^Mic: /, /^Quiet: /]) await orb.getByRole("button", { name }).first().waitFor();
+    await orb.getByRole("button", { name: "Mic: off" }).click();
     await orb.getByRole("button", { name: "Mic: Wake word" }).waitFor();
-    assert.equal((await core("settings")).mic_mode, "wake", "the Orb's choice is OSCAR's setting");
+    assert.equal((await core("settings")).mic_mode, "wake", "the Orb's click is OSCAR's setting");
+    await orb.locator(".name", { hasText: "Wake word" }).waitFor();
     // The tray's ticks follow the same state.
     assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("tray_sync", { mic: "wake", access: "secure", quiet: false, model: "" }).then(() => "ok", (e) => String(e))), "ok");
-    // More's Preferences opens Settings → Companion in OSCAR's window, from wherever it is.
+    // The right-click menu's Preferences opens Settings → Companion in OSCAR's window, from wherever it is.
     await page.locator(".sections button", { hasText: "Appearance" }).first().click();
     await page.locator(".inner h2", { hasText: "Appearance" }).waitFor();
     await orb.evaluate(() => window.__TAURI__.event.emitTo("main", "oscar:quick", { do: "prefs" }));
@@ -155,7 +155,7 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.getByRole("button", { name: "On your desktop" }).click();
     await page.waitForFunction(() => !document.querySelector(".floatchip[aria-pressed='true']"));
     await page.locator(".sections button", { hasText: "Appearance" }).first().click();
-    step("the floating Orb grows its Archive toolbar on hover, takes a mic choice, and More opens its preferences");
+    step("the floating Orb raises its controls on hover, a click steps the mic, and Preferences opens Settings");
 
     await page.getByRole("button", { name: /^Orbit/ }).first().click();
     await page.locator("h1", { hasText: "Orbit" }).first().waitFor();
