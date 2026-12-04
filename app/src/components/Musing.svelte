@@ -17,7 +17,7 @@
 </script>
 
 <p class="musing" role="status" aria-label="Thinking">
-  <Orb state="thinking" size={20} />
+  <Orb face="thinking" size={20} follow={false} />
   {#key word}<span class="word">{word}…</span>{/key}
   {#if seconds >= 3}<span class="secs mono">{seconds}s</span>{/if}
 </p>

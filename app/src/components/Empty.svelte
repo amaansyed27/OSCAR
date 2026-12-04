@@ -19,12 +19,12 @@
 
 <div class="empty">
   {#if app.status && !app.status.configured}
-    <div class="greet"><Orb state={app.orb} size={44} /><h1>Hello{name ? `, ${name}` : ""}. I'm OSCAR.</h1></div>
+    <div class="greet"><Orb size={44} /><h1>Hello{name ? `, ${name}` : ""}. I'm OSCAR.</h1></div>
     <p class="lede">I need one AI provider key to talk. Groq, Google AI Studio, NVIDIA and OpenRouter all give free keys in a minute.</p>
     <button class="primary" onclick={() => (app.page = "settings")}>Add a free key <Icon name="chevron" size={16} /></button>
     <p class="small">Keys stay on this computer, encrypted by Windows. Your memory never leaves it unless you send a message.</p>
   {:else}
-    <div class="greet"><Orb state={app.orb} size={44} /><h1>{greeting}{name ? `, ${name}` : ""}{hour < 5 ? "?" : "."}</h1></div>
+    <div class="greet"><Orb size={44} /><h1>{greeting}{name ? `, ${name}` : ""}{hour < 5 ? "?" : "."}</h1></div>
     <div class="compose">{@render children?.()}</div>
     {#if app.settings && left}
       <p class="model">

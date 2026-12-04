@@ -69,7 +69,7 @@
     <svg class="rings" width={w} height={h} aria-hidden="true">
       {#each rings as rr, i}<circle cx={w / 2} cy={h / 2} r={rr} class:dash={i > 0} />{/each}
     </svg>
-    <div class="centre" style:left="{w / 2}px" style:top="{h / 2}px"><Orb state={app.orb} size={Math.round(r * 0.42)} /></div>
+    <div class="centre" style:left="{w / 2}px" style:top="{h / 2}px"><Orb size={Math.round(r * 0.42)} /></div>
 
     <div class="ring inner" class:held={holds(inner)} style:left="{w / 2}px" style:top="{h / 2}px">
       {#each inner as i, k (i.id)}

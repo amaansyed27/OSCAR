@@ -18,6 +18,10 @@ export interface Bridge {
   openPlace(which: "folder" | "box" | "insides"): Promise<void>;
   /** The side panel's browser, a real webview laid over the panel; null outside the desktop app. */
   browser: PanelBrowser | null;
+  /** The floating Orb: shows or hides its window; returns whether it is up. */
+  floatOrb(on: boolean): Promise<boolean>;
+  /** Sends the Orb's face to the floating Orb, so both move together. */
+  sendFace(face: string): void;
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -81,6 +85,10 @@ async function desktop(): Promise<Bridge> {
       } catch (error) {
         throw new Error(typeof error === "string" ? error : "Could not open it in Explorer.");
       }
+    },
+    floatOrb: (on) => invoke<boolean>("float_orb", { on }).catch(() => false),
+    sendFace(face) {
+      void import("@tauri-apps/api/event").then(({ emitTo }) => emitTo("orb", "oscar:orb", face)).catch(() => {});
     },
     browser: {
       open: (url, at) => invoke<void>("browser_open", { url, ...at }).catch(said("That page couldn't be opened.")),

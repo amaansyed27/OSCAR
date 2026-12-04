@@ -31,8 +31,8 @@ class OrbitData {
   loaded = $state(false);
   view = $state<"map" | "list">(localStorage.getItem("orbit.view") === "list" ? "list" : "map");
 
-  /** Reach (connectors) or Tricks (skills): one switch, the same in both views. */
-  half = $state<"reach" | "tricks">("reach");
+  /** Reach (connectors), Tricks (skills) or Growth (what OSCAR has learned): one switch, the same in both views. */
+  half = $state<"reach" | "tricks" | "growth">("reach");
   /** The skill a dot on the map opened, shown picked in Tricks. */
   trick = $state<string | null>(null);
   openTrick(name: string | null = null) {

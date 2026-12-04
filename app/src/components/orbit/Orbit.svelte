@@ -1,5 +1,5 @@
 <!--
-  Orbit: what OSCAR can reach (connectors) and the tricks it knows (skills).
+  Orbit: what OSCAR can reach (connectors), the tricks it knows (skills) and how it has grown.
   Two views of the same data: the map (default) and the shelves list, which is also the
   keyboard and screen-reader way through it.
 -->
@@ -7,6 +7,7 @@
   import { app } from "../../lib/state.svelte";
   import Shelves from "./Shelves.svelte";
   import Map from "./Map.svelte";
+  import Growth from "./Growth.svelte";
   import { orbit } from "./data.svelte";
 
   $effect(() => {
@@ -22,7 +23,7 @@
 </script>
 
 <div class="orbit">
-  {#if orbit.view === "list"}<Shelves />{:else}<Map />{/if}
+  {#if orbit.half === "growth"}<Growth />{:else if orbit.view === "list"}<Shelves />{:else}<Map />{/if}
 </div>
 
 <style>

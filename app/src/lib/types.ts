@@ -93,6 +93,8 @@ export interface Activity {
 }
 
 export interface ReplyDetails {
+  /** OSCAR spoke first: why, and what it came from. */
+  initiative?: { kind: InitiativeKind; reason: string; source?: number; memory?: number };
   elapsed_ms?: number;
   foreground_requests?: number;
   activity?: Activity[];
@@ -285,6 +287,40 @@ export interface Waterfall {
   name: string;
   models: Fallback[];
 }
+export type InitiativeKind = "done" | "follow-up" | "rhythm";
+/** One item of the "You" view: a memory, a task or a learned pattern, always with its source. */
+export interface YouItem {
+  kind: "memory" | "task" | "pattern";
+  id: string;
+  text: string;
+  source?: number;
+  when?: string;
+  who?: string;
+  count?: number;
+  corrected?: boolean;
+}
+export interface YouView {
+  people: YouItem[];
+  rhythms: YouItem[];
+  worries: YouItem[];
+  followups: YouItem[];
+}
+export interface ImportItem {
+  id: number;
+  path: string;
+  category: string;
+  title: string;
+  text: string;
+  state: "pending" | "kept" | "dropped";
+  memory?: number;
+}
+export interface MemoryImport {
+  id: number;
+  source: string;
+  name: string;
+  created: string;
+  items: ImportItem[];
+}
 export interface Personalization {
   name: string;
   background: string;
@@ -301,6 +337,9 @@ export interface Personalization {
   language?: string;
   /** "more" | "default" | "less" | "off": how readily OSCAR answers with views. */
   visuals?: string;
+  /** OSCAR's character dials, "0".."4"; empty is the default (dry, "2"). */
+  humor?: string;
+  bluntness?: string;
   /** Instructions that apply only when a message is about this area. */
   areas?: { name: string; instructions: string }[];
 }
@@ -617,6 +656,17 @@ export interface Actions {
   usage: [null, ProviderUsage[]];
   refreshUsage: [string, Record<string, any>];
   connections: [null, { connections: Connection[]; googleClient: boolean; signingIn: string | null }];
+  you: [null, YouView];
+  correctPattern: [{ key: string; text: string }, null];
+  forgetPattern: [string, null];
+  hush: [{ kind: InitiativeKind; span: "day" | "week" | "forever" | "off" }, [InitiativeKind, string | null][]];
+  hushes: [null, [InitiativeKind, string | null][]];
+  lookAround: [null, Message | null];
+  importMemories: [{ source: string; name: string; data?: string; text?: string }, MemoryImport];
+  imports: [null, MemoryImport[]];
+  reviewImport: [{ id: number; decisions: { id: number; keep: boolean; text?: string }[] }, MemoryImport];
+  importPrompt: [null, string];
+  setAccount: [{ id: string; role?: "oscar" | "personal" | "other" | ""; label?: string }, { connections: Connection[]; googleClient: boolean; signingIn: string | null }];
   connectAccount: [{ kind: "google" | "mcp"; url?: string; name?: string }, null];
   cancelSignIn: [null, null];
   declineConnect: [number, null];
@@ -770,6 +820,8 @@ export interface Connection {
   kind: "google" | "mcp" | "server";
   label: string;
   who: string;
+  /** Whose it is: OSCAR's own, the owner's personal one, or another of theirs; empty until set. */
+  role?: "oscar" | "personal" | "other" | "";
   state: "connected" | "connecting" | "expired" | "failed" | "off" | "held" | "stopped" | "changed" | "idle";
   reaches: string[];
   trust: string[];

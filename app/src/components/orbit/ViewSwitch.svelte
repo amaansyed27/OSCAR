@@ -1,6 +1,6 @@
 <!--
   Orbit's header controls, the same in both views and in the same place: map or list (icons,
-  named on hover and focus), then Reach or Tricks.
+  named on hover and focus), then Reach, Tricks or Growth.
 -->
 <script lang="ts">
   import Icon from "../Icon.svelte";
@@ -11,9 +11,10 @@
   <button role="radio" aria-checked={orbit.view === "map"} aria-label="Map" data-tip="Map" onclick={() => orbit.setView("map")}><Icon name="orbit" size={15} /></button>
   <button role="radio" aria-checked={orbit.view === "list"} aria-label="List" data-tip="List" onclick={() => orbit.setView("list")}><Icon name="library" size={15} /></button>
 </div>
-<div class="seg" role="radiogroup" aria-label="Reach or Tricks">
+<div class="seg" role="radiogroup" aria-label="Reach, Tricks or Growth">
   <button role="radio" aria-checked={orbit.half === "reach"} onclick={() => (orbit.half = "reach")}>Reach</button>
   <button role="radio" aria-checked={orbit.half === "tricks"} onclick={() => orbit.openTrick()}>Tricks</button>
+  <button role="radio" aria-checked={orbit.half === "growth"} onclick={() => (orbit.half = "growth")}>Growth</button>
 </div>
 
 <style>

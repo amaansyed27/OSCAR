@@ -1,6 +1,7 @@
 //! OSCAR Desktop: a window onto oscar-core. No product logic lives here.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod browser;
+mod float;
 use oscar_core::{action::Action, documents, event::Event, runtime::Runtime};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
@@ -231,7 +232,7 @@ fn autostart(enabled: Option<bool>, app: AppHandle) -> Result<bool, String> {
     launcher.is_enabled().map_err(|e| e.to_string())
 }
 
-fn show(app: &AppHandle) {
+pub(crate) fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -463,6 +464,9 @@ fn main() {
         .on_window_event(|window, event| {
             // With automations on, closing the window keeps OSCAR in the tray so they still run.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
                 let runtime = window.state::<Arc<Runtime>>();
                 if runtime.has_active_automations() {
                     api.prevent_close();
@@ -481,7 +485,9 @@ fn main() {
             browser::browser_open,
             browser::browser_place,
             browser::browser_go,
-            browser::browser_read
+            browser::browser_read,
+            float::float_orb,
+            float::orb_click
         ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")

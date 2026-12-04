@@ -179,7 +179,7 @@
     {#if wide}
       <div class="top">
         <button class="brand" data-place="Home" class:here={atHome()} onclick={() => open(goHome)} title="Home: the main chat" aria-label="OSCAR, home">
-          <Orb state={app.orb} size={28} />
+          <Orb size={28} />
           <span class="wordmark">OSCAR</span>
         </button>
         <button class="tool find" onclick={() => (switching = true)} title="Find a chat, project or place (Ctrl K)" aria-label="Find (Ctrl K)"><Icon name="search" size={16} /></button>
@@ -251,7 +251,7 @@
       </div>
     {:else}
       <!-- Folded: the Orb, the project dots, the places as icons. -->
-      <button class="mini-home" data-place="Home" class:here={atHome()} onclick={goHome} aria-label="OSCAR, the main chat" title="Home"><Orb state={app.orb} size={30} /></button>
+      <button class="mini-home" data-place="Home" class:here={atHome()} onclick={goHome} aria-label="OSCAR, the main chat" title="Home"><Orb size={30} /></button>
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div class="dots" role="group" aria-label="Projects" onkeydown={walk}>
         {#each app.projects.slice(0, 8) as p (p.id)}
