@@ -234,7 +234,7 @@ let settings: Settings = {
   limits: paid ? { day_dollars: 2, month_dollars: 20, day_requests: null, keep_for_chat: 15, at_limit: "free" } : { day_dollars: null, month_dollars: null, day_requests: null, keep_for_chat: 15, at_limit: "free" },
   background_daily_tokens: 60000,
   search_mode: "auto", search_paid_credits: "0", search_provider: "", oscar_sources: "duckduckgo,brave,wikipedia,marginalia,hn,arxiv", searxng_url: "", rich_ui: true, theme: "system", learn: true,
-  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
+  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", mic_mode: "off", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`~\.oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
 };
@@ -356,8 +356,16 @@ const companion: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actions[A][1] 
   },
   correctPattern: () => null,
   forgetPattern: () => null,
-  hush: (h) => (hushed.set(h.kind, h.span === "off" ? null : h.span), [...hushed].filter(([, v]) => v) as never),
-  hushes: () => [...hushed].filter(([, v]) => v) as never,
+  hush: (h) => {
+    const at7 = new Date();
+    at7.setDate(at7.getDate() + 1);
+    at7.setHours(7, 0, 0, 0);
+    const until: Record<string, string | null> = { hour: new Date(Date.now() + 3600e3).toISOString(), tomorrow: at7.toISOString(), day: new Date(Date.now() + 864e5).toISOString(), week: new Date(Date.now() + 7 * 864e5).toISOString(), forever: null };
+    if (h.span === "off") hushed.delete(h.kind);
+    else hushed.set(h.kind, until[h.span] ?? null);
+    return [...hushed] as never;
+  },
+  hushes: () => [...hushed] as never,
   lookAround: () => null,
   importPrompt: () => "List everything you remember about me: facts, preferences, people, projects and routines. One fact per line, in my own terms, with the date you learned it if you know it. Leave out anything you're unsure of.",
   imports: () => imported.filter((i) => i.items.some((x) => x.state === "pending")),
@@ -797,6 +805,9 @@ export function mock(): Bridge {
     browser: null,
     // No second window in a browser preview.
     floatOrb: async () => false,
-    sendFace() {},
+    sendLook() {},
+    onQuick() {},
+    showWindow: async () => {},
+    quit: async () => {},
   };
 }

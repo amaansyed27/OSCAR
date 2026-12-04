@@ -161,6 +161,7 @@ export type OscarEvent =
 
 export type Risk = "read" | "write" | "destructive" | "egress";
 export type PermissionMode = "ask" | "secure" | "full";
+export type MicMode = "wake" | "listen" | "push" | "off";
 export type Transport = { kind: "stdio"; command: string; args: string[]; env: Record<string, string> } | { kind: "http"; url: string };
 export interface McpServer {
   name: string;
@@ -388,6 +389,8 @@ export interface Settings {
   background_providers: string[];
   rotate_keys: boolean;
   permission_mode: PermissionMode;
+  /** How OSCAR listens. Stored now; voice arrives with Slice 13 and opens no microphone before then. */
+  mic_mode: MicMode;
   inputTokens: number;
   /** The local model recall uses to match meaning; empty model = word search only. */
   recall: { model: string; folder: string; megabytes: number; problem: string; memories_indexed: number };
@@ -659,7 +662,7 @@ export interface Actions {
   you: [null, YouView];
   correctPattern: [{ key: string; text: string }, null];
   forgetPattern: [string, null];
-  hush: [{ kind: InitiativeKind; span: "day" | "week" | "forever" | "off" }, [InitiativeKind, string | null][]];
+  hush: [{ kind: InitiativeKind; span: "hour" | "tomorrow" | "day" | "week" | "forever" | "off" }, [InitiativeKind, string | null][]];
   hushes: [null, [InitiativeKind, string | null][]];
   lookAround: [null, Message | null];
   importMemories: [{ source: string; name: string; data?: string; text?: string }, MemoryImport];

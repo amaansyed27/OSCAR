@@ -1,6 +1,7 @@
 // One door to OSCAR. Inside the desktop window it is the Rust core; in a plain browser
 // (development, screenshots) it is a mock that behaves like the core.
 import type { ActionName, Actions, OscarEvent } from "./types";
+import type { Act, Look } from "./quick.svelte";
 
 export interface Bridge {
   call<A extends ActionName>(action: A, arg: Actions[A][0]): Promise<Actions[A][1]>;
@@ -20,8 +21,13 @@ export interface Bridge {
   browser: PanelBrowser | null;
   /** The floating Orb: shows or hides its window; returns whether it is up. */
   floatOrb(on: boolean): Promise<boolean>;
-  /** Sends the Orb's face and theme to the floating Orb, so both look and move together. */
-  sendFace(face: string, theme: string): void;
+  /** Sends the quick controls' state to the floating Orb and the tray, so all three agree. */
+  sendLook(look: Look): void;
+  /** The floating Orb or the tray asked for a quick control; the main window does it. */
+  onQuick(callback: (act: Act) => void): void;
+  /** Brings OSCAR's window forward. */
+  showWindow(): Promise<void>;
+  quit(): Promise<void>;
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -45,11 +51,13 @@ async function desktop(): Promise<Bridge> {
   await listen<OscarEvent>("oscar:event", (e) => callbacks.forEach((c) => c(e.payload)));
   const pages = new Set<(state: PageState) => void>();
   await listen<PageState>("oscar:browser", (e) => pages.forEach((c) => c(e.payload)));
-  // The floating Orb says hello when it opens; it gets the face right away, not on the next change.
+  // The floating Orb says hello when it opens; it gets the state right away, not on the next change.
   const { emitTo } = await import("@tauri-apps/api/event");
-  let look = { face: "idle", theme: "light" };
-  const toOrb = () => void emitTo("orb", "oscar:orb", look).catch(() => {});
+  let look: Look | null = null;
+  const toOrb = () => void (look && emitTo("orb", "oscar:orb", look).catch(() => {}));
   await listen("oscar:orb-hello", toOrb);
+  const quick = new Set<(act: Act) => void>();
+  await listen<Act>("oscar:quick", (e) => quick.forEach((c) => c(e.payload)));
   const said = (fallback: string) => (error: unknown) => {
     throw new Error(typeof error === "string" ? error : fallback);
   };
@@ -91,11 +99,15 @@ async function desktop(): Promise<Bridge> {
         throw new Error(typeof error === "string" ? error : "Could not open it in Explorer.");
       }
     },
-    floatOrb: (on) => invoke<boolean>("float_orb", { on }).catch(() => false),
-    sendFace(face, theme) {
-      look = { face, theme };
+    floatOrb: (on) => invoke<boolean>("float_orb", { on }).catch((e) => (console.error("floating Orb:", e), false)),
+    sendLook(next) {
+      look = next;
       toOrb();
+      void invoke("tray_sync", { mic: next.mic, access: next.access, quiet: next.quiet !== "", model: next.model }).catch(() => {});
     },
+    onQuick: (callback) => void quick.add(callback),
+    showWindow: () => invoke<void>("orb_click"),
+    quit: () => invoke<void>("quit"),
     browser: {
       open: (url, at) => invoke<void>("browser_open", { url, ...at }).catch(said("That page couldn't be opened.")),
       place: (at, shown) => invoke<void>("browser_place", { ...at, shown }).catch(() => {}),

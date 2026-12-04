@@ -544,6 +544,7 @@ pub struct SettingsPatch {
     pub personalization: Option<Personalization>,
     pub rich_ui: Option<bool>,
     pub permission_mode: Option<crate::permission::Mode>,
+    pub mic_mode: Option<String>,
     pub theme: Option<Theme>,
     pub model: Option<String>,
     pub learn: Option<bool>,

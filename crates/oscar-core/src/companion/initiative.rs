@@ -255,6 +255,12 @@ impl Store {
     /// Hushes a kind for a day, a week or for good ("day", "week", "forever"). "off" lifts it.
     pub fn hush(&self, kind: Kind, span: &str, now: DateTime<Utc>) -> Result<()> {
         let until = match span {
+            "hour" => Some(now + Duration::hours(1)),
+            // Until 7 tomorrow morning, the owner's time.
+            "tomorrow" => {
+                let local = now.with_timezone(&chrono::Local).date_naive() + Duration::days(1);
+                local.and_hms_opt(7, 0, 0).and_then(|t| t.and_local_timezone(chrono::Local).earliest()).map(|t| t.with_timezone(&Utc))
+            }
             "day" => Some(now + Duration::days(1)),
             "week" => Some(now + Duration::days(7)),
             "forever" => None,
@@ -262,7 +268,7 @@ impl Store {
                 self.db.execute("DELETE FROM hushes WHERE kind=?", [kind.as_str()])?;
                 return Ok(());
             }
-            _ => return Err(anyhow!("Hush for a day, a week or for good.")),
+            _ => return Err(anyhow!("Hush for an hour, until tomorrow, a day, a week or for good.")),
         };
         self.db.execute(
             "INSERT INTO hushes(kind,until) VALUES(?,?) ON CONFLICT(kind) DO UPDATE SET until=excluded.until",

@@ -122,10 +122,10 @@ const step = (name) => console.log(`ok - ${name}`);
     }
     step("Memories and every Settings section open");
 
-    // The floating Orb: its own transparent window that gets OSCAR's face as soon as it opens.
+    // The floating Orb: its own transparent window, with OSCAR's state as soon as it opens, and
+    // its quick controls (the ring) doing what the main window does.
     await page.locator(".sections button", { hasText: "Companion" }).first().click();
-    const floatSwitch = page.getByRole("switch", { name: "Floating Orb" });
-    await floatSwitch.click();
+    await page.getByRole("button", { name: "Put it on your desktop" }).click();
     let orb;
     for (let i = 0; i < 50 && !orb; i++) {
       orb = page.context().pages().find((p) => p.url().includes("float=orb"));
@@ -133,12 +133,28 @@ const step = (name) => console.log(`ok - ${name}`);
     }
     assert.ok(orb, "the floating Orb's window opens");
     await orb.waitForFunction(() => document.documentElement.dataset.face && document.querySelector("svg.orb"), null, { timeout: 10000 });
-    assert.equal(await floatSwitch.getAttribute("aria-checked"), "true");
+    const small = await orb.evaluate(() => innerWidth);
+    await orb.locator("button.float").click();
+    await orb.getByRole("button", { name: /^Mic: / }).waitFor();
+    assert.ok((await orb.evaluate(() => innerWidth)) > small + 200, "the window grows for the ring");
+    await orb.getByRole("button", { name: /^Mic: / }).click();
+    await orb.getByRole("button", { name: "Wake", exact: true }).click();
+    await orb.getByRole("button", { name: "Mic: Wake word" }).waitFor();
+    assert.equal((await core("settings")).mic_mode, "wake", "the Orb's choice is OSCAR's setting");
+    await orb.getByText("Voice arrives with Voice. Nothing listens yet.").waitFor();
+    await orb.getByRole("button", { name: /^Ask: / }).click();
+    await orb.getByRole("textbox", { name: "Ask OSCAR" }).fill("How long is each chapter?");
+    await orb.keyboard.press("Enter");
+    await orb.locator(".reply", { hasText: /related-work chapter/ }).waitFor({ timeout: 30000 });
+    await orb.screenshot({ path: path.join(shots, "float-orb-ring.png") });
+    await orb.keyboard.press("Escape");
+    await orb.waitForFunction((w) => innerWidth <= w, small, { timeout: 5000 });
     assert.equal(await orb.evaluate(() => window.__TAURI_INTERNALS__.invoke("orb_click").then(() => "ok", (e) => String(e))), "ok");
-    await floatSwitch.click();
-    await page.waitForFunction(() => !document.querySelector('[role="switch"][aria-label="Floating Orb"][aria-checked="true"]'));
+    await core("setSettings", { mic_mode: "off" });
+    await page.getByRole("button", { name: "On your desktop" }).click();
+    await page.waitForFunction(() => !document.querySelector(".floatchip[aria-pressed='true']"));
     await page.locator(".sections button", { hasText: "Appearance" }).first().click();
-    step("the floating Orb opens with OSCAR's face and closes again");
+    step("the floating Orb opens its ring, sets the mic, answers a quick ask, and closes");
 
     await page.getByRole("button", { name: /^Orbit/ }).first().click();
     await page.locator("h1", { hasText: "Orbit" }).first().waitFor();

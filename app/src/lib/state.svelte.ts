@@ -1,7 +1,8 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge, type PanelBrowser } from "./bridge";
 import type { Face } from "./orb";
-import type { Actions, Chat, Project, ProjectsView, Artifact, Storage, Canvas, Activity, AttachmentRef, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import { quietFrom, quietKinds, type Act, type Look } from "./quick.svelte";
+import type { InitiativeKind, Actions, Chat, Project, ProjectsView, Artifact, Storage, Canvas, Activity, AttachmentRef, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "made" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -149,6 +150,67 @@ class App {
     localWrite("oscar.floatOrb", this.floating ? "on" : "");
     return this.floating;
   }
+  /** What speaking first is hushed for: kind → until (null for good). */
+  hushes = $state<[InitiativeKind, string | null][]>([]);
+  async loadHushes() {
+    this.hushes = await this.#api.call("hushes", null).catch(() => this.hushes);
+  }
+  /** The newest row when the owner last asked from the Orb; its reply is shown there. */
+  askedAfter = $state<number | null>(null);
+  /** OSCAR's quick controls as they are now, for the floating Orb, the tray and Settings. */
+  look(shape: string): Look {
+    const s = this.settings;
+    let reply = "";
+    if (this.askedAfter !== null) {
+      const after = this.askedAfter;
+      reply = this.streaming?.text || (this.rows.findLast((r) => r.role === "assistant" && r.id > after)?.content ?? "");
+      // The Orb shows words only: views, code and Markdown marks stay in OSCAR's window.
+      reply = reply
+        .replace(/```[\s\S]*?(```|$)/g, " ")
+        .replace(/[*_`#>]+/g, "")
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+    return {
+      face: this.face,
+      theme: this.theme,
+      mic: s?.mic_mode ?? "off",
+      access: s?.permission_mode ?? "secure",
+      quiet: quietFrom(this.hushes),
+      model: s?.model ?? "",
+      busy: this.busy,
+      reply: reply.length > 320 ? reply.slice(0, 320).trimEnd() + "…" : reply,
+      asking: this.askedAfter !== null && this.busy,
+      shape,
+    };
+  }
+  /** One way to change a quick control, whoever asked: the Orb, the tray or Settings. */
+  async quick(a: Act) {
+    switch (a.do) {
+      case "mic":
+        return this.choose({ mic_mode: a.value });
+      case "access":
+        return this.choose({ permission_mode: a.value });
+      case "model":
+        return this.choose({ model: a.value });
+      case "quiet":
+        for (const kind of quietKinds) this.hushes = await this.#api.call("hush", { kind, span: a.value });
+        return;
+      case "ask":
+        if (!a.value.trim() || this.busy) return;
+        this.askedAfter = Math.max(0, ...this.rows.map((r) => r.id));
+        return this.send(a.value.trim());
+      case "open":
+        return (await bridge).showWindow();
+      case "hide":
+        return void (await this.setFloating(false));
+      case "show":
+        return void (await this.setFloating(true));
+      case "quit":
+        return (await bridge).quit();
+    }
+  }
   /** A reply just landed: the Orb is pleased for a moment. */
   pleased = $state(false);
   #pleasedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -258,6 +320,7 @@ class App {
       this.#api.call("cloudProviders", null).catch(() => []),
     ]);
     Object.assign(this, { settings, status, rows, tasks, models, providers });
+    void this.loadHushes();
     this.arrivedAfter = Math.max(0, ...rows.map((r) => r.id));
     await Promise.all(rows.filter((r) => r.role === "assistant").map((r) => this.loadDetails(r.id)));
     const failed = rows.findLast((r) => r.role === "user" && r.status !== "complete");

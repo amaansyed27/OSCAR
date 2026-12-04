@@ -13,8 +13,9 @@ pub async fn float_orb(on: bool, app: AppHandle) -> Result<bool, String> {
     let existing = app.get_webview_window(LABEL);
     if !on {
         if let Some(w) = existing {
-            w.close().map_err(|e| e.to_string())?;
+            w.destroy().map_err(|e| e.to_string())?;
         }
+        crate::tray::floating(&app);
         return Ok(false);
     }
     if existing.is_some() {
@@ -44,7 +45,35 @@ pub async fn float_orb(on: bool, app: AppHandle) -> Result<bool, String> {
         .focused(false)
         .build()
         .map_err(|e| e.to_string())?;
+    crate::tray::floating(&app);
     Ok(true)
+}
+
+/// Makes room around the Orb for its quick controls (or gives it back), keeping the Orb where
+/// it is on screen and the window inside the work area. `cx, cy` is the Orb's centre in the
+/// window now; returns its centre in the resized window. Sizes are logical pixels.
+#[tauri::command]
+pub async fn orb_room(w: f64, h: f64, cx: f64, cy: f64, app: AppHandle) -> Result<(f64, f64), String> {
+    let win = app.get_webview_window(LABEL).ok_or("The floating Orb is not up.")?;
+    let scale = win.scale_factor().map_err(|e| e.to_string())?;
+    let at = win.outer_position().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
+    let (ox, oy) = (at.x + cx, at.y + cy);
+    win.set_size(tauri::LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
+    // Windows keeps a minimum width; place the window by the size it really took.
+    let real = win.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
+    let (mut x, mut y) = (ox - real.width / 2.0, oy - real.height / 2.0);
+    if let Some(m) = win.current_monitor().ok().flatten() {
+        let area = m.work_area();
+        let (ax, ay) = (area.position.x as f64 / scale, area.position.y as f64 / scale);
+        let (aw, ah) = (area.size.width as f64 / scale, area.size.height as f64 / scale);
+        x = x.clamp(ax, (ax + aw - real.width).max(ax));
+        y = y.clamp(ay, (ay + ah - real.height).max(ay));
+    }
+    win.set_position(tauri::LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    if w > SIZE {
+        let _ = win.set_focus();
+    }
+    Ok((ox - x, oy - y))
 }
 
 /// The floating Orb was clicked: OSCAR comes forward.

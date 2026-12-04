@@ -2,14 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod browser;
 mod float;
+mod tray;
 use oscar_core::{action::Action, documents, event::Event, runtime::Runtime};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager,
-};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
 /// Started by Windows at sign-in: stay in the tray until the owner opens the window.
@@ -271,43 +268,6 @@ fn toast(app: &AppHandle, title: String, body: String, automation: i64, run: i64
 #[cfg(not(windows))]
 fn toast(_: &AppHandle, _: String, _: String, _: i64, _: i64) {}
 
-fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open OSCAR", true, None::<&str>)?;
-    let automations = MenuItem::with_id(app, "automations", "Automations", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit OSCAR", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &automations, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("oscar")
-        .tooltip("OSCAR · automations run while OSCAR is running")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show(app),
-            "automations" => {
-                show(app);
-                let _ = app.emit(
-                    "oscar:event",
-                    json!({"type": "open-run", "automation": 0, "run": 0}),
-                );
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::DoubleClick {
-                button: MouseButton::Left,
-                ..
-            } = event
-            {
-                show(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-    Ok(())
-}
-
 /// Local configuration sits beside the checkout in development and the executable after install.
 fn configuration_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("OSCAR_CONFIG_DIR") {
@@ -440,7 +400,7 @@ fn main() {
                 }
                 let _ = handle.emit("oscar:event", event);
             })?;
-            tray(app)?;
+            tray::build(app)?;
             // The window starts hidden (tauri.conf), so a sign-in start never flashes it.
             if !std::env::args().any(|a| a == BACKGROUND) {
                 if let Some(w) = app.get_webview_window("main") {
@@ -487,7 +447,10 @@ fn main() {
             browser::browser_go,
             browser::browser_read,
             float::float_orb,
-            float::orb_click
+            float::orb_click,
+            float::orb_room,
+            tray::tray_sync,
+            tray::quit
         ])
         .build(tauri::generate_context!())
         .expect("OSCAR could not open. Your local data has not been reset.")

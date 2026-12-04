@@ -13,18 +13,23 @@
   import { kick, shared } from "./lib/orb";
   import { rise } from "./lib/motion";
   import { bridge } from "./lib/bridge";
+  import { options } from "./lib/options.svelte";
+  import Picks from "./components/Picks.svelte";
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
   });
-  // One face for every Orb: this window's, and the floating Orb's window.
+  // One face for every Orb in this window.
   $effect(() => {
-    const face = app.face;
-    const theme = app.theme;
-    shared.set(face);
+    shared.set(app.face);
     kick();
-    void bridge.then((b) => b.sendFace(face, theme));
   });
+  // The floating Orb and the tray show the same state, and ask this window to change it.
+  $effect(() => {
+    const look = app.look(options.orb);
+    void bridge.then((b) => b.sendLook(look));
+  });
+  void bridge.then((b) => b.onQuick((a) => void app.quick(a).catch((e) => (app.notice = { kind: "error", text: (e as Error).message }))));
   // The floating Orb comes back as the owner left it.
   $effect(() => {
     if (app.floating) void bridge.then((b) => b.floatOrb(true));
@@ -53,6 +58,7 @@
   </div>
   {/key}
 </div>
+<Picks />
 
 <style>
   .shell { display: flex; height: 100vh; }

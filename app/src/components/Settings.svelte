@@ -33,7 +33,7 @@
   const sections: { id: Section; label: string; reading: () => string; group: string; icon: IconName; words: string }[] = [
     { group: "You", id: "you", icon: "user", label: "About you", reading: () => app.settings?.personalization.name || "", words: "name background projects profile instructions" },
     { group: "You", id: "style", icon: "wand", label: "Style", reading: () => STYLES[app.settings?.personalization.style ?? ""] ?? "Natural", words: "tone personality warmth emoji length" },
-    { group: "You", id: "companion", icon: "spark", label: "Companion", reading: () => companionReading(), words: "humour humor bluntness character initiative speak first hush floating orb" },
+    { group: "You", id: "companion", icon: "spark", label: "Companion", reading: () => companionReading(), words: "humour humor bluntness character initiative speak first hush quiet floating orb mic voice wake listening push to talk access" },
     { group: "You", id: "privacy", icon: "brain", label: "Memory and privacy", reading: () => (app.settings?.learn ? `${app.status?.memories ?? 0} kept` : "not learning"), words: "learn forget clear fresh background recall" },
     { group: "You", id: "activity", icon: "tools", label: "Activity", reading: () => (app.tools.calls ? `${app.tools.calls} today` : ""), words: "tool calls log history connectors approvals" },
     { group: "Thinking", id: "providers", icon: "key", label: "Providers and keys", reading: () => (keys ? `${keys} ${keys === 1 ? "key" : "keys"}` : "none yet"), words: "api key add provider rotation local" },
