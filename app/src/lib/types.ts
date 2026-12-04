@@ -854,7 +854,7 @@ export interface RegistryHit {
   package: { kind: string; id: string; version: string } | null;
   tested: boolean;
 }
-export interface GoogleAccount { id: string; label: string; who: string; scopes: string[]; servers: string[]; connected: string; expires: string | null; state: string }
+export interface GoogleAccount { id: string; label: string; who: string; /** Whose it is; empty until the owner says. */ role?: "oscar" | "personal" | "other" | ""; scopes: string[]; servers: string[]; connected: string; expires: string | null; state: string }
 export interface GoogleApps {
   /** OSCAR's OAuth client is on this machine. */
   ready: boolean;

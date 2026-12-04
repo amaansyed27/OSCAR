@@ -116,7 +116,7 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.locator(".memories h1").waitFor();
     await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
     // Connectors and skills live in Orbit; Appearance last, for the theme step below.
-    for (const title of ["About you", "Style", "Companion", "Accounts", "Memory and privacy", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
+    for (const title of ["About you", "Style", "Companion", "Memory and privacy", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
       await page.locator(".sections button", { hasText: title }).first().click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }

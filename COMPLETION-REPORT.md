@@ -43,7 +43,7 @@ Commits: `c3588a6` (core), `c468148` (UI), then the picks and this report.
 | **Floating Orb:** second Tauri window, transparent, always on top, draggable, Settings → Companion; same face via an event; click brings OSCAR forward | Builds; NOT VERIFIED (needs the desktop app) |
 | **You view** (Memories → You): people, rhythms, worries, follow-ups; each opens with its source message, Correct and Forget | FIXTURE-TESTED (core) · seen in browser preview, both themes |
 | **Bring memories** (Memories → Bring memories): Claude export (ZIP of Markdown, Markdown, JSON or the "[date] - fact" text Claude's help article gives); ChatGPT, Gemini and others get a prompt to paste; every fact reviewed (tick, edit) before it's kept; stored source-linked | FIXTURE-TESTED (core) · seen in browser preview; real Claude export file NOT VERIFIED |
-| **Accounts** (Settings → Accounts): OSCAR's own / Yours (one) / Your others; editable labels kept across sign-ins | FIXTURE-TESTED (core); UI only seen empty in the preview |
+| **Accounts** (Orbit → Google → Accounts, where accounts already live; a Settings "Accounts" page was retired in Slice 06 and its test guards that): each account is OSCAR / Mine (one) / Other, with a label you can edit, kept across sign-ins | FIXTURE-TESTED (core, 15/15 with companion); UI NOT VERIFIED with a real Google sign-in |
 | **Pattern learning:** your usual day, late nights, busiest weekdays, how often you talk; from your own messages over 60 days (needs 20 messages over 5 days); correct or forget; a corrected one is never overwritten | FIXTURE-TESTED |
 | **Growth** (Orbit → Growth): B · Circuit on real data, one trace per memory (seeded by id, so old traces never move), one inner ring per pattern; drag to turn; hover a node to read the memory, click to open it; pulses while OSCAR works; dims asleep/offline; scrubber replays real dates; its own tokens per theme | Seen in browser preview, both themes; hover/click/scrubber checked by script |
 | **Motion module** (`app/src/lib/motion.ts`): tokens, a spring, rise/slide/pop/fold, press; messages and pages rise in, switches and buttons press; 0 ms under reduced motion | Seen in browser preview |
@@ -186,7 +186,7 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: the owner's real home paths; `find` on a big tree; the rest of `desktop-work` on Quiet (hit the free Groq limit).
 
 ## Run after merge (NOT VERIFIED, per "test only what changed")
-- **09 + 10, waiting for the owner** (OSCAR must be closed): `npm run build:dev`, then `npm run test:desktop` (now also opens Companion, Accounts and Growth) and `node tests/desktop-tools-ui.cjs` (the Orbit switch is now "Reach, Tricks or Growth"). The full `cargo test -p oscar-core`.
+- **09 + 10 desktop suites ran 2026-12-04 (owner's OSCAR closed, isolated data):** `npm run test:desktop` **9/9** (opens Settings → Companion and Orbit → Growth in the real app); `tests/desktop-tools-ui.cjs` **17/17**, after one fix (first run failed "no retired sections": the new Settings → Accounts page; moved into Orbit). Still not run: the full `cargo test -p oscar-core`.
 - **09 + 10 in the real app, by hand:** the floating Orb (on, drag, click, same face), the Orb faces, an initiative on real data, Accounts with a real Google sign-in, a real Claude memory export.
 - 09 + 10 ran: the 6 companion tests, 12 unit tests, and continuity, memory_truth, accounts, actions and projects (82/82). No live provider calls this run.
 - This run: ran `thinking_generic`, `relays`, `reasoning_levels`, `custom_endpoints`, `platform`, `model_checks`, `model_fixes`, `memory_truth`, `fallback`, `actions`, `continuity` and the core lib tests (all pass). Not run: the full core suite, `npm run test:desktop`, `desktop-custom-endpoint.cjs`.
@@ -235,6 +235,7 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 
 ## Try first
 
+- **Orbit → Google:** mark each account OSCAR, Mine or Other, and name it.
 - **Settings → Companion:** move Humour and Bluntness and watch the sample; switch on the floating Orb, drag it, click it.
 - **Memories → You:** click a person, a rhythm, then Correct or Forget it.
 - **Memories → Bring memories:** pick ChatGPT, copy the prompt, paste its answer, untick one, Keep.

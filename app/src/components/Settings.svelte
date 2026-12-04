@@ -18,10 +18,9 @@
   import StartAtLogin from "./settings/StartAtLogin.svelte";
   import Storage from "./settings/Storage.svelte";
   import Companion from "./settings/Companion.svelte";
-  import Accounts from "./settings/Accounts.svelte";
   import type { IconName } from "./Icon.svelte";
 
-  type Section = "providers" | "models" | "waterfalls" | "search" | "usage" | "privacy" | "you" | "style" | "companion" | "accounts" | "appearance" | "activity" | "login" | "storage";
+  type Section = "providers" | "models" | "waterfalls" | "search" | "usage" | "privacy" | "you" | "style" | "companion" | "appearance" | "activity" | "login" | "storage";
   const keys = $derived(app.providers.filter((p) => p.kind !== "search").reduce((n, p) => n + p.credentials.filter((c) => c.enabled).length, 0));
   const checked = $derived(app.models.filter((m) => m.verified && m.enabled).length);
   const STYLES: Record<string, string> = { "": "Natural", friendly: "Friendly", professional: "Professional", candid: "Candid", efficient: "Efficient", quirky: "Quirky", cynical: "Cynical" };
@@ -34,8 +33,7 @@
   const sections: { id: Section; label: string; reading: () => string; group: string; icon: IconName; words: string }[] = [
     { group: "You", id: "you", icon: "user", label: "About you", reading: () => app.settings?.personalization.name || "", words: "name background projects profile instructions" },
     { group: "You", id: "style", icon: "wand", label: "Style", reading: () => STYLES[app.settings?.personalization.style ?? ""] ?? "Natural", words: "tone personality warmth emoji length" },
-    { group: "You", id: "companion", icon: "spark", label: "Companion", reading: () => companionReading(), words: "humour humor bluntness character initiative speak first hush floating orb " },
-    { group: "You", id: "accounts", icon: "people", label: "Accounts", reading: () => "", words: "google account oscar own personal label identity" },
+    { group: "You", id: "companion", icon: "spark", label: "Companion", reading: () => companionReading(), words: "humour humor bluntness character initiative speak first hush floating orb" },
     { group: "You", id: "privacy", icon: "brain", label: "Memory and privacy", reading: () => (app.settings?.learn ? `${app.status?.memories ?? 0} kept` : "not learning"), words: "learn forget clear fresh background recall" },
     { group: "You", id: "activity", icon: "tools", label: "Activity", reading: () => (app.tools.calls ? `${app.tools.calls} today` : ""), words: "tool calls log history connectors approvals" },
     { group: "Thinking", id: "providers", icon: "key", label: "Providers and keys", reading: () => (keys ? `${keys} ${keys === 1 ? "key" : "keys"}` : "none yet"), words: "api key add provider rotation local" },
@@ -73,7 +71,6 @@
     {:else if section === "you"}<You />
     {:else if section === "style"}<Style />
     {:else if section === "companion"}<Companion />
-    {:else if section === "accounts"}<Accounts />
     {:else if section === "activity"}<Activity />
     {:else if section === "login"}<StartAtLogin />
     {:else if section === "storage"}<Storage />

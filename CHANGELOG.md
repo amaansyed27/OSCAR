@@ -326,6 +326,7 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - OSCAR speaks first: at most once a day, never mid-task, always says why, hush per kind; follow-ups, rhythm check-ins, work that needs you.
 - 15 Orb faces from real state, with spring motion; a floating desktop Orb window.
 - Memories → You (people, rhythm, worries, what's coming up) and Bring memories (Claude export or a prompt for other assistants, reviewed before keeping).
-- Learned patterns of your day; Settings → Accounts groups accounts as OSCAR's, yours and your others, with labels.
+- Learned patterns of your day; in Orbit → Google each account is OSCAR's, yours or another of yours, with a label you can edit.
 - Orbit → Growth: the Circuit hologram on real memories (drag, hover, click, pulses, replay by date).
 - One calm motion module for arrivals, panels, presses and switches. Picks (line, portrait, stage, calm) made by the planner for the owner.
+- Desktop suites: test:desktop 9/9, tools-ui 17/17 (the Accounts section moved from Settings into Orbit → Google after tools-ui caught a retired section coming back).
