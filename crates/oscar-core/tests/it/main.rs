@@ -7,6 +7,7 @@ mod accounts;
 mod actions;
 mod automations;
 mod automations_describe;
+mod companion;
 mod continuity;
 mod custom_endpoints;
 mod fallback;

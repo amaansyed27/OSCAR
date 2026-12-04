@@ -5,6 +5,7 @@ pub mod action;
 pub mod automations;
 mod background;
 pub mod catalog;
+pub mod companion;
 mod compact;
 pub mod connections;
 pub mod context;

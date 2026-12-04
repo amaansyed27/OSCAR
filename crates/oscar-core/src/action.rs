@@ -171,6 +171,30 @@ pub enum Action {
     #[serde(deserialize_with = "or_default")]
     CheckModels(CheckModels),
 
+    // Companion (Slices 09 and 10)
+    /// The owner as OSCAR knows them: people, rhythms, worries, follow-ups.
+    You,
+    /// The owner's words replace a learned pattern.
+    CorrectPattern(CorrectPattern),
+    /// Forgets a learned pattern for good.
+    ForgetPattern(String),
+    /// Hushes one kind of initiative for a day, a week or for good ("off" lifts it).
+    Hush(Hush),
+    /// What is hushed now.
+    Hushes,
+    /// Looks once for something worth saying now (OSCAR also looks every minute).
+    LookAround,
+    /// Reads a memory export or pasted answer for review; nothing is kept yet.
+    ImportMemories(ImportMemories),
+    /// Imports with facts still to review.
+    Imports,
+    /// Keeps or drops reviewed facts; kept ones become source-linked memories.
+    ReviewImport(ReviewImport),
+    /// The prompt to paste into another assistant.
+    ImportPrompt,
+    /// Whose an account is ("oscar", "personal", "other") and the owner's label for it.
+    SetAccount(SetAccount),
+
     // Connections and tool permissions
     McpServers,
     /// The tested connectors and whether this computer can run them.
@@ -423,6 +447,42 @@ pub struct MemoryQuery {
 }
 
 /// Correct an existing memory (`id`) or keep a statement from history (`source`).
+#[derive(Debug, Deserialize)]
+pub struct CorrectPattern {
+    pub key: String,
+    pub text: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct Hush {
+    pub kind: String,
+    /// "day", "week", "forever" or "off".
+    pub span: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct ImportMemories {
+    /// "claude", "chatgpt", "gemini" or another assistant's name.
+    pub source: String,
+    pub name: String,
+    /// A file, base64; or pasted text.
+    #[serde(default)]
+    pub data: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+#[derive(Debug, Deserialize)]
+pub struct ReviewImport {
+    pub id: i64,
+    pub decisions: Vec<crate::companion::import::Decision>,
+}
+#[derive(Debug, Deserialize)]
+pub struct SetAccount {
+    pub id: String,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct EditMemory {

@@ -57,6 +57,9 @@ pub struct Connection {
     pub tools: Vec<String>,
     pub expires: Option<String>,
     pub problem: String,
+    /// Whose account it is (Slice 09): "oscar" (OSCAR's own), "personal" (the owner's
+    /// personal one) or "other" (the owner's other accounts). Empty until the owner says.
+    pub role: String,
     /// The latest calls through it, already redacted.
     pub activity: Vec<ToolCallRecord>,
 }
@@ -165,6 +168,34 @@ impl Store {
             .execute("UPDATE accounts SET state=?2 WHERE id=?1", params![id, state])?;
         Ok(())
     }
+    /// Whose an account is, and the owner's own name for it. A new sign-in never resets them.
+    pub fn set_account_identity(&self, id: &str, role: Option<&str>, label: Option<&str>) -> Result<()> {
+        if let Some(role) = role {
+            if !["oscar", "personal", "other", ""].contains(&role) {
+                return Err(anyhow!("An account is OSCAR's, your personal one, or another of yours."));
+            }
+            // One personal account: choosing a new one moves the old one to the others.
+            if role == "personal" {
+                self.db.execute("UPDATE accounts SET role='other' WHERE role='personal' AND id!=?", [id])?;
+            }
+            self.db.execute("UPDATE accounts SET role=?2 WHERE id=?1", params![id, role])?;
+        }
+        if let Some(label) = label {
+            let label = label.trim();
+            if label.chars().count() > 40 {
+                return Err(anyhow!("Keep the label under 40 characters."));
+            }
+            self.db.execute("UPDATE accounts SET own_label=?2 WHERE id=?1", params![id, label])?;
+        }
+        Ok(())
+    }
+    /// id → (role, the owner's label).
+    pub fn account_identities(&self) -> Result<std::collections::HashMap<String, (String, String)>> {
+        Ok(self
+            .rows("SELECT id,role,own_label FROM accounts", [], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?))))?
+            .into_iter()
+            .collect())
+    }
     pub fn remove_account(&self, id: &str) -> Result<()> {
         self.db.execute("DELETE FROM accounts WHERE id=?", [id])?;
         Ok(())
@@ -219,11 +250,16 @@ pub fn connections(
             activity: store.activity_for(&servers, 5)?,
             servers,
             expires: None,
+            role: String::new(),
         })
     };
     let mut out = vec![];
+    let identities = store.account_identities()?;
     for a in &accounts {
-        let mut c = view(&a.id, &a.kind, &a.label, a.servers.clone())?;
+        let (role, own) = identities.get(&a.id).cloned().unwrap_or_default();
+        let label = if own.is_empty() { a.label.clone() } else { own };
+        let mut c = view(&a.id, &a.kind, &label, a.servers.clone())?;
+        c.role = role;
         c.who = a.who.clone();
         c.reaches = a.scopes.iter().map(|s| scope_words(s)).filter(|w| w != "Your name and email").fold(vec![], |mut v, w| { if !v.contains(&w) { v.push(w) } v });
         c.expires = a.expires.clone();

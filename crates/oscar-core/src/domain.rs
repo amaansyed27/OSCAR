@@ -148,8 +148,12 @@ pub struct Personalization {
     pub warmth: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub enthusiasm: String,
+    /// OSCAR's humour dial, "0" (none) to "4" (playful); empty is the default, dry ("2").
     #[serde(skip_serializing_if = "String::is_empty")]
     pub humor: String,
+    /// How bluntly OSCAR says hard things, "0" (gentle) to "4" (blunt); empty is "2".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub bluntness: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub expressiveness: String,
     #[serde(skip_serializing_if = "String::is_empty")]

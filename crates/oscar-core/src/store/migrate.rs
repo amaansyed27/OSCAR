@@ -40,6 +40,9 @@ impl Store {
         self.add_column("messages", "chat", "INTEGER NOT NULL DEFAULT 0")?;
         self.db.execute_batch("CREATE INDEX IF NOT EXISTS message_chat ON messages(chat,id)")?;
         self.add_column("automations", "project", "INTEGER")?;
+        // Slice 09: whose an account is, and the owner's own label for it.
+        self.add_column("accounts", "role", "TEXT NOT NULL DEFAULT ''")?;
+        self.add_column("accounts", "own_label", "TEXT NOT NULL DEFAULT ''")?;
         self.fold_fallbacks()?;
         if version < VERSION {
             self.transaction(|| {

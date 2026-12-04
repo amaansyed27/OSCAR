@@ -79,3 +79,12 @@ CREATE INDEX IF NOT EXISTS work_touched_chat ON work_touched(chat, id);
 CREATE TABLE IF NOT EXISTS turn_traces(id INTEGER PRIMARY KEY, user INTEGER NOT NULL, reply INTEGER, at INTEGER NOT NULL, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS turn_trace_user ON turn_traces(user);
 CREATE INDEX IF NOT EXISTS turn_trace_reply ON turn_traces(reply);
+
+-- Slice 09: what OSCAR said on its own (each key once), and the kinds the owner hushed.
+CREATE TABLE IF NOT EXISTS initiatives(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL UNIQUE, reason TEXT NOT NULL, text TEXT NOT NULL, source INTEGER, memory INTEGER, message INTEGER, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE TABLE IF NOT EXISTS hushes(kind TEXT PRIMARY KEY, until TEXT);
+-- Slice 09: memories brought from other assistants, reviewed before any is kept.
+CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, source TEXT NOT NULL, name TEXT NOT NULL, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE TABLE IF NOT EXISTS import_items(id INTEGER PRIMARY KEY, import INTEGER NOT NULL REFERENCES imports(id), path TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', memory INTEGER);
+-- Slice 10: rhythms learned from when the owner talks. Evidence is message ids.
+CREATE TABLE IF NOT EXISTS patterns(key TEXT PRIMARY KEY, learned TEXT NOT NULL DEFAULT '', correction TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '[]', count INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'learned', updated TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
