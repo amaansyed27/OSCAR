@@ -71,7 +71,7 @@
     const on = !app.floating;
     if (!(await app.setFloating(on)) && on) floatProblem = "The floating Orb is only in the desktop app.";
   }
-  const look = $derived(app.look(options.orb));
+  const look = $derived(app.look(""));
   const act = (a: Parameters<typeof app.quick>[0]) => void app.quick(a);
   const ringParts = ["mic", "access", "quiet"] as const;
 </script>

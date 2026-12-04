@@ -13,7 +13,6 @@
   import { kick, shared } from "./lib/orb";
   import { rise } from "./lib/motion";
   import { bridge } from "./lib/bridge";
-  import { options } from "./lib/options.svelte";
   import Picks from "./components/Picks.svelte";
 
   $effect(() => {
@@ -26,7 +25,7 @@
   });
   // The floating Orb and the tray show the same state, and ask this window to change it.
   $effect(() => {
-    const look = app.look(options.orb);
+    const look = app.look("");
     void bridge.then((b) => b.sendLook(look));
   });
   void bridge.then((b) => b.onQuick((a) => void app.quick(a).catch((e) => (app.notice = { kind: "error", text: (e as Error).message }))));

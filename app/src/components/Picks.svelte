@@ -1,6 +1,6 @@
 <!--
-  The owner's live picks: a small bar to switch between the options still open (the floating
-  Orb's quick controls and Settings → Companion). On the right edge, half way up: clear of the
+  The owner's live picks: a small bar to switch between the options still open (Settings →
+  Companion). On the right edge, half way up: clear of the
   floating Orb's corner, headers and side lists. Removed once the owner has picked.
 -->
 <script lang="ts">
@@ -10,7 +10,6 @@
   let open = $state(true);
   const toCompanion = () => ((app.settingsSection = "companion"), (app.page = "settings"));
   const ROWS = [
-    { key: "orb", label: "Floating Orb", values: ["ring", "card"], go: () => void app.setFloating(true) },
     { key: "companion", label: "Companion", values: ["pad", "ring"], go: toCompanion },
   ] as const;
 </script>

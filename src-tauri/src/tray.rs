@@ -83,19 +83,24 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The choices of one control, for the tray and the floating Orb's menus.
+pub fn choices(kind: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    match kind {
+        "mic" => Some(&MIC),
+        "access" => Some(&ACCESS),
+        "quiet" => Some(&QUIET),
+        "model" => Some(&AUTO),
+        _ => None,
+    }
+}
+
 /// What a tray item asks the main window to do, as the floating Orb would ask it.
-fn act_for(id: &str, floating: bool) -> Option<serde_json::Value> {
+pub fn act_for(id: &str, floating: bool) -> Option<serde_json::Value> {
     if id == "floating" {
         return Some(json!({ "do": if floating { "hide" } else { "show" } }));
     }
     let (group, value) = id.split_once(':')?;
-    let known: &[(&str, &str)] = match group {
-        "mic" => &MIC,
-        "access" => &ACCESS,
-        "quiet" => &QUIET,
-        "model" => &AUTO,
-        _ => return None,
-    };
+    let known = choices(group)?;
     known.iter().any(|(v, _)| *v == value).then(|| json!({ "do": group, "value": value }))
 }
 

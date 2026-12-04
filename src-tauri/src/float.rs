@@ -2,12 +2,14 @@
 //! anywhere. It shows the same face as the Orb in OSCAR's window (the main window sends it
 //! every change) and a click brings OSCAR forward. It never talks to the core.
 use tauri::{
-    menu::{Menu, MenuEvent, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder,
 };
 
 pub const LABEL: &str = "orb";
-const SIZE: f64 = 84.0;
+/// The companion's window (the Archive companion's size): the Orb, and its toolbar under it.
+const W: f64 = 148.0;
+const H: f64 = 164.0;
 
 /// Shows or hides the floating Orb. Returns whether it is up. Async on purpose: building a
 /// window inside a synchronous command deadlocks the WebView on Windows.
@@ -32,12 +34,12 @@ pub async fn float_orb(on: bool, app: AppHandle) -> Result<bool, String> {
             let scale = m.scale_factor();
             let size = m.work_area().size.to_logical::<f64>(scale);
             let at = m.work_area().position.to_logical::<f64>(scale);
-            (at.x + size.width - SIZE - 28.0, at.y + size.height - SIZE - 28.0)
+            (at.x + size.width - W - 20.0, at.y + size.height - H - 12.0)
         })
         .unwrap_or((1200.0, 700.0));
     WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html?float=orb".into()))
         .title("OSCAR")
-        .inner_size(SIZE, SIZE)
+        .inner_size(W, H)
         .position(x, y)
         .resizable(false)
         .decorations(false)
@@ -73,7 +75,7 @@ pub async fn orb_room(w: f64, h: f64, cx: f64, cy: f64, app: AppHandle) -> Resul
         y = y.clamp(ay, (ay + ah - real.height).max(ay));
     }
     win.set_position(tauri::LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
-    if w > SIZE {
+    if w > W || h > H {
         let _ = win.set_focus();
     }
     Ok((ox - x, oy - y))
@@ -95,8 +97,36 @@ pub async fn orb_menu(app: AppHandle) -> Result<(), String> {
     win.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
-/// The right-click menu's choices. Hiding goes through the main window, which remembers it.
+/// A toolbar button's choices (mic, access or quiet) as a native menu at the button, ticked
+/// at what is true now. Choosing goes to the main window like a tray choice.
+#[tauri::command]
+pub async fn orb_choices(kind: String, now: String, title: String, app: AppHandle) -> Result<(), String> {
+    let win = app.get_webview_window(LABEL).ok_or("The floating Orb is not up.")?;
+    let e = |e: tauri::Error| e.to_string();
+    let menu = Menu::new(&app).map_err(e)?;
+    // What is true now, in words, as the menu's first line.
+    menu.append(&MenuItem::new(&app, title, false, None::<&str>).map_err(e)?).map_err(e)?;
+    menu.append(&PredefinedMenuItem::separator(&app).map_err(e)?).map_err(e)?;
+    for (id, label) in crate::tray::choices(&kind).ok_or("No such control.")? {
+        let item = CheckMenuItem::with_id(&app, format!("orb-set:{kind}:{id}"), *label, true, *id == now, None::<&str>).map_err(e)?;
+        menu.append(&item).map_err(e)?;
+    }
+    if kind == "mic" {
+        menu.append(&PredefinedMenuItem::separator(&app).map_err(e)?).map_err(e)?;
+        menu.append(&MenuItem::new(&app, "Voice arrives with Voice. Nothing listens yet.", false, None::<&str>).map_err(e)?).map_err(e)?;
+    }
+    win.popup_menu(&menu).map_err(e)
+}
+
+/// The right-click menu's and the toolbar menus' choices; all of them go through the main
+/// window, which owns the settings and remembers the Orb.
 pub fn menu_event(app: &AppHandle, event: &MenuEvent) {
+    if let Some(id) = event.id.as_ref().strip_prefix("orb-set:") {
+        if let Some(act) = crate::tray::act_for(id, true) {
+            let _ = app.emit_to("main", "oscar:quick", act);
+        }
+        return;
+    }
     match event.id.as_ref() {
         "orb:open" => crate::show(app),
         "orb:hide" => {

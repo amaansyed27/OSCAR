@@ -451,6 +451,7 @@ fn main() {
             float::orb_click,
             float::orb_room,
             float::orb_menu,
+            float::orb_choices,
             tray::tray_sync,
             tray::quit
         ])
