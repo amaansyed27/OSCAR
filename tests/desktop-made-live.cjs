@@ -2,7 +2,7 @@
 // PDF and DOCX, and a LaTeX PDF, then for one change to a slide. Nothing names a tool; the
 // model has to pick the wizards itself. Real OSCAR Box, isolated data folder, throttled (a few
 // free requests each). Replies and the panel are shot in both themes to
-// .oscar/evidence/slice07/made-live/. OSCAR_MODEL picks the model (default: Groq gpt-oss-120b).
+// .oscar/evidence/slice07/made-live/. OSCAR_MODEL pins the model (default: the free chain in live-model.cjs).
 // Usage: npm run ui:build && cargo build -p oscar-desktop && node tests/desktop-made-live.cjs
 const desktop = require("./desktop-driver.cjs");
 const fs = require("node:fs");
@@ -11,7 +11,8 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const data = path.join(root, ".oscar", `made-live-${Date.now()}`);
 const out = path.join(root, ".oscar", "evidence", "slice07", "made-live");
-const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
+const { liveModel } = require("./live-model.cjs");
+let model;
 const only = (process.env.ONLY || "").split(",").filter(Boolean);
 fs.mkdirSync(out, { recursive: true });
 
@@ -78,8 +79,8 @@ const log = (line) => (console.log(line), report.push(line));
   try {
     await page.setViewportSize({ width: 1280, height: 720 }).catch(() => {});
     await page.locator(".conversation").waitFor({ timeout: 20000 });
-    await core("credentialAction", { id: "environment", free_account: true });
-    await core("setSettings", { model, search_mode: "off", background_models: false, theme: "light", permission_mode: "secure" });
+    model = await liveModel(core);
+    await core("setSettings", { search_mode: "off", background_models: false, theme: "light", permission_mode: "secure" });
     await page.reload();
     await page.locator(".conversation").waitFor();
     log(`model: ${model}`);

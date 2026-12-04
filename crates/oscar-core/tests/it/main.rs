@@ -14,6 +14,7 @@ mod fallback;
 mod filing;
 mod harness;
 mod live_box;
+mod live_chain;
 mod live_connectors;
 mod live_google;
 mod live_memory;

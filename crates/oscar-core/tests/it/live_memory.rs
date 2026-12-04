@@ -14,18 +14,10 @@ async fn live() -> (tempfile::TempDir, Arc<Runtime>) {
     // Builder runs use each provider's key 1 only, never the owner's key 2 (dev-only).
     std::env::set_var("OSCAR_KEY_SLOT", "1");
     let rt = Runtime::open(repo, &dir.path().join("oscar.sqlite"), |_| {}).unwrap();
-    let free = json!({"id":"environment","free_account":true});
-    rt.act(Action::decode("credentialAction", free).unwrap())
-        .await
-        .unwrap();
-    // OSCAR_LIVE_MODEL picks another free model when Groq's daily limit is spent. Its
-    // provider is approved for background work in this throwaway database only.
-    let chosen = std::env::var("OSCAR_LIVE_MODEL").unwrap_or("groq::openai/gpt-oss-120b".into());
-    let provider = chosen.split("::").next().unwrap_or("groq").to_string();
-    if provider != "groq" {
-        rt.platform.discover(&provider, None).await.unwrap();
-    }
-    let model = json!({"model":chosen,"search_mode":"off","reasoning":"auto","background_providers":[provider]});
+    // Free only: Gemini first, then OpenRouter's best free, then Groq (common::live_model).
+    // OSCAR_LIVE_MODEL pins one. Its provider does the background work in this throwaway database.
+    crate::common::live_model(&rt).await;
+    let model = json!({"search_mode":"off","reasoning":"auto"});
     rt.act(Action::decode("setSettings", model).unwrap())
         .await
         .unwrap();
