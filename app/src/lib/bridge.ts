@@ -20,8 +20,8 @@ export interface Bridge {
   browser: PanelBrowser | null;
   /** The floating Orb: shows or hides its window; returns whether it is up. */
   floatOrb(on: boolean): Promise<boolean>;
-  /** Sends the Orb's face to the floating Orb, so both move together. */
-  sendFace(face: string): void;
+  /** Sends the Orb's face and theme to the floating Orb, so both look and move together. */
+  sendFace(face: string, theme: string): void;
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -45,6 +45,11 @@ async function desktop(): Promise<Bridge> {
   await listen<OscarEvent>("oscar:event", (e) => callbacks.forEach((c) => c(e.payload)));
   const pages = new Set<(state: PageState) => void>();
   await listen<PageState>("oscar:browser", (e) => pages.forEach((c) => c(e.payload)));
+  // The floating Orb says hello when it opens; it gets the face right away, not on the next change.
+  const { emitTo } = await import("@tauri-apps/api/event");
+  let look = { face: "idle", theme: "light" };
+  const toOrb = () => void emitTo("orb", "oscar:orb", look).catch(() => {});
+  await listen("oscar:orb-hello", toOrb);
   const said = (fallback: string) => (error: unknown) => {
     throw new Error(typeof error === "string" ? error : fallback);
   };
@@ -87,8 +92,9 @@ async function desktop(): Promise<Bridge> {
       }
     },
     floatOrb: (on) => invoke<boolean>("float_orb", { on }).catch(() => false),
-    sendFace(face) {
-      void import("@tauri-apps/api/event").then(({ emitTo }) => emitTo("orb", "oscar:orb", face)).catch(() => {});
+    sendFace(face, theme) {
+      look = { face, theme };
+      toOrb();
     },
     browser: {
       open: (url, at) => invoke<void>("browser_open", { url, ...at }).catch(said("That page couldn't be opened.")),

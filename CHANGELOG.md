@@ -330,3 +330,4 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - Orbit → Growth: the Circuit hologram on real memories (drag, hover, click, pulses, replay by date).
 - One calm motion module for arrivals, panels, presses and switches. Picks (line, portrait, stage, calm) made by the planner for the owner.
 - Desktop suites: test:desktop 9/9, tools-ui 17/17 (the Accounts section moved from Settings into Orbit → Google after tools-ui caught a retired section coming back).
+- Floating Orb fixed after the owner's report that it didn't run: switching it on crashed the WebView (window built in a sync command, now async); it now gets the face and theme as soon as it opens. Checked with a real mouse drag and click; test:desktop 10/10 covers it.

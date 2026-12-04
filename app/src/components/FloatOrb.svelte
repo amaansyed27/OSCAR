@@ -12,9 +12,15 @@
   onMount(() => {
     document.documentElement.classList.add("floating");
     let stop = () => {};
-    void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen<Face>("oscar:orb", (e) => (shared.set(e.payload), kick())).then((u) => (stop = u)),
-    );
+    void import("@tauri-apps/api/event").then(async ({ listen, emitTo }) => {
+      stop = await listen<{ face: Face; theme: string }>("oscar:orb", (e) => {
+        document.documentElement.dataset.theme = e.payload.theme;
+        document.documentElement.dataset.face = e.payload.face;
+        shared.set(e.payload.face);
+        kick();
+      });
+      await emitTo("main", "oscar:orb-hello");
+    });
     return () => stop();
   });
   async function press(e: PointerEvent) {

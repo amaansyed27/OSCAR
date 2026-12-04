@@ -20,9 +20,10 @@
   // One face for every Orb: this window's, and the floating Orb's window.
   $effect(() => {
     const face = app.face;
+    const theme = app.theme;
     shared.set(face);
     kick();
-    void bridge.then((b) => b.sendFace(face));
+    void bridge.then((b) => b.sendFace(face, theme));
   });
   // The floating Orb comes back as the owner left it.
   $effect(() => {

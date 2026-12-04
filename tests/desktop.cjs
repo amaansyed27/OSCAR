@@ -122,6 +122,24 @@ const step = (name) => console.log(`ok - ${name}`);
     }
     step("Memories and every Settings section open");
 
+    // The floating Orb: its own transparent window that gets OSCAR's face as soon as it opens.
+    await page.locator(".sections button", { hasText: "Companion" }).first().click();
+    const floatSwitch = page.getByRole("switch", { name: "Floating Orb" });
+    await floatSwitch.click();
+    let orb;
+    for (let i = 0; i < 50 && !orb; i++) {
+      orb = page.context().pages().find((p) => p.url().includes("float=orb"));
+      if (!orb) await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.ok(orb, "the floating Orb's window opens");
+    await orb.waitForFunction(() => document.documentElement.dataset.face && document.querySelector("svg.orb"), null, { timeout: 10000 });
+    assert.equal(await floatSwitch.getAttribute("aria-checked"), "true");
+    assert.equal(await orb.evaluate(() => window.__TAURI_INTERNALS__.invoke("orb_click").then(() => "ok", (e) => String(e))), "ok");
+    await floatSwitch.click();
+    await page.waitForFunction(() => !document.querySelector('[role="switch"][aria-label="Floating Orb"][aria-checked="true"]'));
+    await page.locator(".sections button", { hasText: "Appearance" }).first().click();
+    step("the floating Orb opens with OSCAR's face and closes again");
+
     await page.getByRole("button", { name: /^Orbit/ }).first().click();
     await page.locator("h1", { hasText: "Orbit" }).first().waitFor();
     await page.getByRole("radio", { name: "List" }).click();

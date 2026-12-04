@@ -6,9 +6,10 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 pub const LABEL: &str = "orb";
 const SIZE: f64 = 84.0;
 
-/// Shows or hides the floating Orb. Returns whether it is up.
+/// Shows or hides the floating Orb. Returns whether it is up. Async on purpose: building a
+/// window inside a synchronous command deadlocks the WebView on Windows.
 #[tauri::command]
-pub fn float_orb(on: bool, app: AppHandle) -> Result<bool, String> {
+pub async fn float_orb(on: bool, app: AppHandle) -> Result<bool, String> {
     let existing = app.get_webview_window(LABEL);
     if !on {
         if let Some(w) = existing {
