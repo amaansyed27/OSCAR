@@ -331,3 +331,4 @@ Entries describe each stage at its date. Later entries supersede earlier behavio
 - One calm motion module for arrivals, panels, presses and switches. Picks (line, portrait, stage, calm) made by the planner for the owner.
 - Desktop suites: test:desktop 9/9, tools-ui 17/17 (the Accounts section moved from Settings into Orbit → Google after tools-ui caught a retired section coming back).
 - Floating Orb fixed after the owner's report that it didn't run: switching it on crashed the WebView (window built in a sync command, now async); it now gets the face and theme as soon as it opens. Checked with a real mouse drag and click; test:desktop 10/10 covers it.
+- Quick controls (live picks: Orb ring or card; Companion pad or ring): mic mode (stored, no microphone), access, quiet, Auto, quick ask, open, hide; tray menu mirrors them; Orb motion ported from the Archive Orb (owner allowed); Orbit header wraps instead of cutting off the view switch. test:desktop 10/10.

@@ -9,7 +9,7 @@
   let open = $state(true);
   const toCompanion = () => ((app.settingsSection = "companion"), (app.page = "settings"));
   const ROWS = [
-    { key: "orb", label: "Floating Orb", values: ["ring", "card", "hold"], go: () => void app.setFloating(true) },
+    { key: "orb", label: "Floating Orb", values: ["ring", "card"], go: () => void app.setFloating(true) },
     { key: "companion", label: "Companion", values: ["pad", "ring"], go: toCompanion },
   ] as const;
 </script>

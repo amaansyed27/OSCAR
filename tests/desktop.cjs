@@ -141,6 +141,8 @@ const step = (name) => console.log(`ok - ${name}`);
     await orb.getByRole("button", { name: "Wake", exact: true }).click();
     await orb.getByRole("button", { name: "Mic: Wake word" }).waitFor();
     assert.equal((await core("settings")).mic_mode, "wake", "the Orb's choice is OSCAR's setting");
+    // The tray's ticks follow the same state (its menu clicks map to the same acts: tray.rs test).
+    assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("tray_sync", { mic: "wake", access: "secure", quiet: false, model: "" }).then(() => "ok", (e) => String(e))), "ok");
     await orb.getByText("Voice arrives with Voice. Nothing listens yet.").waitFor();
     await orb.getByRole("button", { name: /^Ask: / }).click();
     await orb.getByRole("textbox", { name: "Ask OSCAR" }).fill("How long is each chapter?");

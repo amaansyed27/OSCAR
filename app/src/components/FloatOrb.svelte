@@ -1,7 +1,7 @@
 <!--
   The floating Orb's whole window: the Orb on a transparent ground, with OSCAR's face, its mic
-  mode and quiet as small marks. Opening it shows the quick controls (ring, card, or a ring on
-  press-and-hold, while picks are open); the window grows around the Orb and shrinks back.
+  mode and quiet as small marks. Clicking it shows the quick controls (a ring or a card, while
+  picks are open); the window grows around the Orb and shrinks back.
   Drag to move. Everything chosen here is done by the main window.
 -->
 <script lang="ts">
@@ -82,15 +82,13 @@
     await room(SMALL, SMALL);
   }
 
-  // Click: the controls (ring, card) or OSCAR itself (hold). Hold: the ring (hold). Drag: move.
-  let down: { x: number; y: number; t: ReturnType<typeof setTimeout> | undefined } | null = null;
+  // Click: the quick controls. Drag (past 5 px, as the Archive companion did): move.
+  let down: { x: number; y: number } | null = null;
   function press(e: PointerEvent) {
-    const t = look.shape === "hold" && !open ? setTimeout(() => ((down = null), void openUp()), 380) : undefined;
-    down = { x: e.screenX, y: e.screenY, t };
+    down = { x: e.screenX, y: e.screenY };
   }
   async function move(e: PointerEvent) {
-    if (!down || Math.hypot(e.screenX - down.x, e.screenY - down.y) < 4) return;
-    clearTimeout(down.t);
+    if (!down || Math.hypot(e.screenX - down.x, e.screenY - down.y) < 5) return;
     down = null;
     if (!desktop) return;
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -98,10 +96,8 @@
   }
   function release() {
     if (!down) return;
-    clearTimeout(down.t);
     down = null;
     if (open) return void close();
-    if (look.shape === "hold") return void send({ do: "open" });
     void openUp();
   }
   // The card sits on the side of the Orb with room, inside the window.
@@ -113,7 +109,7 @@
   class:full={look.access === "full"}
   style:left="{at.x}px"
   style:top="{at.y}px"
-  aria-label={open ? "Close the quick controls" : look.shape === "hold" ? "Open OSCAR (hold for quick controls)" : "OSCAR's quick controls"}
+  aria-label={open ? "Close the quick controls" : "OSCAR's quick controls"}
   aria-expanded={open}
   onpointerdown={press}
   onpointermove={move}

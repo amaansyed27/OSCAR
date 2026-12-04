@@ -63,9 +63,8 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
                     let _ = app.emit("oscar:event", json!({"type": "open-run", "automation": 0, "run": 0}));
                     return;
                 }
-                "floating" => json!({ "do": if app.get_webview_window(crate::float::LABEL).is_some() { "hide" } else { "show" } }),
-                _ => match id.split_once(':') {
-                    Some((group, value)) => json!({ "do": group, "value": value }),
+                other => match act_for(other, app.get_webview_window(crate::float::LABEL).is_some()) {
+                    Some(act) => act,
                     None => return,
                 },
             };
@@ -82,6 +81,40 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
     tray.build(app)?;
     app.manage(Tray { mic, access, quiet, auto, floating });
     Ok(())
+}
+
+/// What a tray item asks the main window to do, as the floating Orb would ask it.
+fn act_for(id: &str, floating: bool) -> Option<serde_json::Value> {
+    if id == "floating" {
+        return Some(json!({ "do": if floating { "hide" } else { "show" } }));
+    }
+    let (group, value) = id.split_once(':')?;
+    let known: &[(&str, &str)] = match group {
+        "mic" => &MIC,
+        "access" => &ACCESS,
+        "quiet" => &QUIET,
+        "model" => &AUTO,
+        _ => return None,
+    };
+    known.iter().any(|(v, _)| *v == value).then(|| json!({ "do": group, "value": value }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::act_for;
+    use serde_json::json;
+
+    #[test]
+    fn tray_items_become_the_same_acts_as_the_orb() {
+        assert_eq!(act_for("mic:wake", false), Some(json!({"do": "mic", "value": "wake"})));
+        assert_eq!(act_for("access:full", false), Some(json!({"do": "access", "value": "full"})));
+        assert_eq!(act_for("quiet:hour", false), Some(json!({"do": "quiet", "value": "hour"})));
+        assert_eq!(act_for("model:auto:free", false), Some(json!({"do": "model", "value": "auto:free"})));
+        assert_eq!(act_for("floating", true), Some(json!({"do": "hide"})));
+        assert_eq!(act_for("floating", false), Some(json!({"do": "show"})));
+        assert_eq!(act_for("mic:loud", false), None);
+        assert_eq!(act_for("open", false), None);
+    }
 }
 
 fn tick(group: &(Submenu<Wry>, Checks), title: &str, on: &str, labels: &[(&str, &str)]) {

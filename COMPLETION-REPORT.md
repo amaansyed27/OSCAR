@@ -48,7 +48,14 @@ Commits: `c3588a6` (core), `c468148` (UI), then the picks and this report.
 | **Growth** (Orbit → Growth): B · Circuit on real data, one trace per memory (seeded by id, so old traces never move), one inner ring per pattern; drag to turn; hover a node to read the memory, click to open it; pulses while OSCAR works; dims asleep/offline; scrubber replays real dates; its own tokens per theme | Seen in browser preview, both themes; hover/click/scrubber checked by script |
 | **Motion module** (`app/src/lib/motion.ts`): tokens, a spring, rise/slide/pop/fold, press; messages and pages rise in, switches and buttons press; 0 ms under reduced motion | Seen in browser preview |
 
-Evidence: `.oscar/evidence/09-10/` (browser preview with the mock bridge, 1280×720, light and dark).
+| **Quick controls (owner review round, live picks open):** clicking the floating Orb opens OSCAR's quick controls as a **ring** (a fan of icons away from the screen edge; a chosen one opens one small bubble) or a **card**; mic mode, access (the chat's own setting), quiet (an hour, till tomorrow, off), Auto Free/Efficient/Super, quick ask (reply as plain text), open, hide. The Orb shows its mic mode and quiet as small marks, and Full access as a terracotta ring. The window grows around the Orb and shrinks back (`orb_room`) | VERIFIED-IN-APP via `test:desktop` (isolated data): ring opens, window grows, Wake sets `mic_mode`, quick ask gets the fixture reply, Escape shrinks it. Card: seen in browser preview, both themes; NOT VERIFIED in the app |
+| **Mic mode** (wake word, always listening, push to talk, off): stored setting only; nothing opens a microphone; every place it is chosen says "Voice arrives with Voice. Nothing listens yet." | FIXTURE-TESTED (setting + validation through the desktop suite) |
+| **Tray menu:** Open OSCAR, Floating Orb (ticked when up), Mic, Access, Quiet, Auto submenus with ticks and the current value in the title, Automations, Quit; choices go to the main window as the same acts as the Orb; the main window sends the ticks back (`tray_sync`) | FIXTURE-TESTED (`tray.rs` unit test maps every item to its act; `tray_sync` runs in `test:desktop`); clicking the real tray menu NOT VERIFIED |
+| **Settings → Companion (live picks: pad or ring):** a big live Orb with its controls (as a card, or as a ring with readings), and one humour × bluntness pad (drag or arrow keys; the sample answer changes as you go, kept on release); speaking first as three chips; "Put it on your desktop" | Seen in browser preview, both themes; Companion section opens in `test:desktop` |
+| **Orb motion from the Archive Orb** (owner allowed, 2026-12-04): body travel on the Archive's damped spring (ratio 0.84, ω 19, 45 ms start from rest, residual snapped after 700 ms), facial parts on smoothstep (gaze 95 ms, curves 170 ms, lids 210 ms), gaze limits ±14/±10 acquired in ~95 ms, 160 ms blink, and one eye outline that unfolds from the closed arc into the open eye. Its freshness/trusted-source plumbing and Sentry/access toolbar were left out | Seen in browser preview; NOT VERIFIED by eye in the desktop app |
+| **Orbit header:** in the list view the Reach / Tricks / Growth switch was cut off under the detail column; the header now wraps, so the switch takes its own row when the column is narrow | Seen in browser preview at 1280×720 and 900×640, both themes |
+
+Evidence: `.oscar/evidence/09-10/` (browser preview with the mock bridge, 1280×720, light and dark) and `.oscar/desktop-evidence/float-orb-ring.png` (the real app).
 
 ## Earlier run: model picker, thinking levels, relays (merged to main)
 
@@ -196,6 +203,9 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - The owner's app on key 2, live: not run (no live calls).
 
 ## Decisions (and why)
+- **Owner allowed Archive Orb code, 2026-12-04.** Its motion values, eye geometry and floating smoothness were ported into `app/src/lib/orb.ts` and `FloatOrb.svelte`; nothing else from the Archive.
+- **The Orb's window and the tray never change settings themselves.** They send one act to the main window (`app.quick`), which owns the state and sends it back, so the Orb, the tray and Settings can't disagree.
+- **Quiet is the existing hush, for every kind at once,** with two new spans (an hour, till 7 tomorrow morning).
 - **Initiative is rule-based and worded by OSCAR's code, not a model:** free, predictable, and it can always say exactly why. A model-phrased version is in docs/LATER.md.
 - **An initiative message counts as chat context,** so the owner's reply to it makes sense to the model.
 - **Imported facts get a hidden source message** (chat -1, origin `import:…`) saying where they came from, so they're source-linked like any memory and never show in a chat.

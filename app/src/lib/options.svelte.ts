@@ -1,7 +1,7 @@
 // Live options for the owner to click and pick before a direction is built out. The bar to
 // switch them shows only while picks are open. After the owner picks, the losing variants are
 // removed and this file goes.
-type Picks = { orb: "ring" | "card" | "hold"; companion: "pad" | "ring" };
+type Picks = { orb: "ring" | "card"; companion: "pad" | "ring" };
 const DEFAULTS: Picks = { orb: "ring", companion: "pad" };
 
 function read(): Picks {
