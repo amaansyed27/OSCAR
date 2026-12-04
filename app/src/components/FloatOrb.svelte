@@ -1,36 +1,42 @@
 <!--
-  The floating Orb's whole window, after the Archive OSCAR's companion: the Orb, and under it
-  a small handle that grows into a toolbar on hover or focus (mic, access, quiet, ask). Each
-  control opens a native menu ticked at what is true now; Ask turns the toolbar into a text
-  field and OSCAR answers in a bubble above the Orb. Click the Orb to open OSCAR, drag it to
-  move, right-click for Open OSCAR and Hide Orb. Everything chosen is done by the main window.
+  The floating Orb's whole window, as the Archive OSCAR's companion: the Orb with a state dot,
+  and under it a small handle that grows on hover or focus into a row of five icons: Open,
+  Access and Mic (native menus ticked at what is true now), Voice (not here yet) and More (the
+  same menu as a right-click: Open OSCAR, Preferences, Quiet, Hide Orb). Click the Orb to open
+  OSCAR, drag it to move. Everything chosen is done by the main window.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
   import Orb from "./Orb.svelte";
-  import Icon from "./Icon.svelte";
   import { kick, shared, type Face } from "../lib/orb";
   import { access, mic, quietWords, type Act, type Look } from "../lib/quick.svelte";
 
   const desktop = "__TAURI_INTERNALS__" in window;
   let look = $state<Look>({ face: "idle", theme: "light", mic: "off", access: "secure", quiet: "", model: "", busy: false, reply: "", asking: false, shape: "" });
   let hover = $state(false);
-  let asking = $state(false);
-  let text = $state("");
-  // The Orb's centre in the window: fixed while compact, wherever the grown window puts it while asking.
-  let at = $state({ x: 74, y: 62 });
-  let box = $state({ w: 148, h: 164 });
   const quiet = $derived(look.quiet !== "");
+  // The Archive's state dot: attention, error, offline or online.
+  const dot: string = $derived(["approvals", "nudge", "concerned"].includes(look.face) ? "attention" : look.face === "error" ? "error" : look.face === "offline" ? "offline" : "online");
+  const status: string = $derived(dot === "attention" ? "Review needed" : dot === "error" ? "Needs attention" : dot === "offline" ? "Offline" : look.busy ? "Working" : quiet ? quietWords(look.quiet) : "Ready");
+
+  // The Archive companion's icons.
+  const ICONS = {
+    open: "M4 5h16v11H9l-5 4V5Z",
+    access: "M12 3 4 6v6c0 4 8 9 8 9s8-5 8-9V6l-8-3Zm-4 9 3 3 5-6",
+    sentry: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
+    voice: "M10 4a3 3 0 0 1 4 0v8a3 3 0 0 1-4 0V4ZM6 11a6 6 0 0 0 12 0m-6 6v4m-3 0h6",
+    menu: "M5 12h.01M12 12h.01M19 12h.01",
+  };
 
   async function send(a: Act) {
     if (!desktop) return console.log("quick", a);
     const { emitTo } = await import("@tauri-apps/api/event");
     await emitTo("main", "oscar:quick", a);
   }
-  async function call<T>(cmd: string, args?: Record<string, unknown>) {
-    if (!desktop) return console.log(cmd, args) as T;
+  async function call(cmd: string, args?: Record<string, unknown>) {
+    if (!desktop) return console.log(cmd, args);
     const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<T>(cmd, args);
+    return invoke(cmd, args);
   }
   function apply(next: Look) {
     look = next;
@@ -41,10 +47,6 @@
   }
   onMount(() => {
     document.documentElement.classList.add("floating");
-    const keys = (e: KeyboardEvent) => e.key === "Escape" && stopAsking();
-    addEventListener("keydown", keys);
-    const blur = () => asking && !text && stopAsking();
-    addEventListener("blur", blur);
     let stop = () => {};
     if (desktop) {
       void import("@tauri-apps/api/event").then(async ({ listen, emitTo }) => {
@@ -54,118 +56,86 @@
     } else {
       // A browser preview at the window's size, with a made-up state.
       const q = new URLSearchParams(location.search);
-      apply({ ...look, theme: q.get("theme") ?? "light", mic: (q.get("mic") as Look["mic"]) ?? "off", access: (q.get("access") as Look["access"]) ?? "secure", quiet: q.has("quiet") ? new Date(Date.now() + 3600e3).toISOString() : "", reply: q.get("reply") ?? "" });
+      apply({ ...look, theme: q.get("theme") ?? "light", mic: (q.get("mic") as Look["mic"]) ?? "off", access: (q.get("access") as Look["access"]) ?? "secure", quiet: q.has("quiet") ? new Date(Date.now() + 3600e3).toISOString() : "" });
       if (q.has("hover")) hover = true;
-      if (q.has("ask")) void startAsking();
     }
-    return () => (stop(), removeEventListener("keydown", keys), removeEventListener("blur", blur));
+    return () => stop();
   });
 
-  // Ask: the window grows around the Orb for the bubble and the field, and shrinks back after.
-  async function startAsking() {
-    if (asking) return;
-    if (desktop) {
-      // Centred 80 px above the Orb, so the bubble above it gets most of the room.
-      const [x, y] = await call<[number, number]>("orb_room", { w: 280, h: 340, cx: at.x, cy: at.y - 80 });
-      at = { x, y: y + 80 };
-    } else at = { x: innerWidth / 2, y: innerHeight - 102 };
-    box = { w: innerWidth, h: innerHeight };
-    asking = true;
-  }
-  async function stopAsking() {
-    if (!asking) return;
-    asking = false;
-    text = "";
-    // Back to the companion's size with the Orb where it was (its centre is 20 px above the window's).
-    if (desktop) await call("orb_room", { w: 148, h: 164, cx: at.x, cy: at.y + 20 });
-    at = { x: 74, y: 62 };
-    box = { w: 148, h: 164 };
-  }
-  function ask(e: SubmitEvent) {
-    e.preventDefault();
-    if (!text.trim() || look.busy) return;
-    void send({ do: "ask", value: text });
-    text = "";
-  }
-  const choices = (kind: "mic" | "access" | "quiet") =>
-    call("orb_choices", {
-      kind,
-      now: kind === "mic" ? look.mic : kind === "access" ? look.access : quiet ? "" : "off",
-      title: kind === "mic" ? mic(look.mic).label : kind === "access" ? access(look.access).label : quietWords(look.quiet),
-    });
+  const choices = (kind: "mic" | "access") => call("orb_choices", { kind, now: kind === "mic" ? look.mic : look.access });
+  const more = () => call("orb_menu", { quiet });
 
-  // Click the Orb: OSCAR. Drag (past 5 px): move. Right-click: Open OSCAR and Hide Orb.
+  // Click the Orb: OSCAR. Drag (past 5 px): move.
   let down: { x: number; y: number } | null = null;
+  let dragged = false;
   function press(e: PointerEvent) {
-    if (e.button === 0) down = { x: e.screenX, y: e.screenY };
+    if (e.button === 0) (down = { x: e.clientX, y: e.clientY }), (dragged = false);
   }
   async function move(e: PointerEvent) {
-    if (!down || Math.hypot(e.screenX - down.x, e.screenY - down.y) < 5) return;
+    if (!down || !(e.buttons & 1) || Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
+    dragged = true;
     down = null;
     if (!desktop) return;
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().startDragging();
   }
-  function release() {
-    if (!down) return;
-    down = null;
+  function click(e: MouseEvent) {
+    if (e.detail > 0 && dragged) return;
     void send({ do: "open" });
   }
-  function menu(e: MouseEvent) {
-    e.preventDefault();
-    down = null;
-    void call("orb_menu");
+  function menuKey(e: KeyboardEvent) {
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) (e.preventDefault(), void more());
   }
 </script>
 
-<main class="companion" class:open={hover || asking} aria-label="OSCAR" onpointerenter={() => (hover = true)} onpointerleave={() => (hover = false)} oncontextmenu={menu}>
-  {#if asking && (look.reply || look.asking)}
-    <p class="bubble" aria-live="polite" style:left="{Math.max(8, Math.min(box.w - 248, at.x - 120))}px" style:bottom="{box.h - at.y + 52}px">{look.reply || "…"}</p>
-  {/if}
-  <button class="orb" style:left="{at.x}px" style:top="{at.y}px" aria-label="Open OSCAR" onpointerdown={press} onpointermove={move} onpointerup={release}>
-    <Orb size={92} />
-  </button>
-  <div class="toolbar" class:asking style:left="{at.x}px" style:top="{at.y + 54}px">
-    {#if asking}
-      <form class="ask" onsubmit={ask}>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={text} placeholder="Ask OSCAR" aria-label="Ask OSCAR" autofocus />
-        <button aria-label="Send" disabled={!text.trim() || look.busy}><Icon name="up" size={15} /></button>
-      </form>
-    {:else}
-      <span class="handle"></span>
-      <div class="row" role="toolbar" aria-label="Quick controls">
-        <button class:on={look.mic !== "off"} aria-label="Mic: {mic(look.mic).label}" title="Mic · {mic(look.mic).label}" onclick={() => choices("mic")}><Icon name={mic(look.mic).icon} size={16} /></button>
-        <button class:warn={look.access === "full"} aria-label="Access: {access(look.access).label}" title="Access · {access(look.access).label}" onclick={() => choices("access")}><Icon name={access(look.access).icon} size={16} /></button>
-        <button class:on={quiet} aria-label="Quiet: {quietWords(look.quiet)}" title={quietWords(look.quiet)} onclick={() => choices("quiet")}><Icon name="moon" size={16} /></button>
-        <button aria-label="Ask OSCAR" title="Ask OSCAR" onclick={startAsking}><Icon name="chat" size={16} /></button>
-      </div>
-    {/if}
+{#snippet icon(name: keyof typeof ICONS)}
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
+{/snippet}
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<main class="companion" class:hovered={hover} aria-label="OSCAR" onpointerenter={() => (hover = true)} onpointerleave={() => (hover = false)} oncontextmenu={(e) => (e.preventDefault(), void more())} onkeydown={menuKey}>
+  <div class="area">
+    <button class="orb" aria-label="Open OSCAR" title={status} onpointerdown={press} onpointermove={move} onpointerup={() => (down = null)} onclick={click}>
+      <Orb size={92} />
+    </button>
+    <span class="dot {dot}" title={status}></span>
+  </div>
+  <span class="status" role="status">{status}</span>
+  <div class="toolbar" aria-label="Quick controls">
+    <span class="handle"></span>
+    <div class="row">
+      <button aria-label="Open OSCAR" title="Open OSCAR" onclick={() => send({ do: "open" })}>{@render icon("open")}</button>
+      <button aria-label="Access: {access(look.access).label}" title="Access · {access(look.access).label}" onclick={() => choices("access")}>{@render icon("access")}</button>
+      <button aria-label="Mic: {mic(look.mic).label}" aria-pressed={look.mic !== "off"} title="Mic · {mic(look.mic).label}" onclick={() => choices("mic")}>{@render icon("sentry")}</button>
+      <span title="Voice isn't available yet"><button aria-label="Use voice" disabled>{@render icon("voice")}</button></span>
+      <button aria-label="More" title="More · right-click" onclick={more}>{@render icon("menu")}</button>
+    </div>
   </div>
 </main>
 
 <style>
   :global(html.floating), :global(html.floating body) { background: transparent !important; overflow: hidden; }
-  .companion { position: fixed; inset: 0; user-select: none; }
-  .orb { position: absolute; translate: -50% -50%; display: grid; place-items: center; width: 100px; height: 100px; border-radius: 50%; cursor: pointer; touch-action: none; }
-  /* The Archive companion's toolbar: a small handle that grows into the row of controls. */
-  .toolbar { position: absolute; translate: -50% 0; display: flex; align-items: center; justify-content: center; width: 26px; height: 7px; border-radius: 5px; background: var(--rule); overflow: hidden; transition: width 260ms cubic-bezier(.16, 1, .3, 1), height 240ms cubic-bezier(.16, 1, .3, 1), border-radius 200ms, background 180ms, box-shadow 200ms; }
-  .open .toolbar { width: 128px; height: 36px; border-radius: 9px; background: var(--raised); box-shadow: var(--shadow-pop); }
-  .open .toolbar.asking { width: 240px; }
-  .handle { position: absolute; width: 24px; height: 7px; transition: opacity 100ms; }
-  .open .handle { opacity: 0; }
+  /* The Archive companion's layout and motion, on OSCAR's theme tokens. */
+  .companion { width: 148px; height: 164px; padding: 8px 6px 4px; display: flex; align-items: center; flex-direction: column; user-select: none; overflow: hidden; }
+  .area { position: relative; width: 104px; height: 108px; display: grid; place-items: center; }
+  .orb { position: relative; padding: 0; border: 0; border-radius: 50%; background: transparent; line-height: 0; cursor: pointer; z-index: 1; touch-action: none; }
+  .dot { position: absolute; bottom: 7px; right: 10px; width: 6px; height: 6px; border-radius: 50%; background: #c5a26c; box-shadow: 0 0 0 2px var(--paper); pointer-events: none; z-index: 2; }
+  .dot.online { background: #7eab95; }
+  .dot.attention { background: #edc375; width: 8px; height: 8px; }
+  .dot.error { background: #e5a188; }
+  .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .toolbar { position: relative; display: flex; align-items: center; justify-content: center; margin-top: 4px; width: 26px; height: 7px; border-radius: 5px; background: var(--rule); overflow: hidden; transform-origin: center; transition: width 260ms cubic-bezier(.16, 1, .3, 1), height 240ms cubic-bezier(.16, 1, .3, 1), border-radius 200ms, background 180ms, box-shadow 200ms; }
+  .handle { position: absolute; width: 24px; height: 7px; opacity: 1; transition: opacity 100ms; }
   .row { display: flex; align-items: center; gap: 2px; padding: 4px; opacity: 0; transform: translateY(5px) scale(.92); transition: opacity 130ms ease, transform 220ms cubic-bezier(.16, 1, .3, 1); pointer-events: none; flex-shrink: 0; }
-  .open .row { opacity: 1; transform: none; pointer-events: auto; transition-delay: 45ms; }
-  .row button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--ink-2); transition: background 120ms, color 120ms, transform 160ms ease; }
-  .row button:hover { background: var(--hover); color: var(--ink); transform: translateY(-1px); }
-  .row button.on { color: var(--blue); }
-  .row button.warn { color: var(--accent); }
-  .ask { display: flex; align-items: center; gap: 4px; width: 100%; padding: 0 4px 0 10px; }
-  .ask input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
-  .ask input::placeholder { color: var(--ink-3); }
-  .ask button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--ink); color: var(--paper); }
-  .ask button:disabled { background: var(--rule); color: var(--ink-3); }
-  .bubble { position: absolute; width: 240px; max-height: 150px; margin: 0; padding: 9px 11px; overflow: hidden auto; overflow-wrap: anywhere; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-pop); color: var(--ink); font-size: 13px; line-height: 1.45; scrollbar-width: thin; animation: rise 180ms cubic-bezier(.16, 1, .3, 1) both; }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .hovered .toolbar, .companion:has(:focus-visible) .toolbar { width: 128px; height: 36px; border-radius: 8px; background: var(--raised); box-shadow: var(--shadow-pop); }
+  .hovered .row, .companion:has(:focus-visible) .row { opacity: 1; transform: none; pointer-events: auto; transition-delay: 45ms; }
+  .hovered .handle, .companion:has(:focus-visible) .handle { opacity: 0; pointer-events: none; }
+  .row button { display: grid; place-items: center; width: 22px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 5px; color: var(--ink-2); background: transparent; cursor: pointer; transition: background 120ms, color 120ms, transform 160ms ease; }
+  .row button:hover:not(:disabled) { background: var(--hover); color: var(--ink); transform: translateY(-1px); }
+  .row button:active:not(:disabled) { transform: none; }
+  .row button[aria-pressed="true"] { color: var(--blue); }
+  .row button:disabled { color: var(--ink-3); cursor: default; opacity: .55; }
+  .companion button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { .companion *, .companion *::before, .companion *::after { transition: none !important; animation: none !important; } }
+  @media (forced-colors: active) { .toolbar { background: Canvas; border: 1px solid ButtonText; } .row button { color: ButtonText; } .dot { background: CanvasText; } }
 </style>

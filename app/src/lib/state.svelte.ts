@@ -203,6 +203,10 @@ class App {
         return this.send(a.value.trim());
       case "open":
         return (await bridge).showWindow();
+      case "prefs":
+        this.settingsSection = "companion";
+        this.page = "settings";
+        return (await bridge).showWindow();
       case "hide":
         return void (await this.setFloating(false));
       case "show":

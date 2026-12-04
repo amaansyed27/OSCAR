@@ -26,7 +26,7 @@ export type Act =
   | { do: "quiet"; value: Quiet }
   | { do: "model"; value: Auto }
   | { do: "ask"; value: string }
-  | { do: "open" | "hide" | "show" | "quit" };
+  | { do: "open" | "prefs" | "hide" | "show" | "quit" };
 
 type Choice<T> = { id: T; label: string; short: string; icon: IconName };
 export const MIC: Choice<MicMode>[] = [

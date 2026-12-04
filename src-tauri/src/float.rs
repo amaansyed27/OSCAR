@@ -2,7 +2,7 @@
 //! anywhere. It shows the same face as the Orb in OSCAR's window (the main window sends it
 //! every change) and a click brings OSCAR forward. It never talks to the core.
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem},
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder,
 };
 
@@ -54,72 +54,66 @@ pub async fn float_orb(on: bool, app: AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Makes room around the Orb for its quick controls (or gives it back), keeping the Orb where
-/// it is on screen and the window inside the work area. `cx, cy` is the Orb's centre in the
-/// window now; returns its centre in the resized window. Sizes are logical pixels.
-#[tauri::command]
-pub async fn orb_room(w: f64, h: f64, cx: f64, cy: f64, app: AppHandle) -> Result<(f64, f64), String> {
-    let win = app.get_webview_window(LABEL).ok_or("The floating Orb is not up.")?;
-    let scale = win.scale_factor().map_err(|e| e.to_string())?;
-    let at = win.outer_position().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
-    let (ox, oy) = (at.x + cx, at.y + cy);
-    win.set_size(tauri::LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
-    // Windows keeps a minimum width; place the window by the size it really took.
-    let real = win.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
-    let (mut x, mut y) = (ox - real.width / 2.0, oy - real.height / 2.0);
-    if let Some(m) = win.current_monitor().ok().flatten() {
-        let area = m.work_area();
-        let (ax, ay) = (area.position.x as f64 / scale, area.position.y as f64 / scale);
-        let (aw, ah) = (area.size.width as f64 / scale, area.size.height as f64 / scale);
-        x = x.clamp(ax, (ax + aw - real.width).max(ax));
-        y = y.clamp(ay, (ay + ah - real.height).max(ay));
-    }
-    win.set_position(tauri::LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
-    if w > W || h > H {
-        let _ = win.set_focus();
-    }
-    Ok((ox - x, oy - y))
-}
-
 /// The floating Orb was clicked: OSCAR comes forward.
 #[tauri::command]
 pub fn orb_click(app: AppHandle) {
     crate::show(&app);
 }
 
-/// Right-click on the floating Orb: Open OSCAR and Hide Orb (the tray has them too).
-#[tauri::command]
-pub async fn orb_menu(app: AppHandle) -> Result<(), String> {
-    let win = app.get_webview_window(LABEL).ok_or("The floating Orb is not up.")?;
-    let open = MenuItem::with_id(&app, "orb:open", "Open OSCAR", true, None::<&str>).map_err(|e| e.to_string())?;
-    let hide = MenuItem::with_id(&app, "orb:hide", "Hide Orb", true, None::<&str>).map_err(|e| e.to_string())?;
-    let menu = Menu::with_items(&app, &[&open, &hide]).map_err(|e| e.to_string())?;
-    win.popup_menu(&menu).map_err(|e| e.to_string())
+/// Opens a menu above the companion as the Archive companion does: Windows fits menus to the
+/// display, taskbar included, so it is placed inside the work area here.
+fn popup(win: &tauri::WebviewWindow, menu: &Menu<tauri::Wry>) -> Result<(), String> {
+    let _ = win.set_focus();
+    let e = |e: tauri::Error| e.to_string();
+    let monitor = win.current_monitor().map_err(e)?.ok_or("No display.")?;
+    let work = monitor.work_area();
+    let origin = win.inner_position().map_err(e)?;
+    let scale = monitor.scale_factor();
+    let width = (400. * scale).round() as i32;
+    let height = ((menu.items().map_err(e)?.len() as f64 * 32. + 12.) * scale).round() as i32;
+    let (left, top) = (work.position.x + 8, work.position.y + 8);
+    let x = origin.x.clamp(left, (work.position.x + work.size.width as i32 - width).max(left));
+    let y = (origin.y - height).clamp(top, (work.position.y + work.size.height as i32 - height).max(top));
+    win.popup_menu_at(menu, tauri::PhysicalPosition::new(x - origin.x, y - origin.y)).map_err(e)
 }
 
-/// A toolbar button's choices (mic, access or quiet) as a native menu at the button, ticked
-/// at what is true now. Choosing goes to the main window like a tray choice.
+/// More (the toolbar's last icon) and right-click: Open OSCAR, Preferences, Quiet, Hide Orb.
 #[tauri::command]
-pub async fn orb_choices(kind: String, now: String, title: String, app: AppHandle) -> Result<(), String> {
+pub async fn orb_menu(quiet: bool, app: AppHandle) -> Result<(), String> {
     let win = app.get_webview_window(LABEL).ok_or("The floating Orb is not up.")?;
     let e = |e: tauri::Error| e.to_string();
     let menu = Menu::new(&app).map_err(e)?;
-    // What is true now, in words, as the menu's first line.
-    menu.append(&MenuItem::new(&app, title, false, None::<&str>).map_err(e)?).map_err(e)?;
-    menu.append(&PredefinedMenuItem::separator(&app).map_err(e)?).map_err(e)?;
+    menu.append(&MenuItem::with_id(&app, "orb:open", "Open OSCAR", true, None::<&str>).map_err(e)?).map_err(e)?;
+    menu.append(&MenuItem::with_id(&app, "orb:prefs", "Preferences", true, None::<&str>).map_err(e)?).map_err(e)?;
+    for (id, label) in crate::tray::choices("quiet").unwrap_or(&[]) {
+        let (label, on) = match *id {
+            "off" => ("Quiet off".to_string(), !quiet),
+            _ => (format!("Quiet {}", label.to_lowercase()), false),
+        };
+        menu.append(&CheckMenuItem::with_id(&app, format!("orb-set:quiet:{id}"), label, true, on, None::<&str>).map_err(e)?).map_err(e)?;
+    }
+    menu.append(&MenuItem::with_id(&app, "orb:hide", "Hide Orb", true, None::<&str>).map_err(e)?).map_err(e)?;
+    popup(&win, &menu)
+}
+
+/// Access or Mic as a native menu: its heading, then each choice, ticked at what is true now.
+/// Choosing goes to the main window like a tray choice.
+#[tauri::command]
+pub async fn orb_choices(kind: String, now: String, app: AppHandle) -> Result<(), String> {
+    let win = app.get_webview_window(LABEL).ok_or("The floating Orb is not up.")?;
+    let e = |e: tauri::Error| e.to_string();
+    let menu = Menu::new(&app).map_err(e)?;
+    let heading = if kind == "mic" { "Mic · nothing listens yet" } else { "Access mode" };
+    menu.append(&MenuItem::new(&app, heading, false, None::<&str>).map_err(e)?).map_err(e)?;
     for (id, label) in crate::tray::choices(&kind).ok_or("No such control.")? {
         let item = CheckMenuItem::with_id(&app, format!("orb-set:{kind}:{id}"), *label, true, *id == now, None::<&str>).map_err(e)?;
         menu.append(&item).map_err(e)?;
     }
-    if kind == "mic" {
-        menu.append(&PredefinedMenuItem::separator(&app).map_err(e)?).map_err(e)?;
-        menu.append(&MenuItem::new(&app, "Voice arrives with Voice. Nothing listens yet.", false, None::<&str>).map_err(e)?).map_err(e)?;
-    }
-    win.popup_menu(&menu).map_err(e)
+    popup(&win, &menu)
 }
 
-/// The right-click menu's and the toolbar menus' choices; all of them go through the main
-/// window, which owns the settings and remembers the Orb.
+/// The companion's menu choices; all of them go through the main window, which owns the
+/// settings and remembers the Orb.
 pub fn menu_event(app: &AppHandle, event: &MenuEvent) {
     if let Some(id) = event.id.as_ref().strip_prefix("orb-set:") {
         if let Some(act) = crate::tray::act_for(id, true) {
@@ -127,11 +121,11 @@ pub fn menu_event(app: &AppHandle, event: &MenuEvent) {
         }
         return;
     }
-    match event.id.as_ref() {
-        "orb:open" => crate::show(app),
-        "orb:hide" => {
-            let _ = app.emit_to("main", "oscar:quick", serde_json::json!({ "do": "hide" }));
-        }
-        _ => {}
-    }
+    let act = match event.id.as_ref() {
+        "orb:open" => return crate::show(app),
+        "orb:prefs" => serde_json::json!({ "do": "prefs" }),
+        "orb:hide" => serde_json::json!({ "do": "hide" }),
+        _ => return,
+    };
+    let _ = app.emit_to("main", "oscar:quick", act);
 }
