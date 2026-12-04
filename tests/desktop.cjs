@@ -116,17 +116,55 @@ const step = (name) => console.log(`ok - ${name}`);
     await page.locator(".memories h1").waitFor();
     await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
     // Connectors and skills live in Orbit; Appearance last, for the theme step below.
-    for (const title of ["About you", "Style", "Memory and privacy", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
+    for (const title of ["About you", "Style", "Companion", "Memory and privacy", "Activity", "Providers and keys", "Models", "Waterfalls", "Search", "Usage and limits", "Start at sign-in", "Appearance"]) {
       await page.locator(".sections button", { hasText: title }).first().click();
       await page.locator(".inner h2", { hasText: title }).waitFor();
     }
     step("Memories and every Settings section open");
 
+    // The floating Orb: its own transparent window, with OSCAR's state as soon as it opens, and
+    // its quick controls (the ring) doing what the main window does.
+    await page.locator(".sections button", { hasText: "Companion" }).first().click();
+    await page.getByRole("button", { name: "Put it on your desktop" }).click();
+    let orb;
+    for (let i = 0; i < 50 && !orb; i++) {
+      orb = page.context().pages().find((p) => p.url().includes("float=orb"));
+      if (!orb) await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.ok(orb, "the floating Orb's window opens");
+    await orb.waitForFunction(() => document.documentElement.dataset.face && document.querySelector("svg.orb"), null, { timeout: 10000 });
+    const small = await orb.evaluate(() => innerWidth);
+    assert.ok(small < 200, "the companion's window is small");
+    // Hover raises four controls on an arc under the Orb; a click steps one to its next state.
+    await orb.locator(".companion").hover();
+    for (const name of ["Open OSCAR", /^Access: /, /^Mic: /, /^Quiet: /]) await orb.getByRole("button", { name }).first().waitFor();
+    await orb.getByRole("button", { name: "Mic: off" }).click();
+    await orb.getByRole("button", { name: "Mic: Wake word" }).waitFor();
+    assert.equal((await core("settings")).mic_mode, "wake", "the Orb's click is OSCAR's setting");
+    await orb.locator(".name", { hasText: "Wake word" }).waitFor();
+    // The tray's ticks follow the same state.
+    assert.equal(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("tray_sync", { mic: "wake", access: "secure", quiet: false, model: "" }).then(() => "ok", (e) => String(e))), "ok");
+    // The right-click menu's Preferences opens Settings → Companion in OSCAR's window, from wherever it is.
+    await page.locator(".sections button", { hasText: "Appearance" }).first().click();
+    await page.locator(".inner h2", { hasText: "Appearance" }).waitFor();
+    await orb.evaluate(() => window.__TAURI__.event.emitTo("main", "oscar:quick", { do: "prefs" }));
+    await page.locator(".inner h2", { hasText: "Companion" }).waitFor();
+    await orb.screenshot({ path: path.join(shots, "float-orb-hover.png") });
+    assert.equal(await orb.evaluate(() => window.__TAURI_INTERNALS__.invoke("orb_click").then(() => "ok", (e) => String(e))), "ok");
+    await core("setSettings", { mic_mode: "off" });
+    await page.getByRole("button", { name: "On your desktop" }).click();
+    await page.waitForFunction(() => !document.querySelector(".floatchip[aria-pressed='true']"));
+    await page.locator(".sections button", { hasText: "Appearance" }).first().click();
+    step("the floating Orb raises its controls on hover, a click steps the mic, and Preferences opens Settings");
+
     await page.getByRole("button", { name: /^Orbit/ }).first().click();
     await page.locator("h1", { hasText: "Orbit" }).first().waitFor();
     await page.getByRole("radio", { name: "List" }).click();
     await page.getByRole("radio", { name: "Map" }).click();
-    step("Orbit opens, as a map or a list");
+    await page.getByRole("radio", { name: "Growth" }).click();
+    await page.locator(".growth canvas").waitFor();
+    await page.getByRole("radio", { name: "Reach" }).click();
+    step("Orbit opens, as a map or a list, and Growth shows the hologram");
     await page.locator(".rail [data-place=\"Settings\"] >> visible=true").click();
     await page.locator(".sections button", { hasText: "Appearance" }).first().click();
 

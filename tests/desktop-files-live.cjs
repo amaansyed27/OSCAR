@@ -11,7 +11,8 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const data = path.join(root, ".oscar", `files-live-${Date.now()}`);
 const out = path.join(root, ".oscar", "evidence", "slice07");
-const model = process.env.OSCAR_MODEL || "groq::openai/gpt-oss-120b";
+const { liveModel } = require("./live-model.cjs");
+let model;
 const pdf = fs.readFileSync(path.join(root, "tests", "attachments", "project.pdf"));
 
 (async () => {
@@ -20,8 +21,8 @@ const pdf = fs.readFileSync(path.join(root, "tests", "attachments", "project.pdf
   const core = (action, arg = null) => page.evaluate(([a, g]) => window.__TAURI_INTERNALS__.invoke("oscar", { action: a, arg: g }), [action, arg]);
   try {
     await page.locator(".conversation").waitFor({ timeout: 20000 });
-    await core("credentialAction", { id: "environment", free_account: true });
-    await core("setSettings", { model, search_mode: "off", background_models: false });
+    model = await liveModel(core);
+    await core("setSettings", { search_mode: "off", background_models: false });
 
     const file = await core("importAttachment", { name: "project.pdf", data: pdf.toString("base64") });
     const received = path.join((await core("storage")).folder.path, "Received");

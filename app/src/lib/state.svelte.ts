@@ -1,6 +1,8 @@
 // What the window knows, kept in one place. The Orb's state is derived from real events.
 import { bridge, type Bridge, type PanelBrowser } from "./bridge";
-import type { Actions, Chat, Project, ProjectsView, Artifact, Storage, Canvas, Activity, AttachmentRef, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
+import type { Face } from "./orb";
+import { quietFrom, quietKinds, type Act, type Look } from "./quick.svelte";
+import type { InitiativeKind, Actions, Chat, Project, ProjectsView, Artifact, Storage, Canvas, Activity, AttachmentRef, Automation, PoolUsage, SearchUsage, ProviderUsage, Risk, CatalogModel, Message, OscarEvent, Provider, ReplyDetails, Settings, Status, Task } from "./types";
 
 export type Page = "conversation" | "made" | "memories" | "automations" | "orbit" | "settings";
 export type OrbState = "idle" | "listening" | "thinking" | "tool" | "writing" | "waiting" | "error";
@@ -133,6 +135,129 @@ class App {
   get busy() {
     return this.streaming !== null;
   }
+  /** Rows up to this id were there when the chat opened; only newer ones arrive with motion. */
+  arrivedAfter = $state(Number.MAX_SAFE_INTEGER);
+  /** A memory to open on the Memories page (from "Open the memory" elsewhere). */
+  memoryFocus = $state<number | null>(null);
+  openMemory(id: number) {
+    this.memoryFocus = id;
+    this.page = "memories";
+  }
+  /** The floating Orb is on (Settings → Companion); remembered on this PC. */
+  floating = $state(localRead("oscar.floatOrb") === "on");
+  async setFloating(on: boolean) {
+    this.floating = (await (await bridge).floatOrb(on)) && on;
+    localWrite("oscar.floatOrb", this.floating ? "on" : "");
+    return this.floating;
+  }
+  /** What speaking first is hushed for: kind → until (null for good). */
+  hushes = $state<[InitiativeKind, string | null][]>([]);
+  async loadHushes() {
+    this.hushes = await this.#api.call("hushes", null).catch(() => this.hushes);
+  }
+  /** The newest row when the owner last asked from the Orb; its reply is shown there. */
+  askedAfter = $state<number | null>(null);
+  /** OSCAR's quick controls as they are now, for the floating Orb, the tray and Settings. */
+  look(shape: string): Look {
+    const s = this.settings;
+    let reply = "";
+    if (this.askedAfter !== null) {
+      const after = this.askedAfter;
+      reply = this.streaming?.text || (this.rows.findLast((r) => r.role === "assistant" && r.id > after)?.content ?? "");
+      // The Orb shows words only: views, code and Markdown marks stay in OSCAR's window.
+      reply = reply
+        .replace(/```[\s\S]*?(```|$)/g, " ")
+        .replace(/[*_`#>]+/g, "")
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+    return {
+      face: this.face,
+      theme: this.theme,
+      mic: s?.mic_mode ?? "off",
+      access: s?.permission_mode ?? "secure",
+      quiet: quietFrom(this.hushes),
+      model: s?.model ?? "",
+      busy: this.busy,
+      reply: reply.length > 320 ? reply.slice(0, 320).trimEnd() + "…" : reply,
+      asking: this.askedAfter !== null && this.busy,
+      shape,
+    };
+  }
+  /** One way to change a quick control, whoever asked: the Orb, the tray or Settings. */
+  async quick(a: Act) {
+    switch (a.do) {
+      case "mic":
+        return this.choose({ mic_mode: a.value });
+      case "access":
+        return this.choose({ permission_mode: a.value });
+      case "model":
+        return this.choose({ model: a.value });
+      case "quiet":
+        for (const kind of quietKinds) this.hushes = await this.#api.call("hush", { kind, span: a.value });
+        return;
+      case "ask":
+        if (!a.value.trim() || this.busy) return;
+        this.askedAfter = Math.max(0, ...this.rows.map((r) => r.id));
+        return this.send(a.value.trim());
+      case "open":
+        return (await bridge).showWindow();
+      case "prefs":
+        this.settingsSection = "companion";
+        this.page = "settings";
+        return (await bridge).showWindow();
+      case "hide":
+        return void (await this.setFloating(false));
+      case "show":
+        return void (await this.setFloating(true));
+      case "quit":
+        return (await bridge).quit();
+    }
+  }
+  /** A reply just landed: the Orb is pleased for a moment. */
+  pleased = $state(false);
+  #pleasedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the owner last touched the window; read once a minute for "asleep". */
+  touched = $state(Date.now());
+  minute = $state(Date.now());
+  online = $state(typeof navigator === "undefined" ? true : navigator.onLine);
+  /** The newest initiative message the owner has seen. */
+  seenInitiative = $state(Number(localRead("oscar.seenInitiative") ?? 0));
+  /** OSCAR spoke first and the owner hasn't looked yet. */
+  get nudging(): boolean {
+    return this.rows.some((r) => r.origin?.startsWith("initiative:") && r.id > this.seenInitiative);
+  }
+  seeInitiative(id: number) {
+    if (id <= this.seenInitiative) return;
+    this.seenInitiative = id;
+    localWrite("oscar.seenInitiative", String(id));
+  }
+  /**
+   * The Orb's face, from real state only. The order is what matters most to the owner:
+   * can't reach a model, then something waiting on them, then what OSCAR is doing now,
+   * then how things went, then the quiet states.
+   */
+  get face(): Face {
+    const s = this.streaming;
+    const n = this.notice;
+    if (!this.online || (n?.kind === "error" && /reach|network|offline|connect|unavailable|timed out|\b50[23]\b/i.test(n.text))) return "offline";
+    if (this.approvals.length) return "curious";
+    if (this.limitLeft || n?.kind === "limit") return "limit";
+    if (n?.kind === "error") return "error";
+    if (s) {
+      if (s.steps.some((step) => step.ok === null)) return "working";
+      if (!s.text && s.steps.at(-1)?.ok === false) return "unsure";
+      return s.text ? "writing" : "thinking";
+    }
+    if (this.pleased) return "pleased";
+    if (this.nudging) return "nudge";
+    if (this.automations.some((a) => a.state === "paused" && a.reason && !/^Paused by you/.test(a.reason))) return "concerned";
+    if (this.typing) return "listening";
+    const hour = new Date(this.minute).getHours();
+    if (this.minute - this.touched > 15 * 60_000 && (hour >= 23 || hour < 6)) return "asleep";
+    return "idle";
+  }
   get orb(): OrbState {
     if (this.approvals.length) return "waiting";
     if (this.limitLeft) return "waiting";
@@ -181,6 +306,12 @@ class App {
 
   async start() {
     this.#api = await bridge;
+    addEventListener("online", () => (this.online = true));
+    addEventListener("offline", () => (this.online = false));
+    const touch = () => (this.touched = Date.now());
+    addEventListener("pointerdown", touch, { passive: true });
+    addEventListener("keydown", touch, { passive: true });
+    setInterval(() => (this.minute = Date.now()), 30_000);
     this.panelBrowser = this.#api.browser;
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => (this.systemDark = e.matches));
     this.#api.listen((e) => this.#on(e));
@@ -193,6 +324,8 @@ class App {
       this.#api.call("cloudProviders", null).catch(() => []),
     ]);
     Object.assign(this, { settings, status, rows, tasks, models, providers });
+    void this.loadHushes();
+    this.arrivedAfter = Math.max(0, ...rows.map((r) => r.id));
     await Promise.all(rows.filter((r) => r.role === "assistant").map((r) => this.loadDetails(r.id)));
     const failed = rows.findLast((r) => r.role === "user" && r.status !== "complete");
     if (failed && new URLSearchParams(location.search).get("scene") === "limited")
@@ -398,6 +531,7 @@ ${p.text}
   /** Re-reads the window's messages (after turns were set aside or restored). */
   async reloadRows() {
     this.rows = await this.#api.call("history", { visible: true });
+    this.arrivedAfter = Math.max(0, ...this.rows.map((r) => r.id));
   }
   /** Sets aside everything after this reply, to carry on from it. */
   async branch(reply: number) {
@@ -558,6 +692,11 @@ ${p.text}
         void this.loadProjects();
         this.streaming = null;
         this.streamChat = this.streamProject = null;
+        if (e.assistant.status === "complete" && e.assistant.content) {
+          this.pleased = true;
+          clearTimeout(this.#pleasedTimer);
+          this.#pleasedTimer = setTimeout(() => (this.pleased = false), 1600);
+        }
         void this.loadDetails(e.assistant.id);
         void this.#api.call("tasks", null).then((t) => (this.tasks = t)).catch(() => {});
         void this.loadUsage();
@@ -591,7 +730,9 @@ ${p.text}
         if (!["running", "waiting"].includes(e.status)) void this.loadPool();
         break;
       case "initiated":
-        this.rows = [...this.rows.filter((r) => r.id !== e.message.id), e.message];
+        // OSCAR's own words land at home; another chat's window leaves them for later.
+        if ((e.message.chat ?? 0) === this.chat) this.rows = [...this.rows.filter((r) => r.id !== e.message.id), e.message];
+        if (e.message.origin?.startsWith("initiative:")) void this.loadDetails(e.message.id);
         break;
       case "sign-in":
         // The sign-in page opens once, in the owner's browser; the row keeps a link to it.

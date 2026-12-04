@@ -93,6 +93,8 @@ export interface Activity {
 }
 
 export interface ReplyDetails {
+  /** OSCAR spoke first: why, and what it came from. */
+  initiative?: { kind: InitiativeKind; reason: string; source?: number; memory?: number };
   elapsed_ms?: number;
   foreground_requests?: number;
   activity?: Activity[];
@@ -159,6 +161,7 @@ export type OscarEvent =
 
 export type Risk = "read" | "write" | "destructive" | "egress";
 export type PermissionMode = "ask" | "secure" | "full";
+export type MicMode = "wake" | "listen" | "push" | "off";
 export type Transport = { kind: "stdio"; command: string; args: string[]; env: Record<string, string> } | { kind: "http"; url: string };
 export interface McpServer {
   name: string;
@@ -285,6 +288,40 @@ export interface Waterfall {
   name: string;
   models: Fallback[];
 }
+export type InitiativeKind = "done" | "follow-up" | "rhythm";
+/** One item of the "You" view: a memory, a task or a learned pattern, always with its source. */
+export interface YouItem {
+  kind: "memory" | "task" | "pattern";
+  id: string;
+  text: string;
+  source?: number;
+  when?: string;
+  who?: string;
+  count?: number;
+  corrected?: boolean;
+}
+export interface YouView {
+  people: YouItem[];
+  rhythms: YouItem[];
+  worries: YouItem[];
+  followups: YouItem[];
+}
+export interface ImportItem {
+  id: number;
+  path: string;
+  category: string;
+  title: string;
+  text: string;
+  state: "pending" | "kept" | "dropped";
+  memory?: number;
+}
+export interface MemoryImport {
+  id: number;
+  source: string;
+  name: string;
+  created: string;
+  items: ImportItem[];
+}
 export interface Personalization {
   name: string;
   background: string;
@@ -301,6 +338,9 @@ export interface Personalization {
   language?: string;
   /** "more" | "default" | "less" | "off": how readily OSCAR answers with views. */
   visuals?: string;
+  /** OSCAR's character dials, "0".."4"; empty is the default (dry, "2"). */
+  humor?: string;
+  bluntness?: string;
   /** Instructions that apply only when a message is about this area. */
   areas?: { name: string; instructions: string }[];
 }
@@ -349,6 +389,8 @@ export interface Settings {
   background_providers: string[];
   rotate_keys: boolean;
   permission_mode: PermissionMode;
+  /** How OSCAR listens. Stored now; voice arrives with Slice 13 and opens no microphone before then. */
+  mic_mode: MicMode;
   inputTokens: number;
   /** The local model recall uses to match meaning; empty model = word search only. */
   recall: { model: string; folder: string; megabytes: number; problem: string; memories_indexed: number };
@@ -617,6 +659,17 @@ export interface Actions {
   usage: [null, ProviderUsage[]];
   refreshUsage: [string, Record<string, any>];
   connections: [null, { connections: Connection[]; googleClient: boolean; signingIn: string | null }];
+  you: [null, YouView];
+  correctPattern: [{ key: string; text: string }, null];
+  forgetPattern: [string, null];
+  hush: [{ kind: InitiativeKind; span: "hour" | "tomorrow" | "day" | "week" | "forever" | "off" }, [InitiativeKind, string | null][]];
+  hushes: [null, [InitiativeKind, string | null][]];
+  lookAround: [null, Message | null];
+  importMemories: [{ source: string; name: string; data?: string; text?: string }, MemoryImport];
+  imports: [null, MemoryImport[]];
+  reviewImport: [{ id: number; decisions: { id: number; keep: boolean; text?: string }[] }, MemoryImport];
+  importPrompt: [null, string];
+  setAccount: [{ id: string; role?: "oscar" | "personal" | "other" | ""; label?: string }, { connections: Connection[]; googleClient: boolean; signingIn: string | null }];
   connectAccount: [{ kind: "google" | "mcp"; url?: string; name?: string }, null];
   cancelSignIn: [null, null];
   declineConnect: [number, null];
@@ -770,6 +823,8 @@ export interface Connection {
   kind: "google" | "mcp" | "server";
   label: string;
   who: string;
+  /** Whose it is: OSCAR's own, the owner's personal one, or another of theirs; empty until set. */
+  role?: "oscar" | "personal" | "other" | "";
   state: "connected" | "connecting" | "expired" | "failed" | "off" | "held" | "stopped" | "changed" | "idle";
   reaches: string[];
   trust: string[];
@@ -802,7 +857,7 @@ export interface RegistryHit {
   package: { kind: string; id: string; version: string } | null;
   tested: boolean;
 }
-export interface GoogleAccount { id: string; label: string; who: string; scopes: string[]; servers: string[]; connected: string; expires: string | null; state: string }
+export interface GoogleAccount { id: string; label: string; who: string; /** Whose it is; empty until the owner says. */ role?: "oscar" | "personal" | "other" | ""; scopes: string[]; servers: string[]; connected: string; expires: string | null; state: string }
 export interface GoogleApps {
   /** OSCAR's OAuth client is on this machine. */
   ready: boolean;

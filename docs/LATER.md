@@ -379,3 +379,11 @@ Sources checked 2026-12-03: Inkling 2 Mini (letsdatascience.com, openrouter.ai),
 - measured from the trace log: tokens per correctly finished task, calls per message, latency and limit hits.
 
 Claim a new architecture only if Senses wins clearly.
+
+## Slice 09 + 10 leftovers (2026-12-04)
+
+- **Model-phrased initiatives:** let a free model word the unprompted message from the same signal, keeping the rule-based "why".
+- **More initiative sources:** mail, calendar and connectors (14a), once those exist. The engine takes any `Signal`.
+- **Fusion and Shell views of the hologram** (prototype A and C): Reach and Tricks as rings around the mind.
+- **A motion-feel setting** (springy, crisp) if the owner wants a choice; the module already takes tokens.
+- **Remember where the floating Orb was left.**

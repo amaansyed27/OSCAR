@@ -29,6 +29,12 @@
   const connector = $derived(item.connector ?? orbit.connectors.find((k) => k.id === s?.connector) ?? null);
   const runs = $derived(!connector || (orbit.runtimes[connector.runtime] ?? false));
 
+  // Whose each account is (OSCAR's own, the owner's main one, another of theirs) and its label.
+  const WHOSE = [["oscar", "OSCAR"], ["personal", "Mine"], ["other", "Other"]] as const;
+  function identity(id: string, arg: { role?: "oscar" | "personal" | "other"; label?: string }) {
+    void orbit.act(id, () => app.call("setAccount", { id, ...arg })).then(() => orbit.loadGoogle());
+  }
+
   function connect() {
     if (s) return void orbit.connect(s, { folder }).then(() => (folder = ""));
     if (connector) return void orbit.act(item.id, () => app.call("addConnector", { id: connector.id, name: connector.id, folder: folder.trim() || null }));
@@ -95,7 +101,13 @@
       <h3>Accounts</h3>
       {#each g.accounts as a (a.id)}
         <div class="acct">
-          <span><b>{a.who || a.label}</b>{#if a.label && a.label !== a.who}<small>{a.label}</small>{/if}</span>
+          <span class="id">
+            <b>{a.who || a.label}</b>
+            <input class="lbl" value={a.label === a.who ? "" : a.label} maxlength="40" placeholder="Name it" aria-label="Label for {a.who}" onchange={(e) => identity(a.id, { label: (e.target as HTMLInputElement).value })} />
+          </span>
+          <span class="whose" role="group" aria-label="Whose is {a.who}">
+            {#each WHOSE as [role, name] (role)}<button aria-pressed={(a.role || "") === role} onclick={() => identity(a.id, { role })}>{name}</button>{/each}
+          </span>
           {#if confirming === a.id}
             <button class="btn" onclick={() => (confirming = null)}>Keep</button>
             <button class="btn danger" onclick={() => orbit.act(a.id, () => app.call("revokeConnection", a.id)).then(() => ((confirming = null), orbit.loadGoogle()))}>Disconnect</button>
@@ -182,7 +194,13 @@
   .rule [aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--shadow); }
   .acct { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 4px; border-top: 1px solid var(--rule); font-size: 14px; }
   .acct b { font-weight: 400; }
-  .acct small { margin-left: 8px; color: var(--ink-3); font-size: 12px; }
+  .acct .id { display: grid; min-width: 0; flex: 1; }
+  .lbl { width: 100%; max-width: 220px; padding: 1px 5px; margin-left: -5px; border: 1px solid transparent; border-radius: 6px; background: none; font-size: 12px; color: var(--ink-3); outline: none; }
+  .lbl:hover { border-color: var(--rule-2); }
+  .lbl:focus { border-color: var(--accent-fill); background: var(--raised); color: var(--ink); }
+  .whose { display: inline-flex; flex: none; padding: 2px; border-radius: 8px; background: var(--sunk); }
+  .whose button { height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; color: var(--ink-3); }
+  .whose [aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--shadow); }
   .add { justify-self: start; margin-top: 6px; }
   .folder { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .path { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

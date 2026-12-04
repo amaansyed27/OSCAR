@@ -293,7 +293,7 @@ const shot = async (page, name) => {
       await page.locator(".moon", { hasText: "@release-notes" }).click({ force: true });
       await page.locator(".side .tricks li.picked", { hasText: "release-notes" }).waitFor();
       assert.equal(await page.getByRole("radio", { name: "Tricks" }).getAttribute("aria-checked"), "true");
-      assert.equal(await page.getByRole("radiogroup", { name: "Reach or Tricks" }).count(), 1, "one switch, at the top");
+      assert.equal(await page.getByRole("radiogroup", { name: "Reach, Tricks or Growth" }).count(), 1, "one switch, at the top");
       assert.equal(await page.locator(".keys button", { hasText: "Tricks" }).count(), 0, "no second Tricks button");
       await shot(page, "map-tricks-light");
     });

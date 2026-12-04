@@ -10,7 +10,8 @@ use serde::Serialize;
 const COLUMNS: &str = "m.id,m.role,m.content,m.created,m.status,m.origin,(SELECT replaced_by FROM superseded x WHERE x.message=m.id),(SELECT kind FROM superseded x WHERE x.message=m.id),m.chat";
 /// Messages that chat context reads: complete, the owner's or OSCAR's replies (not its own
 /// posts or asides), and not set aside.
-pub(crate) const IN_CONTEXT: &str = "m.status='complete' AND COALESCE(m.origin,'')='' AND m.id NOT IN (SELECT message FROM superseded)";
+// OSCAR's own first words (an initiative) are part of the talk; automation reports are not.
+pub(crate) const IN_CONTEXT: &str = "m.status='complete' AND (COALESCE(m.origin,'')='' OR m.origin LIKE 'initiative:%') AND m.id NOT IN (SELECT message FROM superseded)";
 
 fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -118,7 +119,7 @@ impl Store {
         origin: Option<&str>,
     ) -> Result<i64> {
         // OSCAR's own posts (automation runs) land at home; the rest in the open chat.
-        let chat = if origin.is_some_and(|o| o.starts_with("automation") && !o.ends_with(":reply")) { 0 } else { self.chat() };
+        let chat = if origin.is_some_and(|o| (o.starts_with("automation") && !o.ends_with(":reply")) || o.starts_with("initiative")) { 0 } else { self.chat() };
         self.db.execute(
             "INSERT INTO messages(role,content,status,origin,chat) VALUES(?,?,?,?,?)",
             params![role, content, status, origin, chat],

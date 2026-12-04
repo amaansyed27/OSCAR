@@ -17,6 +17,8 @@
   /* Provider colours, given out in the order providers are first used. */
   --p1: #2f5fa8; --p2: #59715c; --p3: #c9951a; --p4: #c47855; --p5: #6aa9cf; --p6: #8a6fb0;
   --measure: 720px; --lane: 260px; --bubble: #efe8e0;
+  /* Growth hologram: ink-blue traces on paper, terracotta for what's new. */
+  --holo-line: 14 68 144; --holo-hot: 196 120 85; --holo-star: 14 68 144; --holo-glow: 0; --holo-bg: var(--paper);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -27,9 +29,17 @@
   --bubble: #26282a; --sage: #8faa92; --sage-soft: rgb(143 170 146 / .14); --blue: #a8daf9; --warn: #e2b25c;
   --shadow: 0 1px 0 rgb(0 0 0 / .3), 0 14px 30px -18px rgb(0 0 0 / .75);
   --shadow-pop: 0 22px 52px -18px rgb(0 0 0 / .8), 0 0 0 1px var(--rule-2);
+  /* Growth hologram in the dark: amber light, added up so it glows. */
+  --holo-line: 240 150 80; --holo-hot: 255 214 140; --holo-star: 236 231 225; --holo-glow: 1; --holo-bg: #0f1011;
   color-scheme: dark;
 }
 @media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; --mid: 0ms; } }
+/* Motion tokens beyond durations (lib/motion.ts sets them per feel). */
+:root { --arrive: var(--spring); --travel: 6px; --press: .96; }
+/* Press: the app's own buttons dip under the pointer and come back (still under reduced motion). */
+:is(.btn, .ghost, .primary, .danger, .tool, .seg button, .tabs button, .chips button, .switch, .send):not(:disabled):active { transform: scale(var(--press)); }
+:is(.btn, .ghost, .primary, .danger, .tool, .seg button, .tabs button, .chips button, .send) { transition: transform var(--fast) var(--arrive), background var(--fast) var(--ease), color var(--fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :is(.btn, .ghost, .primary, .danger, .tool, .seg button, .tabs button, .chips button, .switch, .send):active { transform: none; } }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }

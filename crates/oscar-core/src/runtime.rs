@@ -148,10 +148,19 @@ impl Runtime {
         let me = self.clone();
         tokio::spawn(async move {
             let _ = me.start_automations().await;
+            let mut looked = 0i64;
             loop {
                 tokio::select! {
                     _ = me.shutdown.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_secs(2)) => { let _ = me.automation_tick().await; }
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                        let _ = me.automation_tick().await;
+                        // OSCAR looks for something worth saying once a minute.
+                        let now = me.now().timestamp();
+                        if now - looked >= crate::companion::LOOK_EVERY_SECS {
+                            looked = now;
+                            let _ = me.initiative_tick().await;
+                        }
+                    }
                 }
             }
         });
@@ -363,6 +372,58 @@ impl Runtime {
             ),
 
             Action::Memories(query) => output(self.read(move |s| s.memories(&query)).await?),
+            Action::You => {
+                let (now, tz) = (self.now(), crate::companion::local_offset());
+                // Patterns are fresh when the owner looks.
+                self.db(move |s| s.relearn_patterns(now, tz).map(|_| ())).await?;
+                output(self.read(move |s| s.you(now, tz)).await?)
+            }
+            Action::CorrectPattern(c) => {
+                self.db(move |s| s.correct_pattern(&c.key, &c.text)).await?;
+                self.emit(Event::Memory);
+                Ok(Value::Null)
+            }
+            Action::ForgetPattern(key) => {
+                self.db(move |s| s.forget_pattern(&key)).await?;
+                self.emit(Event::Memory);
+                Ok(Value::Null)
+            }
+            Action::Hush(h) => {
+                let kind = crate::companion::initiative::Kind::parse(&h.kind)?;
+                let now = self.now();
+                self.db(move |s| s.hush(kind, &h.span, now)).await?;
+                let now = self.now();
+                output(self.read(move |s| s.hushes(now)).await?)
+            }
+            Action::Hushes => {
+                let now = self.now();
+                output(self.read(move |s| s.hushes(now)).await?)
+            }
+            Action::LookAround => output(self.initiative_tick().await?),
+            Action::ImportMemories(i) => {
+                use base64::Engine;
+                let bytes = match (&i.data, &i.text) {
+                    (Some(d), _) => base64::engine::general_purpose::STANDARD.decode(d).map_err(|_| anyhow!("That file couldn't be read."))?,
+                    (None, Some(t)) => t.clone().into_bytes(),
+                    _ => return Err(anyhow!("Give OSCAR a file or paste the answer.")),
+                };
+                let drafts = crate::companion::import::parse(&i.name, &bytes)?;
+                let source = i.source.trim().to_lowercase();
+                let source = if source.is_empty() { "another assistant".into() } else { source };
+                output(self.db(move |s| s.stage_import(&source, &i.name, &drafts)).await?)
+            }
+            Action::Imports => output(self.read(|s| s.open_imports()).await?),
+            Action::ReviewImport(r) => {
+                self.interrupt();
+                let done = self.db(move |s| s.review_import(r.id, &r.decisions)).await?;
+                self.emit(Event::Memory);
+                output(done)
+            }
+            Action::ImportPrompt => Ok(json!(crate::companion::import::DEEP_PROMPT)),
+            Action::SetAccount(a) => {
+                self.db(move |s| s.set_account_identity(&a.id, a.role.as_deref(), a.label.as_deref())).await?;
+                self.connections().await
+            }
             Action::Edit(edit) => {
                 self.interrupt();
                 self.db(move |s| match (edit.id, edit.source) {

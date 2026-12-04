@@ -104,7 +104,25 @@ impl Runtime {
                 json!({ "id": id, "name": name, "tools": tools })
             })
             .collect();
-        let accounts = self.read(|s| Ok(google::accounts(s))).await?;
+        // Each account with whose it is and the owner's own label, if set.
+        let accounts = self
+            .read(|s| {
+                let ids = s.account_identities()?;
+                google::accounts(s)
+                    .into_iter()
+                    .map(|a| {
+                        let mut v = serde_json::to_value(&a)?;
+                        if let Some((role, label)) = ids.get(&a.id) {
+                            v["role"] = json!(role);
+                            if !label.is_empty() {
+                                v["label"] = json!(label);
+                            }
+                        }
+                        Ok(v)
+                    })
+                    .collect::<Result<Vec<Value>>>()
+            })
+            .await?;
         Ok(json!({ "ready": ready, "apps": apps, "accounts": accounts }))
     }
 

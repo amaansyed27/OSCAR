@@ -42,7 +42,7 @@
       <line class="tick" class:lit={hover === i} x1={m.x} y1={m.y} x2={m.x} y2={m.y + 14} />
     {/each}
   </svg>
-  <div class="orb"><Orb state={app.orb} size={38} /></div>
+  <div class="orb"><Orb size={38} /></div>
   {#each moments as m, i (m.kind)}
     <button class="moment {m.side}" style="left: {(m.x / W) * 100}%; top: {(m.y / H) * 100}%; animation-delay: {80 + i * 70}ms"
       onmouseenter={() => (hover = i)} onmouseleave={() => (hover = null)} onfocus={() => (hover = i)} onblur={() => (hover = null)}

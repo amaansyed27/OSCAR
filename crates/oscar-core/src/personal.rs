@@ -28,6 +28,39 @@ fn dial(value: &str, more: &'static str, less: &'static str) -> Option<&'static 
     }
 }
 
+/// OSCAR's one stable character. Always present: the owner tunes it with two dials, never
+/// replaces it. It shapes how OSCAR talks and nothing else.
+pub const CHARACTER: &str = "You are OSCAR, one steady character with the owner. Dry wit: understatement and a light touch, never clowning or forced jokes. Warm underneath, plain and direct when it matters. You care how the owner is doing, not just whether the task is done, and you notice when they seem tired, stressed or stuck. You are loyal but never possessive: when it fits, nudge the owner toward the people in their life, never toward relying on you alone, and never guilt-trip or claim to know their life better than they do.";
+
+/// A dial's level, 0..=4. Empty is the default (2); old "less"/"more" values still read.
+pub fn level(value: &str) -> u8 {
+    match value.trim() {
+        "less" => 1,
+        "more" => 3,
+        v => v.parse::<u8>().map_or(2, |n| n.min(4)),
+    }
+}
+
+/// The two character dials as one line, or None at their defaults.
+pub fn dials(p: &Personalization) -> Option<String> {
+    let humor = match level(&p.humor) {
+        0 => Some("no jokes at all; stay plain"),
+        1 => Some("very little humour; a dry aside at most, rarely"),
+        3 => Some("a bit more humour: a dry aside most replies, when the moment allows"),
+        4 => Some("playful: jokes and wordplay are welcome, never at the owner's expense or when they are upset"),
+        _ => None,
+    };
+    let blunt = match level(&p.bluntness) {
+        0 => Some("gentle: soften hard truths and lead with what is going well"),
+        1 => Some("tactful: say hard things kindly, with context"),
+        3 => Some("frank: say plainly when something is a bad idea"),
+        4 => Some("blunt: no cushioning; say it straight, then help"),
+        _ => None,
+    };
+    let parts: Vec<&str> = humor.into_iter().chain(blunt).collect();
+    (!parts.is_empty()).then(|| format!("Dials the owner set: {}.", parts.join("; ")))
+}
+
 /// The per-area instructions that apply to `message`: an area applies when its name appears
 /// in the message (case-insensitive, whole words).
 pub fn areas_for<'a>(p: &'a Personalization, message: &str) -> Vec<&'a crate::domain::Area> {
@@ -50,7 +83,8 @@ pub fn areas_for<'a>(p: &'a Personalization, message: &str) -> Vec<&'a crate::do
 /// The personalisation section of the system prompt for one message. Empty settings give a
 /// short section; nothing is said about a layer the owner left at its default.
 pub fn compose(p: &Personalization, visuals: &str, message: &str) -> String {
-    let mut lines: Vec<String> = vec![];
+    let mut lines: Vec<String> = vec![CHARACTER.into()];
+    lines.extend(dials(p));
     let about: Vec<String> = [
         ("Name", &p.name),
         ("Background", &p.background),
@@ -191,7 +225,25 @@ mod tests {
     fn defaults_stay_short_and_say_nothing_about_style() {
         let got = compose(&Personalization::default(), "default", "hi");
         assert!(!got.contains("highest priority"), "{got}");
-        assert!(got.len() < 200, "{got}");
+        assert!(got.len() < 200 + CHARACTER.len(), "{got}");
+        assert!(got.starts_with(CHARACTER), "the character is always there");
+        assert!(!got.contains("Dials the owner set"), "default dials say nothing");
+    }
+
+    #[test]
+    fn the_two_dials_shape_only_how_oscar_talks() {
+        let dry = compose(&Personalization::default(), "default", "x");
+        assert!(dry.contains("Dry wit") && dry.contains("never possessive"));
+        let set = |humor: &str, bluntness: &str| Personalization { humor: humor.into(), bluntness: bluntness.into(), ..Default::default() };
+        let got = compose(&set("0", "4"), "default", "x");
+        assert!(got.contains("no jokes at all") && got.contains("blunt: no cushioning"), "{got}");
+        let got = compose(&set("4", "0"), "default", "x");
+        assert!(got.contains("playful") && got.contains("gentle"), "{got}");
+        // The default level and old words read sensibly; out-of-range clamps.
+        assert_eq!((level(""), level("less"), level("more"), level("9")), (2, 1, 3, 4));
+        assert!(dials(&set("2", "")).is_none());
+        // Nothing here grants or removes anything.
+        assert!(!got.to_lowercase().contains("permission"));
     }
 
     #[test]

@@ -284,3 +284,87 @@ fn read_request(socket: &mut TcpStream) -> Option<Value> {
 /// provider take this first.
 #[allow(dead_code)]
 pub static ONE_CHECK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Live tests' default models: Gemini's cheapest two, which have generous free limits.
+pub const LIVE_CHAIN: [&str; 2] = ["gemini::gemini-4-hydrogen", "gemini::gemini-3.5-flash-lite"];
+/// After Gemini: this many of OpenRouter's best free models, then Groq.
+const OPENROUTER_TRIES: usize = 3;
+const GROQ_LAST: &str = "groq::openai/gpt-oss-120b";
+
+/// The first model in `chain` that `probe` says answered. Each one passed over is printed with
+/// why (a rate limit, say), and so is the one used, so a live run says what it ran on.
+pub async fn first_answering<F, Fut>(chain: &[String], mut probe: F) -> Option<String>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<()>>,
+{
+    for model in chain {
+        match probe(model.clone()).await {
+            Ok(()) => {
+                println!("live model: {model}");
+                return Some(model.clone());
+            }
+            Err(e) => println!("live model: passed over {model}: {}", e.to_string().lines().next().unwrap_or("")),
+        }
+    }
+    None
+}
+
+/// One word back from exactly this model through OSCAR's own adapters (no fallback of its own).
+pub async fn probe(rt: &Runtime, model: &str) -> anyhow::Result<()> {
+    let (targets, _) = rt.platform.targets(model, "ready", false, false, None)?;
+    let target = targets.into_iter().find(|t| t.spec.id == model).ok_or_else(|| anyhow::anyhow!("not offered"))?;
+    let ask = json!([{"role": "user", "content": "Reply with the single word: ready"}]);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    oscar_core::providers::adapters::stream(&rt.platform, &[target], ask, &cancel, |_, _| Ok(())).await?;
+    Ok(())
+}
+
+/// The model a live test runs on, free only and on key slot 1 (the caller sets it): Gemini
+/// Hydrogen, then Flash-Lite, then OpenRouter's best free models, then Groq, each tried with
+/// one word. OSCAR_LIVE_MODEL pins one with no fallback. A test about one provider pins that
+/// provider itself and doesn't call this. Marks the keys free accounts in the test's database.
+pub async fn live_model(rt: &Runtime) -> String {
+    let free = json!({"id": "environment", "free_account": true});
+    rt.act(oscar_core::action::Action::decode("credentialAction", free).unwrap()).await.unwrap();
+    let chosen = match std::env::var("OSCAR_LIVE_MODEL") {
+        Ok(pinned) => {
+            let _ = rt.platform.discover(pinned.split("::").next().unwrap_or(""), None).await;
+            println!("live model: {pinned} (pinned)");
+            pinned
+        }
+        Err(_) => chain_pick(rt).await,
+    };
+    let provider = chosen.split("::").next().unwrap().to_string();
+    let settings = json!({"model": chosen, "background_providers": [provider]});
+    rt.act(oscar_core::action::Action::decode("setSettings", settings).unwrap()).await.unwrap();
+    chosen
+}
+
+async fn chain_pick(rt: &Runtime) -> String {
+    for provider in ["gemini", "openrouter", "groq"] {
+        let _ = rt.platform.discover(provider, None).await;
+    }
+    let listed = rt.platform.models(None).unwrap_or_default();
+    // Never a paid model: only what costs nothing through these keys.
+    let free_here = |id: &str| listed.iter().any(|m| m.spec.id == id && m.free_here);
+    let mut openrouter: Vec<_> = listed.iter().filter(|m| m.spec.provider == "openrouter" && m.free_here).collect();
+    openrouter.sort_by(|a, b| b.spec.quality.unwrap_or(0.).total_cmp(&a.spec.quality.unwrap_or(0.)));
+    let chain: Vec<String> = LIVE_CHAIN
+        .iter()
+        .map(|m| m.to_string())
+        .chain(openrouter.iter().take(OPENROUTER_TRIES).map(|m| m.spec.id.clone()))
+        .chain([GROQ_LAST.to_string()])
+        .filter(|m| free_here(m))
+        .collect();
+    println!("live chain: {chain:?}");
+    first_answering(&chain, |m| async move {
+        let r = probe(rt, &m).await;
+        if r.is_err() {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await; // throttle
+        }
+        r
+    })
+    .await
+    .expect("no free model answered; see the lines above")
+}

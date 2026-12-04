@@ -2,7 +2,7 @@
 
 Rewritten at the end of every run (and during long runs). History lives in [CHANGELOG.md](CHANGELOG.md); parked ideas in [docs/LATER.md](docs/LATER.md).
 
-**Updated:** 2026-12-03 (model picker, thinking levels, relays) · **Where:** `fix/model-picker` (not merged or pushed)
+**Updated:** 2026-12-04 (Slices 09 + 10: Companion, personality, Growth) · **Where:** `claude/feat-09-10-4d0b42` (not merged or pushed)
 
 Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box, or a real free model), **FIXTURE-TESTED** (real app or core against a local fixture), **NOT VERIFIED**.
 
@@ -17,7 +17,7 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 06 | Connections & Automations, finished as Orbit (Reach + Tricks) | Merged to main |
 | 07 | Files & artifacts: homes, the OSCAR Box, files in, the artifact panel, Doc and Deck Wizards, Storage, the Made library | Merged to main |
 | 08 | Quiet sidebar, Projects, Work mode, the side panel for every chat, PC-wide file access by mode, custom endpoints, a real browser with Ask OSCAR; the model fixes merged in** | Merged to main |
-| 09 + 10 | OSCAR Companion & personality; bring your memories from other assistants | |
+| 09 + 10 | OSCAR Companion & personality; bring your memories from other assistants; Growth | Built on `claude/feat-09-10-4d0b42`, awaiting review |
 | 11a + 11b + 12 | Moons (Workers) and Harnesses; computer use and a Chrome extension; Hardening, including token efficiency (docs/LATER.md) | |
 | 13 + 14b | Voice; Meet & calls | |
 | 14a | Chief of Staff | |
@@ -25,7 +25,40 @@ Labels: **VERIFIED-IN-APP** (seen in the running desktop app, the real OSCAR Box
 | 17b | First release (versioning, installer, updater, setup) | |
 | 18 | ZeroBook home server + local models | Last |
 
-## This run: model picker, thinking levels, relays (`fix/model-picker`)
+## This run: Slices 09 + 10 (`claude/feat-09-10-4d0b42`)
+
+Commits: `c3588a6` (core), `c468148` (UI), then the picks and this report.
+
+**Picked by the planner, not the owner** (the owner handed the picks over on 2026-12-04 before sleeping). Each can be flipped on review; the losing variants were removed but are in `c468148`.
+- **Spoke first: line.** A small nudge Orb, "Spoke first · time · why" above the message, hush below. Lost: a note under it, a card.
+- **You view: portrait.** A 24-hour dial from the learned rhythm, people as name chips, three columns. Lost: four shelves.
+- **Growth: stage.** The hologram fills the page. Lost: a side list of recent memories.
+- **Motion: calm** (160/220 ms, no overshoot). It fits "calm and uncluttered"; the Orb keeps its own springs. Lost: springy, crisp, and the feel picker in Settings.
+
+| What | Label |
+|---|---|
+| **Voice:** one character (dry wit, warmth, care; nudges toward people, never possessive) first in every system prompt; Humour and Bluntness dials (0–4, default 2) in Settings → Companion with a live sample line; they shape the prompt only | FIXTURE-TESTED (core) · seen in browser preview |
+| **Initiative engine:** looks every 60 s; at most one unprompted message a day; never while answering or within 10 min of the owner's last message; sources: done work (an automation paused not by the owner), follow-ups (a dated memory from the last 2 days not mentioned since), rhythm (unusually late, or quiet 3+ days); says why; hush a kind for a day, a week or for good; shows at home as a normal message, Orb in "nudge" until seen; no OS notifications. New sources plug in as more `Signal`s | FIXTURE-TESTED (6 integration tests) · seen in browser preview |
+| **Orb faces:** 15 states ported from the prototype with spring motion; driven by real state (offline, approvals, limit, error, working, writing, thinking, pleased, nudge, concerned, listening, asleep, idle); still under reduced motion | Seen in browser preview; NOT VERIFIED in the desktop app |
+| **Floating Orb:** second Tauri window, transparent, always on top, draggable, Settings → Companion; same face via an event; click brings OSCAR forward | VERIFIED-IN-APP 2026-12-04 on isolated data: opens transparent above the taskbar, real-mouse drag moves it, real-mouse click restores a minimized OSCAR, face and theme arrive on open. Fixed: it crashed the WebView (window built in a sync command; now async) and opened on "idle" until the next face change (now a hello handshake). `test:desktop` covers it |
+| **You view** (Memories → You): people, rhythms, worries, follow-ups; each opens with its source message, Correct and Forget | FIXTURE-TESTED (core) · seen in browser preview, both themes |
+| **Bring memories** (Memories → Bring memories): Claude export (ZIP of Markdown, Markdown, JSON or the "[date] - fact" text Claude's help article gives); ChatGPT, Gemini and others get a prompt to paste; every fact reviewed (tick, edit) before it's kept; stored source-linked | FIXTURE-TESTED (core) · seen in browser preview; real Claude export file NOT VERIFIED |
+| **Accounts** (Orbit → Google → Accounts, where accounts already live; a Settings "Accounts" page was retired in Slice 06 and its test guards that): each account is OSCAR / Mine (one) / Other, with a label you can edit, kept across sign-ins | FIXTURE-TESTED (core, 15/15 with companion); UI NOT VERIFIED with a real Google sign-in |
+| **Pattern learning:** your usual day, late nights, busiest weekdays, how often you talk; from your own messages over 60 days (needs 20 messages over 5 days); correct or forget; a corrected one is never overwritten | FIXTURE-TESTED |
+| **Growth** (Orbit → Growth): B · Circuit on real data, one trace per memory (seeded by id, so old traces never move), one inner ring per pattern; drag to turn; hover a node to read the memory, click to open it; pulses while OSCAR works; dims asleep/offline; scrubber replays real dates; its own tokens per theme | Seen in browser preview, both themes; hover/click/scrubber checked by script |
+| **Motion module** (`app/src/lib/motion.ts`): tokens, a spring, rise/slide/pop/fold, press; messages and pages rise in, switches and buttons press; 0 ms under reduced motion | Seen in browser preview |
+
+| **Floating Orb controls (owner review rounds, 2026-12-04):** a 72 px Orb with a state dot (online, attention, error, offline). On hover, four controls rise onto a faint arc under it, like the sidebar's dock: Open OSCAR, Access, Mic and Quiet, each icon showing its state. The one under the pointer grows, its neighbours less, the far ones step back, and a small pill names it with its state. A click steps a control to its next state (Mic: wake → always → push → off; Access: ask every time → ask for changes → full; Quiet: an hour ↔ off). No menus on the controls. Right-click keeps Open OSCAR, Preferences (Settings → Companion) and Hide Orb. Click the Orb to open OSCAR, drag to move. The Archive companion's motion and handle timing are kept. Window 180×150 | VERIFIED-IN-APP 2026-12-04 on isolated data, light and dark: hover, a control hovered, and a click that steps the mic and keeps the controls open, driven through the WebView's own input (CDP) and screenshotted (`.oscar/evidence/09-10/cdp-*`). Real-mouse screenshots of hover and the hovered label: `orb-*-hover*.png`. A real OS-level click from my script didn't land reliably (WebView2 got stale positions after a cursor teleport), so a real-mouse click is NOT VERIFIED by me. `test:desktop` 10/10 clicks Mic and checks `mic_mode` and the label |
+| **Mic mode** (wake word, always listening, push to talk, off): stored setting only; nothing opens a microphone; every place it is chosen says "Voice arrives with Voice. Nothing listens yet." | FIXTURE-TESTED (setting + validation through the desktop suite) |
+| **Tray menu:** Open OSCAR, Floating Orb (ticked when up), Mic, Access, Quiet, Auto submenus with ticks and the current value in the title, Automations, Quit; choices go to the main window as the same acts as the Orb; the main window sends the ticks back (`tray_sync`) | FIXTURE-TESTED (`tray.rs` unit test maps every item to its act; `tray_sync` runs in `test:desktop`); clicking the real tray menu NOT VERIFIED |
+| **Settings → Companion (owner picked the ring, 2026-12-04):** a big live Orb with its controls as a ring with readings, and one humour × bluntness pad (drag or arrow keys; the sample answer changes as you go, kept on release); speaking first as three chips; "Put it on your desktop" | Seen in browser preview, both themes; Companion section opens in `test:desktop` |
+| **Orb motion from the Archive Orb** (owner allowed, 2026-12-04): body travel on the Archive's damped spring (ratio 0.84, ω 19, 45 ms start from rest, residual snapped after 700 ms), facial parts on smoothstep (gaze 95 ms, curves 170 ms, lids 210 ms), gaze limits ±14/±10 acquired in ~95 ms, 160 ms blink, and one eye outline that unfolds from the closed arc into the open eye. Its freshness/trusted-source plumbing and Sentry/access toolbar were left out | Seen in browser preview; NOT VERIFIED by eye in the desktop app |
+| **Live-test model chain** (`tests/common` `live_model`, `tests/live-model.cjs`): live tests that don't test one provider run on Gemini `gemini-4-hydrogen`, then `gemini-3.5-flash-lite`, then OpenRouter's three best free models by quality, then Groq `gpt-oss-120b`; each is asked for one line first and a rate limit (or any failure) moves on; only models that cost nothing through these keys; key slot 1; prints the chain and the model used. `OSCAR_LIVE_MODEL` / `OSCAR_MODEL` pin one with no fallback. Used by `live_memory`, `desktop-files-live`, `desktop-made-live`; provider tests (`live_reasoning`, `live_usage`, `desktop-automations-live`) and the owner-data tests (`live_search`, `live_google`) keep their own models | FIXTURE-TESTED: Rust, a real 429 from the fixture provider hands over to the next model and isn't retried (2 tests); node `tests/live-model.test.cjs`, both Gemini limited → OpenRouter's best free, a paid one never tried, a pin gets no fallback. Live run NOT VERIFIED (no live calls spent; the Gemini model ids are the owner's, unchecked) |
+| **Orbit header:** in the list view the Reach / Tricks / Growth switch was cut off under the detail column; the header now wraps, so the switch takes its own row when the column is narrow | Seen in browser preview at 1280×720 and 900×640, both themes |
+
+Evidence: `.oscar/evidence/09-10/` (browser preview with the mock bridge, 1280×720, light and dark) and `.oscar/evidence/09-10/orb-*` and `cdp-*` (the real app).
+
+## Earlier run: model picker, thinking levels, relays (merged to main)
 
 | Commit | What | Label |
 |---|---|---|
@@ -161,6 +194,9 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: the owner's real home paths; `find` on a big tree; the rest of `desktop-work` on Quiet (hit the free Groq limit).
 
 ## Run after merge (NOT VERIFIED, per "test only what changed")
+- **09 + 10 desktop suites ran 2026-12-04 (owner's OSCAR closed, isolated data):** `npm run test:desktop` **10/10** after the floating Orb fix (opens Settings → Companion, the floating Orb, and Orbit → Growth in the real app); `tests/desktop-tools-ui.cjs` **17/17**, after one fix (first run failed "no retired sections": the new Settings → Accounts page; moved into Orbit). Still not run: the full `cargo test -p oscar-core`.
+- **09 + 10 in the real app, by hand:** the Orb faces (the floating Orb's face is checked on open, not through every change), an initiative on real data, Accounts with a real Google sign-in, a real Claude memory export.
+- 09 + 10 ran: the 6 companion tests, 12 unit tests, and continuity, memory_truth, accounts, actions and projects (82/82). No live provider calls this run.
 - This run: ran `thinking_generic`, `relays`, `reasoning_levels`, `custom_endpoints`, `platform`, `model_checks`, `model_fixes`, `memory_truth`, `fallback`, `actions`, `continuity` and the core lib tests (all pass). Not run: the full core suite, `npm run test:desktop`, `desktop-custom-endpoint.cjs`.
 - Relays live with the owner's keys: not run (no keys used by the builder).
 
@@ -168,6 +204,14 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - The owner's app on key 2, live: not run (no live calls).
 
 ## Decisions (and why)
+- **Owner allowed Archive Orb code, 2026-12-04.** Its motion values, eye geometry and floating smoothness were ported into `app/src/lib/orb.ts` and `FloatOrb.svelte`; nothing else from the Archive.
+- **The Orb's window and the tray never change settings themselves.** They send one act to the main window (`app.quick`), which owns the state and sends it back, so the Orb, the tray and Settings can't disagree.
+- **Quiet is the existing hush, for every kind at once,** with two new spans (an hour, till 7 tomorrow morning).
+- **Initiative is rule-based and worded by OSCAR's code, not a model:** free, predictable, and it can always say exactly why. A model-phrased version is in docs/LATER.md.
+- **An initiative message counts as chat context,** so the owner's reply to it makes sense to the model.
+- **Imported facts get a hidden source message** (chat -1, origin `import:…`) saying where they came from, so they're source-linked like any memory and never show in a chat.
+- **Account role and label live in their own columns,** so signing in again never overwrites them.
+- **Claude's export format isn't officially documented** (checked live 2026-12-04: the help article only shows copying memory out; a Markdown ZIP export is reported as coming), so the importer accepts every shape seen.
 - **Keep `[#12]` chips, tidy the rest:** inline citations are a designed, clickable feature (and tested). Only invented notation goes. Recalled memories stay in "Recalled … ›".
 - **15 s, not zero, for a picked model:** the default model is itself a pick, so "never wait" would turn every brief TPM blip into a card.
 - **A trace per turn in SQLite, not a log file:** it sits beside the reply it explains, is easy to cap, and goes with Delete history.
@@ -181,6 +225,13 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: `rotate_keys` off; the per-key proxy stays the owner's.
 
 ## Known issues and risks
+- **The first `npm start` on real data may speak first** if a follow-up or rhythm signal is due. That's the feature, but it's the first time it meets real data.
+- **Follow-ups rely on memories having a date** (`occurred`); undated plans never trigger one.
+- **The You view sorts people by key prefixes and relation words,** so some people land in "On your mind" or nowhere.
+- **The hologram is sparse with few memories;** a faint globe edge keeps it readable.
+- **The floating Orb's position isn't remembered** between runs (bottom-right each time).
+- **The floating Orb's window is 180×150** (room for the arc of controls on hover). Its transparent parts still catch clicks.
+- **Access is one click from Full access** (ask for changes → full). The owner asked for click-to-step with no menus; a confirm on Full may be wanted.
 - **A guessed thinking field costs nothing extra but can be wrong** until a check runs: a model may show Low/Medium/High it doesn't take. The first chat that sends it learns from a refusal; a server that silently ignores it stays "not confirmed yet".
 - **Relays are unofficial resellers** with unknown data handling; they're kept out of Auto by default, but anything picked by hand goes to them.
 - **Routing may check cooldowns by the short model id** while they're recorded under the full id (seen while testing resting keys; not changed).
@@ -196,6 +247,13 @@ Live runs used the owner's real `~/.oscar` (backed up first), key 1 only, thrott
 - Carried: one flaky MCP test; spending is an estimate; `tests/desktop-mcp.cjs` drives retired pages; `LNK4098` on debug builds.
 
 ## Try first
+
+- **Orbit → Google:** mark each account OSCAR, Mine or Other, and name it.
+- **Settings → Companion:** move Humour and Bluntness and watch the sample; switch on the floating Orb, drag it, click it.
+- **Memories → You:** click a person, a rhythm, then Correct or Forget it.
+- **Memories → Bring memories:** pick ChatGPT, copy the prompt, paste its answer, untick one, Keep.
+- **Orbit → Growth:** drag the globe, hover a dot, click it; send a message and watch the pulses.
+- Leave OSCAR open for a day: at most one "Spoke first" message, with why and Hush.
 
 - **Thinking:** Settings → Providers → + → Your own endpoint → Add, Fetch, give one model Custom levels (e.g. `fast, deep` with `reasoning_effort`), Add endpoint; pick it in a chat and look at the levels under the picker. Then Settings → Models → click a model's name to see where its levels came from.
 - **Relays:** paste a relay key into `.env.local` (`APINEX_API_KEY_1=` etc.), restart, check its models, then try "Use in Auto" in its provider page.

@@ -50,6 +50,9 @@ pub struct Settings {
     pub recall: Recall,
     /// How much tools may do without asking.
     pub permission_mode: crate::permission::Mode,
+    /// How OSCAR listens: wake, listen, push or off. Stored now; voice arrives with Slice 13
+    /// and nothing opens a microphone before then.
+    pub mic_mode: String,
 }
 
 /// The semantic model in use, for the owner to see. Filled in by the runtime.
@@ -133,6 +136,7 @@ impl Store {
             input_tokens: self.value("input_tokens", 16000),
             recall: Recall::default(),
             permission_mode: self.json("permission_mode"),
+            mic_mode: self.get("mic_mode", "off"),
         }
     }
     /// A chosen model no longer falls back silently. Fallbacks saved the old way become a
@@ -203,6 +207,7 @@ impl Store {
                 ("waterfall_thinking", &patch.waterfall_thinking),
                 ("spending_ceiling", &patch.spending_ceiling),
                 ("model", &patch.model),
+                ("mic_mode", &patch.mic_mode),
             ] {
                 if let Some(v) = value {
                     self.set(key, v)?;
@@ -291,6 +296,11 @@ impl SettingsPatch {
         if let Some(v) = &self.search_paid_credits {
             if !v.parse::<usize>().is_ok_and(|v| v <= 3) {
                 return Err(anyhow!("Search budget must be 0–3 credits."));
+            }
+        }
+        if let Some(v) = &self.mic_mode {
+            if !["wake", "listen", "push", "off"].contains(&v.as_str()) {
+                return Err(anyhow!("Mic mode is wake word, always listening, push to talk or off."));
             }
         }
         if let Some(v) = &self.waterfall_thinking {

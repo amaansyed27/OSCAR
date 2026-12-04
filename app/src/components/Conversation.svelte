@@ -4,6 +4,8 @@
   narrow window it folds into a header button. A new conversation starts in the middle.
 -->
 <script lang="ts">
+  import Initiative from "./Initiative.svelte";
+  import { rise } from "../lib/motion";
   import { tick } from "svelte";
   import { app } from "../lib/state.svelte";
   import type { Message } from "../lib/types";
@@ -169,15 +171,17 @@
             {#each day.turns as t, i ((t.user ?? t.initiated ?? t.aside!.rows[0]!).id)}
               {#if t.aside}
                 <SetAside rows={t.aside.rows} by={t.aside.by} />
+              {:else if t.initiated?.origin?.startsWith("initiative:")}
+                <div in:rise={{ skip: t.initiated.id <= app.arrivedAfter }}><Initiative item={t.initiated} /></div>
               {:else if t.initiated}
                 <Initiated item={t.initiated} />
               {:else if t.user && !(app.streaming && t.user.id === app.streaming.user)}
-                <Turn user={t.user} reply={t.reply} last={!app.streaming && d === days.length - 1 && i === day.turns.length - 1} asides={t.reply ? asidesFor[t.reply.id] : []} liveAside={app.streaming && liveUser && t.reply && liveAbout === t.reply.id ? { ...app.streaming, question: liveUser.content } : undefined} />
+                <div in:rise={{ skip: t.user.id <= app.arrivedAfter }}><Turn user={t.user} reply={t.reply} last={!app.streaming && d === days.length - 1 && i === day.turns.length - 1} asides={t.reply ? asidesFor[t.reply.id] : []} liveAside={app.streaming && liveUser && t.reply && liveAbout === t.reply.id ? { ...app.streaming, question: liveUser.content } : undefined} /></div>
               {/if}
             {/each}
           {/each}
           {#if app.streaming && liveUser && !liveAbout && !liveUser.origin?.endsWith(":reply")}
-            <Turn user={liveUser} live={app.streaming} last />
+            <div in:rise><Turn user={liveUser} live={app.streaming} last /></div>
           {/if}
           {#if app.connectOffer && !liveUser?.origin?.endsWith(":reply")}<ConnectCard offer={app.connectOffer} />{/if}
         {/if}

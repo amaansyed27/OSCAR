@@ -234,7 +234,7 @@ let settings: Settings = {
   limits: paid ? { day_dollars: 2, month_dollars: 20, day_requests: null, keep_for_chat: 15, at_limit: "free" } : { day_dollars: null, month_dollars: null, day_requests: null, keep_for_chat: 15, at_limit: "free" },
   background_daily_tokens: 60000,
   search_mode: "auto", search_paid_credits: "0", search_provider: "", oscar_sources: "duckduckgo,brave,wikipedia,marginalia,hn,arxiv", searxng_url: "", rich_ui: true, theme: "system", learn: true,
-  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", inputTokens: 16000,
+  background_models: true, background_providers: ["groq", "ollama"], rotate_keys: false, permission_mode: "secure", mic_mode: "off", inputTokens: 16000,
   recall: { model: "potion-base-8M@bf8b056", folder: String.raw`~\.oscar\models\potion-base-8M`, megabytes: 30.9, problem: "", memories_indexed: 24 },
   personalization: { name: "Amaan", background: "", projects: "", profile: "", instructions: "" },
 };
@@ -329,8 +329,73 @@ const connectionList = (): Connection[] => [
       activity: scene === "empty" ? [] : [{ id: 1, created: ago(2), origin: "chat", turn: null, server: s.name, tool: "read_text_file", arguments: "{}", result: "", ok: true, ms: 40, risk: "read", decision: "allowed" }] };
   }),
 ];
+// Slice 09 (fictional, layout only): the You view, hushes, memory import and account roles.
+const hushed = new Map<string, string | null>();
+const roles = new Map<string, { role?: Connection["role"]; label?: string }>();
+let importId = 1;
+const imported: import("./types").MemoryImport[] = [];
+const withRoles = () => connectionList().map((c) => ({ ...c, ...(roles.get(c.id)?.role !== undefined ? { role: roles.get(c.id)!.role } : {}), ...(roles.get(c.id)?.label ? { label: roles.get(c.id)!.label! } : {}) }));
+if (scene === "initiative") {
+  const m = say("assistant", "You mentioned physio with Dr Menon, today. How did it go?", new Date(Date.now() - 6 * 60000).toISOString(), { origin: `initiative:follow-up:${nextId}` });
+  details.set(m.id, { elapsed_ms: 0, activity: [], memories: [], initiative: { kind: "follow-up", reason: "On 26 Nov you said: “Physio with Dr Menon is on Thursdays at 7 pm.”", source: 88, memory: 8 } } as ReplyDetails);
+}
+const companion: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actions[A][1] } = {
+  you: () => {
+    const on = memories.filter((m) => m.state === "active");
+    const item = (m: Memory, who?: string) => ({ kind: "memory" as const, id: String(m.id), text: m.text, source: m.source, when: m.created, who });
+    return {
+      people: [item(on.find((m) => m.key === "thesis.supervisor")!, "Prof. Rao"), item(on.find((m) => m.key === "family.mum_tablets")!, "Mum"), item(on.find((m) => m.key === "health.physio")!, "Dr Menon"), item(on.find((m) => m.key === "home.rent")!, "Mr Kulkarni")].filter((x) => x.text),
+      rhythms: scene === "empty" ? [] : [
+        { kind: "pattern", id: "rhythm.day", text: "Your day with OSCAR usually runs from about 10:30 to 01:30.", source: 150, count: 41 },
+        { kind: "pattern", id: "rhythm.late", text: "You often work past midnight.", source: 166, count: 18 },
+        { kind: "pattern", id: "rhythm.week", text: "Thursdays and Sundays are your busiest days here.", source: 61, count: 23 },
+      ],
+      worries: [item(on.find((m) => m.key === "family.mum_tablets")!), item(on.find((m) => m.key === "health.physio")!)].filter((x) => x.text),
+      followups: [item(on.find((m) => m.key === "health.physio")!), ...tasks.filter((t) => t.state === "open").map((t) => ({ kind: "task" as const, id: `task.${t.id}`, text: t.text, source: t.source }))].filter((x) => x.text),
+    };
+  },
+  correctPattern: () => null,
+  forgetPattern: () => null,
+  hush: (h) => {
+    const at7 = new Date();
+    at7.setDate(at7.getDate() + 1);
+    at7.setHours(7, 0, 0, 0);
+    const until: Record<string, string | null> = { hour: new Date(Date.now() + 3600e3).toISOString(), tomorrow: at7.toISOString(), day: new Date(Date.now() + 864e5).toISOString(), week: new Date(Date.now() + 7 * 864e5).toISOString(), forever: null };
+    if (h.span === "off") hushed.delete(h.kind);
+    else hushed.set(h.kind, until[h.span] ?? null);
+    return [...hushed] as never;
+  },
+  hushes: () => [...hushed] as never,
+  lookAround: () => null,
+  importPrompt: () => "List everything you remember about me: facts, preferences, people, projects and routines. One fact per line, in my own terms, with the date you learned it if you know it. Leave out anything you're unsure of.",
+  imports: () => imported.filter((i) => i.items.some((x) => x.state === "pending")),
+  importMemories: (f) => {
+    const text = f.text ?? "- Prefers dark mode everywhere.\n- Sister Aisha lives in Bengaluru.\n- Training for a 10 km run in January.";
+    const items = text.split(/\n+/).map((l) => l.replace(/^\s*(\[[^\]]*\]\s*-\s*|[-*•]\s*)/, "").trim()).filter(Boolean)
+      .map((t, i) => ({ id: importId * 100 + i, path: f.name, category: "profile", title: "", text: t, state: "pending" as const }));
+    const m = { id: importId++, source: f.source, name: f.name, created: new Date().toISOString(), items };
+    imported.push(m);
+    return m;
+  },
+  reviewImport: (r) => {
+    const m = imported.find((i) => i.id === r.id)!;
+    for (const d of r.decisions) {
+      const it = m.items.find((x) => x.id === d.id)!;
+      it.state = d.keep ? "kept" : "dropped";
+      if (d.keep) memories.push(memory(`imported.${it.id}`, d.text ?? it.text, 900 + it.id));
+    }
+    emit({ type: "memory" });
+    return m;
+  },
+  setAccount: (a) => {
+    const r = roles.get(a.id) ?? {};
+    if (a.role === "personal") for (const [, v] of roles) if (v.role === "personal") v.role = "";
+    roles.set(a.id, { ...r, ...(a.role !== undefined ? { role: a.role } : {}), ...(a.label !== undefined ? { label: a.label } : {}) });
+    return { connections: withRoles(), googleClient, signingIn: null };
+  },
+};
 const slice06: { [A in keyof Actions]?: (arg: Actions[A][0]) => Actions[A][1] } = {
-  connections: () => ({ connections: connectionList(), googleClient, signingIn: null }),
+  connections: () => ({ connections: withRoles(), googleClient, signingIn: null }),
   connectAccount: (f) => {
     const id = f.kind === "google" ? "google" : f.name || "server";
     emit({ type: "sign-in", id, state: "waiting", url: null, problem: "" });
@@ -693,6 +758,7 @@ const handlers: { [A in keyof Actions]?: (arg: Actions[A][0]) => Promise<Actions
   }),
   ...automationHandlers,
   ...slice06,
+  ...companion,
   answerApproval: () => null,
   importAttachment: (f) => ({ id: crypto.randomUUID(), name: f.name, mime: "application/octet-stream", bytes: Math.round(f.data.length * 0.75), chunks: 1 }),
 };
@@ -737,5 +803,11 @@ export function mock(): Bridge {
     },
     async openPlace() {},
     browser: null,
+    // No second window in a browser preview.
+    floatOrb: async () => false,
+    sendLook() {},
+    onQuick() {},
+    showWindow: async () => {},
+    quit: async () => {},
   };
 }

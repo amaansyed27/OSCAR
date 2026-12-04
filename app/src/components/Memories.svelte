@@ -8,9 +8,22 @@
   import type { Memory, Message } from "../lib/types";
   import Icon from "./Icon.svelte";
   import Orb from "./Orb.svelte";
+  import You from "./memories/You.svelte";
+  import Bring from "./memories/Bring.svelte";
 
   let query = $state("");
-  let view = $state<"active" | "superseded">("active");
+  let view = $state<"you" | "active" | "superseded">("active");
+  let bringing = $state(false);
+  // "Open the memory" from elsewhere (an initiative's reason).
+  $effect(() => {
+    const id = app.memoryFocus;
+    if (id === null) return;
+    app.memoryFocus = null;
+    bringing = false;
+    view = "active";
+    query = "";
+    void load().then(() => (chosen = id));
+  });
   let list = $state<Memory[]>([]);
   let history = $state<Memory[]>([]);
   let chosen = $state<number | null>(null);
@@ -25,7 +38,7 @@
   async function load() {
     try {
       const [l, h] = await Promise.all([
-        app.call("memories", { search: query.trim(), state: view }),
+        app.call("memories", { search: query.trim(), state: view === "superseded" ? "superseded" : "active" }),
         app.call("memories", { state: "superseded" }),
       ]);
       list = l;
@@ -125,12 +138,19 @@
     <h1>Memories</h1>
     <span class="count">{app.status?.memories ?? 0} known</span>
     {#if app.settings && !app.settings.learn}<span class="off">Learning is off · <button onclick={() => (app.page = "settings")}>turn on</button></span>{/if}
+    <button class="bring-btn" aria-pressed={bringing} onclick={() => (bringing = !bringing)}>Bring memories</button>
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected={view === "active"} onclick={() => (view = "active")}>Known</button>
-      <button role="tab" aria-selected={view === "superseded"} onclick={() => (view = "superseded")}>Replaced</button>
+      <button role="tab" aria-selected={view === "you"} onclick={() => ((view = "you"), (bringing = false))}>You</button>
+      <button role="tab" aria-selected={view === "active"} onclick={() => ((view = "active"), (bringing = false))}>Known</button>
+      <button role="tab" aria-selected={view === "superseded"} onclick={() => ((view = "superseded"), (bringing = false))}>Replaced</button>
     </div>
   </header>
 
+  {#if bringing}
+    <div class="scroll"><Bring close={() => ((bringing = false), void load())} /></div>
+  {:else if view === "you"}
+    <You />
+  {:else}
   <div class="body">
     <nav class="index scroll" aria-label="Memories">
       <label class="find">
@@ -219,13 +239,14 @@
         {/key}
       {:else if loaded && !error}
         <div class="empty">
-          <Orb state="idle" size={56} />
+          <Orb size={56} />
           <h2>{view === "active" ? "Nothing remembered yet" : "No corrections yet"}</h2>
           <p>{view === "active" ? "Tell OSCAR about your plans, people and preferences in the conversation. What it learns shows up here, with your own words beside it." : "When you correct something, the earlier version is kept here so you can see what changed."}</p>
         </div>
       {/if}
     </article>
   </div>
+  {/if}
 </main>
 
 <style>
@@ -235,7 +256,9 @@
   .count { font-size: 13px; color: var(--ink-3); }
   .off { font-size: 13px; color: var(--warn); }
   .off button { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-  .tabs { margin-left: auto; display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--sunk); }
+  .bring-btn { margin-left: auto; height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--rule-2); font-size: 13px; color: var(--ink-2); }
+  .bring-btn:hover, .bring-btn[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
+  .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--sunk); }
   .tabs button { height: 28px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
   .tabs [aria-selected="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--shadow); }
   .body { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-height: 0; }
