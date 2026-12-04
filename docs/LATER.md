@@ -164,6 +164,106 @@ Measured on the owner's own tools (token counts only, 2026-12-03):
 
 **Done means:** a Usage view that shows tokens per message by part and the cache hit rate, and a typical PA message under about 20K input on a cold cache.
 
+### Research findings (2026-12-04)
+Desk research only: no code changed, no live calls. Claims are the sources' own unless marked. "Free OAI-compat" = usable on a free-tier OpenAI-compatible API.
+
+**What OSCAR does today** (read from `oscar-core`):
+- `turn/prompt.rs:52` puts `Now: … HH:MM` in the first system message, so the whole prefix changes every minute. `personal::compose(…, &message)` also varies per message. No cross-turn cache hit is possible.
+- Messages are `[system, system(evidence JSON: memory + work + earlier + history), user]`. History is re-retrieved and re-packed every turn, not appended, so it can't be cached either.
+- `context.rs` fills the budget (default 16K): memory gets 1/3, work 1/10, earlier 1/6 and history 1/2, from 120 memory candidates, 24 recent messages and 40 latest extracts. A "hi" pays close to the full budget (estimate, NOT VERIFIED).
+- `harness::offered` builds the tool list by regex gates, then adds skills and the MCP offer, which depends on the ask. The order and set change per message.
+- The tool loop (4 steps, 12 in a work folder) re-sends everything plus every raw tool result at each step.
+- The providers send no cache hints (`prompt_cache_key`, `session_id`, `x-session-affinity`) and don't read `cached_tokens`.
+- Good already: source-checked episode summaries (`compact.rs`), lazy MCP via `more_tools`, `trace::part` token split.
+
+**State of the art, by payoff for OSCAR:**
+
+| # | Method | Source (date) | Claimed saving / quality cost | Free OAI-compat? | Code licence |
+|---|---|---|---|---|---|
+| 1 | Provider prefix caching | [Groq](https://console.groq.com/docs/prompt-caching) (undated; [GPT-OSS post](https://groq.com/blog/gpt-oss-improvements-prompt-caching-and-lower-pricing)) | 50% off cached input. **Cached tokens don't count toward rate limits** (subtracted after processing). Only `gpt-oss-20b/120b/safeguard-20b`. Expires after 2 h unused. | Yes, automatic; plan tier not stated | n/a |
+| | | [Gemini](https://ai.google.dev/gemini-api/docs/caching) (live 12-04) | Implicit, on by default for 2.5+. Minimum 2,048 tokens (2.5) or 4,096 (3/4). 90–95% off. **Cached tokens count 1:1 toward TPM.** | Yes; free-tier pricing snapshots conflict | n/a |
+| | | [OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) | From 1,024 tokens; `prompt_cache_key` routes requests to the same machine | Pattern only | n/a |
+| | | [OpenRouter](https://openrouter.ai/docs/guides/features/prompt-caching) | Sticky routing for 60 min via `session_id` (else `prompt_cache_key`). Off with a manual `provider.order`. | Yes | n/a |
+| | | [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/features/prompt-caching) ([2026-03-19](https://developers.cloudflare.com/changelog/post/2026-03-19-kimi-k2-5-workers-ai/)) | `x-session-affinity` header pins the instance; exact prefix match; discounted | Yes | n/a |
+| 2 | Observation masking (drop old tool outputs, keep a stub) | [Complexity Trap, JetBrains](https://arxiv.org/abs/2508.21433) (2025-08, NeurIPS-W) | More than halves cost. Equal to or better than LLM summarisation; tool outputs were about 84% of tokens. A hybrid saves 7–11% more. | Yes, client-side | n/a (idea) |
+| | | [Anthropic context editing](https://platform.claude.com/docs/en/build-with-claude/context-editing) ([2025-09](https://www.anthropic.com/news/context-management)) | `clear_tool_uses`: keep the last N tool results. +29% task score alone, +39% with the memory tool (Anthropic's eval). | The idea ports; the API is Claude-only | n/a |
+| | | Claude Code microcompact ([3rd-party analysis](https://finisky.github.io/en/claude-code-context-compaction), not official) | Clears old file/shell/web results once the cache is cold (about 60 min idle), keeps the last few | Idea ports | n/a |
+| 3 | Lazy tools / tool search | [Anthropic tool search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool), [eng. post](https://anthropic.com/engineering/advanced-tool-use) (2025-11) | About 134K to 5K tool tokens (−85%, internal). Keep 3–5 tools always loaded. Costs one extra search step. | Idea ports (OSCAR has `more_tools`) | n/a |
+| | | [MCP client best practices, spec 2026-07-28](https://modelcontextprotocol.io/docs/2026-07-28/develop/clients/client-best-practices.md) | "Progressive discovery": fetch `tools/list` but defer adding it to context; a `search_tools` meta-tool | Yes | spec |
+| | | [RAG-MCP](https://arxiv.org/abs/2505.03275) (2025-05) | Over 50% fewer prompt tokens; tool choice 13.6% to 43.1%. A reimplementation saw about 30%. | Yes (embedding retrieval) | paper |
+| 4 | Selective memory instead of full history | [Mem0](https://arxiv.org/abs/2504.19413) (2025-04) | Over 90% tokens and 91% p95 latency vs full context. The baseline is generous: retrieval only, not extraction. | Yes | Apache-2.0 (mem0 repo) |
+| | | [A-MEM](https://arxiv.org/abs/2502.12110) (2025-02, v9) | About 1.2–2.5K tokens per query vs about 16.9K (LoCoMo/MemGPT), self-reported | Yes | paper code |
+| | | [Zep](https://arxiv.org/abs/2501.13956) (2025-01) | LongMemEval 71.2% vs 60.2% full context; −90% latency (vendor) | Yes | Graphiti Apache-2.0 |
+| | | [Memory vs long context](https://arxiv.org/abs/2603.04814) (2026-03) | Long context recalls better. Memory gets cheaper after about 10 turns at 100K, even with caching. | — | — |
+| | | [Letta sleep-time](https://arxiv.org/abs/2504.13171) (2025-04), [docs](https://docs.letta.com/guides/agents/architectures/sleeptime/index.md) | About 5× less test-time compute when memory is reorganised between turns. Running it every turn is expensive: every 5–10 turns. | Yes | Apache-2.0 |
+| 5 | History compaction | [OpenCode](https://opencode.ai/docs/compaction.md) (v2 docs 2026) | Summary by the session model or a separate `compaction.model`, written ahead of time. v1 pruned tool outputs over a 40K protected window; v2 doesn't prune yet. | Yes | MIT |
+| | | Codex ([compaction API](https://developers.openai.com/api/docs/guides/compaction); [3rd-party analysis](https://codex.danielvaughan.com/2026/04/14/context-compaction-deep-dive-codex-cli-claude-code-opencode/)) | Compacts at about 90% of the window. Encrypted `/responses/compact` on OpenAI, local summary otherwise. A late trigger is why it carries about 210K per call. | Local path only | Apache-2.0 |
+| | | [ACON](https://arxiv.org/abs/2510.00615) (ICML 2026) | −26–54% peak tokens with better success. Compressor guidelines are optimised, then **distilled into small models.** | Yes | paper |
+| 6 | Prompt compression | [LLMLingua-2](https://arxiv.org/abs/2403.12968) (2024-03) | 2–5× compression, 1.6–2.9× faster end to end. BERT-size token classifier. | Yes (runs locally) | **MIT** |
+| | | [Selective Context](https://arxiv.org/abs/2304.12102) (2023) | About 50% with comparable quality (secondary source) | Yes | — |
+| | | [Gist tokens](https://arxiv.org/abs/2304.08467) (NeurIPS 2023) | Up to 26×, but needs a model fine-tuned on gist masks | **No** (needs model internals) | — |
+| 7 | Routing and cascades | [RouteLLM](https://arxiv.org/abs/2406.18665) (2024-06) | −85% cost on MT-Bench at 95% of GPT-4 quality; weaker when the query mix shifts | Yes | **Apache-2.0** |
+| | | [FrugalGPT](https://arxiv.org/abs/2305.05176) (2023-05) | Cascade with a stop scorer: up to −98% (headline) | Yes | — |
+| | | [Arch-Router 1.5B](https://huggingface.co/katanemo/Arch-Router-1.5B) (2025-06) | Local 1.5B router to domain-action labels; GGUF exists | Yes (local) | katanemo-research (check terms) |
+| 8 | 2026 work to watch | Folding/forgetting: [Folio](https://arxiv.org/abs/2611.16627), [Agent-Controlled Forgetting](https://arxiv.org/abs/2610.10590), [CompAct-Bench](https://arxiv.org/abs/2611.25673), [when compaction hurts](https://arxiv.org/abs/2610.08722) | Claims NOT VERIFIED (titles only). The theme is *reversible* compaction: fold, keep a handle, re-expand. | — | — |
+
+Speculative decoding and cascades run on the server side. A free API can't use them, so they're skipped.
+
+**OSCAR-specific methods, ranked** (savings are estimates, NOT VERIFIED; each one is measured before it's kept):
+
+1. **Cache-shaped request, with hints.**
+   - **What:**
+     - Move `Now: HH:MM` and the message-dependent style layers out of the system prompt into a short tail block before the user message. Only the date stays up front.
+     - Sort tools into a fixed core first (`recall`, `change_memory`, `search_web`), then stable group order, then the per-turn extras.
+     - Send `prompt_cache_key` / `session_id` = chat id on OpenRouter and OpenAI-style providers, and `x-session-affinity` on Cloudflare.
+     - Read `cached_tokens` into Usage.
+   - **Saves:** the system prompt and tools (about 3–5K) on steps 2–4 of every tool loop, and across turns within 2 h on Groq gpt-oss. On Groq these tokens also **stop eating the 8K TPM**, which matters more there than the 50% price.
+   - **Risk:** a moved timestamp gives worse time answers. Test "what time is it" / "what day" fixtures.
+   - **Measure:** cached share per call (live, once per slice), against today's baseline of 0.
+2. **The Decision Model sets the budget and the tool groups.**
+   - **What:** `routing::decide` returns `budget: tiny | normal | deep` (for example 3K / 8K / 16K) and `groups` (memory, web, files, making, automation, connectors).
+   - **How:** the Packer stops at the tier instead of filling to `input_tokens`. Unpicked groups come in through one `find_tool` (`more_tools` generalised).
+   - **Saves:** most on chit-chat and short asks, probably the majority of PA messages: around 16K down to 3–5K.
+   - **Risk:** under-recall on a terse message that needed context. The fallback is the `recall` tool, which already exists.
+   - **Measure:** run the hard recall test and a 30-message replay fixture. Compare tokens by `trace::part`, and check recall and tool choice don't regress.
+3. **Memory gists by ID, with a relevance floor.**
+   - **What:** send memories as one-line gists (`[#45] manager: Dev`), and admit only those above a score floor instead of filling a budget/3 share.
+   - **What else:** cap `latest_extracts(40)`, which today is added regardless of the query. The full text and the source are one `recall(id)` away. That keeps the memory source-linked and correctable, as LRA requires.
+   - **Saves:** about 30–60% of the memory and earlier parts.
+   - **Risk:** a gist loses a qualifier ("no longer true", dates). Keep those flags in the gist format.
+   - **Measure:** the memories + other_evidence parts, and the recall test pass rate.
+4. **Append-only conversation tail.**
+   - **What:** send the last K turns as real chat messages that only grow, and move retrieved older turns into the volatile evidence block placed after them. Today the whole history is a re-packed JSON blob.
+   - **Roll the window only at episode boundaries,** when `summarise_oldest` runs, so the prefix stays byte-stable turn to turn.
+   - **Saves:** with item 1, cross-turn cache hits on history in a live chat.
+   - **Risk:** the cache only pays on Groq gpt-oss (TPM) and OpenRouter/Cloudflare (price). On Gemini the tokens still count toward TPM.
+   - **Measure:** cached share on turn 2+ of a replayed chat.
+5. **Mask tool observations in the loop.**
+   - **What:** after the model has used a tool result, replace results older than the last two steps with a gist and a handle (`[read_file result #3: 412 lines, gist…; re-read to see]`). Per Complexity Trap and Anthropic's `clear_tool_uses`.
+   - **Where it matters:** the 12-step work-folder loop.
+   - **Saves:** about 50% on long tool loops (per the paper). Little on 1-step PA turns.
+   - **Risk:** masking rewrites earlier messages, which breaks the cache from that point. So mask in blocks (every few steps), not every step. Re-reads cost a step.
+   - **Measure:** tokens per work-folder task and task success on fixture folders.
+6. **A local small model as the background worker and router.**
+   - **What:** run `ask` jobs (episode summaries, memory extraction, titles) and an optional learned Decision on a llama.cpp GGUF behind the custom endpoint.
+   - **Candidates:** Qwen-class 1.5–4B, or Arch-Router-1.5B for routing once its licence is checked.
+   - **Reuse:** the `compact.rs` identifier check already catches dropped or invented ids. ACON shows compressors distilled into small models hold up.
+   - **Saves:** all background calls off the cloud TPD (Groq's 200K/day).
+   - **Risk:** VRAM contention on 8 GB, and summary quality. It ties into the adapters draft below and the owner's ReVal.
+   - **Measure:** the share of cloud tokens that are background, and the summary check failure rate.
+7. **Compress bulky evidence locally** (web pages, document passages).
+   - **What:** use LLMLingua-2 (MIT, BERT-size, exportable to ONNX for Rust), with the `compact.rs` identifier restoration as a guard so numbers and ids survive.
+   - **Saves:** 2–5× on the research and documents parts.
+   - **Risk:** a Python/ONNX dependency, and paraphrase-free deletions that read badly. Lowest priority: do it only if items 1–5 leave research as the biggest part.
+
+**Baseline to beat:** before any change, replay a fixed 30-message fixture set (chit-chat, recall, web, files, making) offline. Record `trace::part` per message, plus one live run for cached share. Every method reports a delta against that table and the recall and tool-choice fixtures.
+
+**Owner idea: universal caching (2026-12-04), to discuss in 12.** OSCAR can't cache a provider's compute; only the provider's own prompt cache cuts billed tokens and rate limits. What OSCAR *can* make universal:
+- **One cache-friendly request layout** for every provider. Any provider with automatic prefix caching then hits without per-provider work: OpenAI, DeepSeek, Gemini implicit, and Groq gpt-oss.
+- **A local response cache:** exact, plus semantic with a strict threshold, for repeated background jobs (checks, classifications, summaries of unchanged items). Never for live chat answers.
+- **Cached preparation:** gists, summaries and tool-group picks are computed once and stored, so they aren't rebuilt every call.
+- **Real KV-cache reuse for local models:** llama.cpp prompt cache and slot save/restore for the per-mode prefixes.
+
 ## Slice 12 Hardening: provider and model management (owner, 2026-12-04)
 
 The owner calls it "a bit of a mess". On the night of 12-03/04, fixes piled up one after another and each one broke the next thing. Rework it as one design instead of more patches:
